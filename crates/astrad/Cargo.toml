@@ -37,6 +37,8 @@ tempfile.workspace = true
 astra-server.workspace = true
 reqwest.workspace = true
 astra-runtime.workspace = true
+astra-remote.workspace = true
+async-trait.workspace = true
 
 [lints]
 workspace = true

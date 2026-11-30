@@ -74,6 +74,11 @@ function AppMenu() {
           <Link role="menuitem" to="/setup/agents" className={item} onClick={() => setOpen(false)}>
             Connect agents
           </Link>
+          {host.ssh ? (
+            <Link role="menuitem" to="/remotes" className={item} onClick={() => setOpen(false)}>
+              Remote hosts
+            </Link>
+          ) : null}
           <Link role="menuitem" to="/setup/repo" className={item} onClick={() => setOpen(false)}>
             Repositories
           </Link>

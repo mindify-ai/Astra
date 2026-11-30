@@ -217,6 +217,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-remote"
+version = "0.1.0"
+dependencies = [
+ "astra-node",
+ "async-trait",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "astra-runtime"
 version = "0.1.0"
 dependencies = [
@@ -312,10 +328,12 @@ dependencies = [
  "anyhow",
  "astra-node",
  "astra-protocol",
+ "astra-remote",
  "astra-runtime",
  "astra-server",
  "astra-store",
  "astra-sync",
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "chrono",

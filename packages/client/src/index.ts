@@ -16,6 +16,18 @@ export * from './policy'
 export * from './reducer'
 export { RemoteClient, type RemoteOptions } from './remote'
 export { demoSeed, starterSeed } from './seed'
+export {
+  astradInstallCommand,
+  MockSshHost,
+  type SshHost,
+  type SshHostEntry,
+  type SshMissing,
+  type SshState,
+  type SshStatus,
+  sshNodeId,
+  tauriSsh,
+  validDestination,
+} from './ssh'
 export * from './store'
 export {
   type DesktopAccount,

@@ -25,7 +25,7 @@ import {
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { useAstraState, useClient } from '../context'
+import { useAstraState, useClient, useHost } from '../context'
 import { agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { AgentTypesSection } from './AgentTypes'
@@ -107,6 +107,7 @@ function RunnerChoice({ node, isLocal }: { node: RunnerNode; isLocal: boolean })
 function SetupForm({ agent }: { agent: AgentConnection }) {
   const client = useClient()
   const state = useAstraState()
+  const host = useHost()
   const nodes = useRunnerOptions(agent.nodeId)
   const [name, setName] = useState(agent.name)
   const [adapter, setAdapter] = useState<Adapter>(() => defaultAdapter(agent))
@@ -264,10 +265,17 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
             on your server.
           </p>
         ) : null}
+        {host.ssh ? (
+          <Link to="/remotes" className={buttonClass('text', 'sm', 'self-start')}>
+            ADD SSH HOST
+          </Link>
+        ) : null}
       </Fieldset>
       {nodes.length > 0 && !hasServer ? (
         <Spec as="p" className="m-0">
-          To run agents on your own server, start astrad there signed in to this workspace. It shows here.
+          {host.ssh
+            ? 'To run agents on your own server, add it as an SSH host, or start astrad there signed in to this workspace. It shows here.'
+            : 'To run agents on your own server, start astrad there signed in to this workspace. It shows here.'}
         </Spec>
       ) : null}
       <Field label="Before it runs a command">

@@ -13,6 +13,7 @@ import {
   MobileGit,
   MobileHome,
   MobilePeople,
+  MobileRemotes,
   MobileReview,
   MobileThread,
 } from './mobile/MobileScreens'
@@ -27,6 +28,7 @@ import { Launch } from './screens/Launch'
 import { MapView } from './screens/Map'
 import { Merged } from './screens/Merged'
 import { PeopleDialog } from './screens/People'
+import { Remotes } from './screens/Remotes'
 import { Repo } from './screens/Repo'
 import { Review } from './screens/Review'
 import { Thread } from './screens/Thread'
@@ -161,6 +163,11 @@ const peopleRoute = createRoute({
   path: '/people',
   component: () => <Adaptive desktop={<Board />} mobile={<MobilePeople />} />,
 })
+const remotesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/remotes',
+  component: () => <Adaptive desktop={<Remotes />} mobile={<MobileRemotes />} />,
+})
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
@@ -179,6 +186,7 @@ const routeTree = rootRoute.addChildren([
   codeRoute,
   agentsRoute,
   peopleRoute,
+  remotesRoute,
 ])
 
 export type HistoryKind = 'browser' | 'hash' | { memory: string }

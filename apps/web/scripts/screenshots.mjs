@@ -32,12 +32,14 @@ const desktop = [
   ['09-map', '/missions/m-014/map'],
   ['10-board', '/board'],
   ['11-git', '/git'],
+  ['13-remotes', '/remotes'],
 ]
 const phone = [
   ['home', '/'],
   ['git', '/git'],
   ['thread', '/missions/m-014'],
   ['review', '/missions/m-015/review'],
+  ['remotes', '/remotes'],
 ]
 
 const browser = await chromium.launch()

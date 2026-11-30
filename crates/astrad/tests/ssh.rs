@@ -1,0 +1,344 @@
+//! Remote SSH hosts end to end, minus ssh itself: `astra_remote::Remotes` runs its real scripts with `sh` under
+//! a temporary `HOME` (where `~/.cargo/bin/astrad` is this build's binary) and "forwards" ports with a local
+//! TCP proxy. Checks the desktop starts `astrad`, pairs, syncs, reconnects after the link drops, and stops it.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use astra_node::{Node, NodeConfig};
+use astra_remote::{
+    HostRef, RemoteError, Remotes, RemotesConfig, Source, SshState, SshStatus, Transport, Tunnel,
+    Upstream, ssh_node_id,
+};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::Notify;
+
+async fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..1200 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("timed out: {what}");
+}
+
+/// A "host" that is this machine with another `HOME`.
+struct LocalHost {
+    home: PathBuf,
+    /// Cuts every open tunnel (a dropped link).
+    cut: Arc<Notify>,
+    /// Tunnels open right now.
+    live: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl Transport for LocalHost {
+    async fn run(&self, _host: &HostRef, script: &str) -> Result<String, RemoteError> {
+        let mut child = tokio::process::Command::new("sh")
+            .arg("-s")
+            .env("HOME", &self.home)
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| RemoteError::Ssh(e.to_string()))?;
+        let mut stdin = child.stdin.take().expect("stdin");
+        stdin
+            .write_all(script.as_bytes())
+            .await
+            .map_err(|e| RemoteError::Ssh(e.to_string()))?;
+        drop(stdin);
+        let out = child
+            .wait_with_output()
+            .await
+            .map_err(|e| RemoteError::Ssh(e.to_string()))?;
+        if !out.status.success() {
+            return Err(RemoteError::Ssh(
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    async fn forward(
+        &self,
+        _host: &HostRef,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RemoteError::Ssh(e.to_string()))?;
+        let local_port = listener.local_addr().expect("addr").port();
+        let proxy = tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                conns.spawn(async move {
+                    if let Ok(mut out) =
+                        tokio::net::TcpStream::connect(("127.0.0.1", remote_port)).await
+                    {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut out).await;
+                    }
+                });
+            }
+        });
+        self.live.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(LocalTunnel {
+            local_port,
+            proxy,
+            cut: self.cut.clone(),
+            live: self.live.clone(),
+        }))
+    }
+}
+
+struct LocalTunnel {
+    local_port: u16,
+    proxy: tokio::task::JoinHandle<()>,
+    cut: Arc<Notify>,
+    live: Arc<AtomicUsize>,
+}
+
+impl Drop for LocalTunnel {
+    fn drop(&mut self) {
+        self.proxy.abort();
+        self.live.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[async_trait::async_trait]
+impl Tunnel for LocalTunnel {
+    fn local_port(&self) -> u16 {
+        self.local_port
+    }
+    async fn closed(&mut self) -> String {
+        self.cut.notified().await;
+        self.proxy.abort();
+        "the link dropped".into()
+    }
+}
+
+/// Stops the test host's `astrad` however the test ends.
+struct StopOnDrop(PathBuf);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        if let Ok(pid) = std::fs::read_to_string(self.0.join("astrad.pid")) {
+            let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+        }
+    }
+}
+
+fn pid_alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn host_with_astrad(root: &Path) -> PathBuf {
+    let home = root.join("home");
+    let bin = home.join(".cargo/bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_astrad"), bin.join("astrad")).expect("link");
+    home
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connects_a_host_over_ssh_and_keeps_it_connected() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let home = host_with_astrad(tmp.path());
+    let ssh_config = tmp.path().join("ssh_config");
+    std::fs::write(&ssh_config, "Host build-box\n  HostName 10.0.0.9\n").expect("config");
+
+    let mut desk_config = NodeConfig::new(tmp.path().join("desk"), "n-desk", "ws-local", "p-me");
+    desk_config.runtime = false;
+    let desk = Node::open(desk_config).await.expect("desk");
+
+    let cut = Arc::new(Notify::new());
+    let live = Arc::new(AtomicUsize::new(0));
+    let seen: Arc<Mutex<Vec<SshStatus>>> = Arc::default();
+    let mut config =
+        RemotesConfig::new(tmp.path().join("state"), "ws-local", "p-me", Upstream::Peer);
+    config.ssh_config = Some(ssh_config);
+    config.online_timeout = Duration::from_secs(30);
+    let remotes = Remotes::with_transport(
+        config,
+        desk.clone(),
+        Arc::new(LocalHost {
+            home: home.clone(),
+            cut: cut.clone(),
+            live: live.clone(),
+        }),
+        {
+            let seen = seen.clone();
+            move |s: &SshStatus| seen.lock().expect("lock").push(s.clone())
+        },
+    );
+    assert!(remotes.single());
+
+    // Hosts: the config's, then the ones added (saved across restarts of the manager).
+    let added = remotes.add(" me@other:2222 ").expect("add");
+    assert_eq!(added.source, Source::Saved);
+    assert!(remotes.add("-oProxyCommand=x").is_err());
+    let hosts = remotes.hosts();
+    assert_eq!(
+        hosts
+            .iter()
+            .map(|h| (h.alias.as_str(), h.source))
+            .collect::<Vec<_>>(),
+        [
+            ("build-box", Source::Config),
+            ("me@other:2222", Source::Saved)
+        ]
+    );
+    let node_id = ssh_node_id("build-box", "ws-local");
+    assert_eq!(hosts[0].node_id, node_id);
+    let data = home.join(".astra/ssh").join(&node_id);
+    let _stop = StopOnDrop(data.clone());
+
+    // Connect: astrad starts on the host, pairs with the desktop, and announces itself as a runner node.
+    remotes.connect("build-box").expect("connect");
+    eventually("connected", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.alias == "build-box" && s.state == SshState::Connected)
+    })
+    .await;
+    let states: Vec<SshState> = seen.lock().expect("lock").iter().map(|s| s.state).collect();
+    assert_eq!(
+        states,
+        [
+            SshState::Connecting,
+            SshState::Starting,
+            SshState::Connected
+        ],
+        "{:?}",
+        seen.lock().expect("lock")
+    );
+    eventually("the host's runner node reaches the desktop", || {
+        desk.with_state(|s| s.nodes.contains_key(&node_id))
+    })
+    .await;
+    assert!(desk.connectivity().online);
+    let pid = std::fs::read_to_string(data.join("astrad.pid")).expect("pid");
+    assert!(pid_alive(&pid));
+    assert!(
+        std::fs::read_to_string(data.join("lan/devices.json")).is_ok_and(|d| d.contains("n-desk")),
+        "the desktop paired with the host"
+    );
+
+    // The link drops: it reconnects to the same astrad (already paired: no new code is needed).
+    seen.lock().expect("lock").clear();
+    cut.notify_waiters();
+    eventually("reconnecting", || {
+        seen.lock().expect("lock").iter().any(|s| {
+            s.state == SshState::Connecting
+                && s.detail
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("Reconnecting"))
+        })
+    })
+    .await;
+    eventually("connected again", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.state == SshState::Connected)
+    })
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(data.join("astrad.pid")).expect("pid"),
+        pid,
+        "the running astrad was reused"
+    );
+
+    // The app restarts: closing every connection returns once the tunnels are gone, and astrad keeps running.
+    assert_eq!(live.load(Ordering::SeqCst), 1);
+    remotes.close_all().await;
+    assert_eq!(live.load(Ordering::SeqCst), 0, "the tunnel was closed");
+    assert!(remotes.statuses().is_empty());
+    assert!(pid_alive(&pid));
+    remotes.connect("build-box").expect("connect");
+    eventually("connected after closing", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.state == SshState::Connected)
+    })
+    .await;
+
+    // Disconnect and stop astrad on the host.
+    remotes
+        .disconnect("build-box", true)
+        .await
+        .expect("disconnect");
+    assert!(remotes.statuses().is_empty());
+    eventually("astrad stopped", || !pid_alive(&pid)).await;
+    assert!(!data.join("astrad.pid").exists());
+    eventually("offline", || !desk.connectivity().online).await;
+
+    // Forgetting an added host; an unknown host can't be connected.
+    remotes.remove("me@other:2222").expect("remove");
+    assert_eq!(remotes.hosts().len(), 1);
+    assert!(matches!(
+        remotes.connect("me@other:2222"),
+        Err(RemoteError::Unknown(_))
+    ));
+    desk.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_without_astrad_says_what_it_runs() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    // The script also looks in /usr/local/bin and /opt/homebrew/bin; skip where astrad is installed there.
+    if ["/usr/local/bin/astrad", "/opt/homebrew/bin/astrad"]
+        .iter()
+        .any(|p| Path::new(p).exists())
+    {
+        return;
+    }
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    let mut desk_config = NodeConfig::new(tmp.path().join("desk"), "n-desk", "ws-local", "p-me");
+    desk_config.runtime = false;
+    let desk = Node::open(desk_config).await.expect("desk");
+    let mut config =
+        RemotesConfig::new(tmp.path().join("state"), "ws-local", "p-me", Upstream::Peer);
+    config.ssh_config = None;
+    let remotes = Remotes::with_transport(
+        config,
+        desk.clone(),
+        Arc::new(LocalHost {
+            home,
+            cut: Arc::new(Notify::new()),
+            live: Arc::default(),
+        }),
+        |_: &SshStatus| {},
+    );
+    remotes.add("bare-host").expect("add");
+    remotes.connect("bare-host").expect("connect");
+    eventually("error", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.state == SshState::Error)
+    })
+    .await;
+    let status = remotes.statuses().remove(0);
+    let missing = status.missing.expect("missing");
+    assert!(!missing.os.is_empty() && !missing.arch.is_empty());
+    assert_eq!(
+        status.detail.as_deref(),
+        Some("astrad is not installed on bare-host")
+    );
+    assert!(!desk.connectivity().online);
+    desk.shutdown();
+}
