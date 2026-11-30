@@ -114,6 +114,8 @@ describe('side chat', () => {
     await user.keyboard('{Escape}{Enter}')
 
     const panel = await screen.findByRole('region', { name: 'Side chat' })
+    // Addressed to nobody: the planner's own agent answers.
+    expect(within(panel).getByText('ASKING PLANNER · CLAUDE CODE · AGENTS KEEP WORKING')).toBeTruthy()
     await waitFor(() =>
       expect(within(panel).getByRole('list', { name: 'Side thread' }).children).toHaveLength(2),
     )

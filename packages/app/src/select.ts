@@ -56,6 +56,15 @@ export function missionAgentName(s: State, ma: Pick<MissionAgent, 'role' | 'agen
   return (ma.agentTypeId && s.agentTypes[ma.agentTypeId]?.name) || roleName[ma.role]
 }
 
+const sideRank: Record<Role, number> = { planner: 0, builder: 1, tester: 2, writer: 3, reviewer: 4 }
+
+/** Who answers a side question addressed to nobody: the planner, else the first enabled agent (as the node picks). */
+export function sideAnswerer(s: State, missionId: Id): MissionAgent | undefined {
+  return Object.values(s.missionAgents)
+    .filter((m) => m.missionId === missionId && m.enabled)
+    .sort((a, b) => sideRank[a.role] - sideRank[b.role] || a.id.localeCompare(b.id))[0]
+}
+
 /** "014" */
 export const missionNo = (m: Pick<Mission, 'number'>) => String(m.number).padStart(3, '0')
 

@@ -48,7 +48,7 @@ function sideAnswer(s: State, missionId: Id): string {
     `This is a side answer, so the main thread and the agents carry on undisturbed. ${mission ? `"${mission.title}" is ${mission.status}.` : ''}`,
     ...lines,
     '',
-    '_The demo node answers from the mission state; a runner node asks a model with the thread as context._',
+    '_The demo node answers from the mission state; a runner node asks the agent itself, with the thread as context._',
   ].join('\n')
 }
 
