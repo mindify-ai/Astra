@@ -319,6 +319,64 @@ pub fn branch_exists(repo_path: &Path, branch: &str) -> bool {
         .is_ok()
 }
 
+/// Write the files of `rev` (a branch or commit) into `dir`, creating it: a plain directory with no `.git`, to
+/// be thrown away. Nothing in the repository changes (no worktree is registered, no index or `HEAD` is
+/// written), so there is nothing to clean up in it afterwards, even if `dir` is left behind. Submodules are
+/// left out.
+pub fn export_tree(repo_path: &Path, rev: &str, dir: &Path) -> Result<()> {
+    let repo = Repository::open(repo_path)?;
+    let tree = repo.revparse_single(rev)?.peel_to_tree()?;
+    let io = |e: std::io::Error| GitError::Other(e.to_string());
+    std::fs::create_dir_all(dir).map_err(io)?;
+    let mut failure = None;
+    let walked = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+        // Git never checks these out; one could only lead outside `dir`.
+        let Some(name) = entry
+            .name()
+            .ok()
+            .filter(|n| !matches!(*n, "" | "." | ".." | ".git") && !n.contains(['/', '\\']))
+        else {
+            return git2::TreeWalkResult::Skip;
+        };
+        let path = dir.join(root).join(name);
+        let written = match entry.kind() {
+            Some(git2::ObjectType::Tree) => std::fs::create_dir_all(&path).map_err(io),
+            Some(git2::ObjectType::Blob) => write_blob(&repo, entry, &path),
+            _ => Ok(()),
+        };
+        match written {
+            Ok(()) => git2::TreeWalkResult::Ok,
+            Err(e) => {
+                failure = Some(e);
+                git2::TreeWalkResult::Abort
+            }
+        }
+    });
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    walked?;
+    Ok(())
+}
+
+fn write_blob(repo: &Repository, entry: &git2::TreeEntry<'_>, path: &Path) -> Result<()> {
+    let io = |e: std::io::Error| GitError::Other(format!("{}: {e}", path.display()));
+    let blob = entry.to_object(repo)?.peel_to_blob()?;
+    #[cfg(unix)]
+    if entry.filemode() == 0o120000 {
+        let target = std::str::from_utf8(blob.content())
+            .map_err(|e| GitError::Other(format!("{}: {e}", path.display())))?;
+        return std::os::unix::fs::symlink(target, path).map_err(io);
+    }
+    std::fs::write(path, blob.content()).map_err(io)?;
+    #[cfg(unix)]
+    if entry.filemode() == 0o100755 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
+    }
+    Ok(())
+}
+
 /// Read a file at the tip of a branch.
 pub fn read_file_at(repo_path: &Path, branch: &str, path: &str) -> Result<Option<String>> {
     let repo = Repository::open(repo_path)?;

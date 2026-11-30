@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::adapters::{
-    self, AgentAdapter, AgentContext, AgentControl, AgentEvent, Approver, PermissionRequest,
+    self, AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver,
+    PermissionRequest,
 };
 use crate::git;
 use crate::policy::{may_decide, may_manage, may_steer};
@@ -75,8 +76,10 @@ pub struct OrchestratorConfig {
     pub data_dir: PathBuf,
     pub secrets: Arc<dyn SecretStore>,
     pub adapters: AdapterFactory,
-    /// Answers side questions (`sendMessage` with `side`).
+    /// Answers side questions (`sendMessage` with `side`) for built-in agents, and when an agent can't.
     pub side_provider: SideProviderFactory,
+    /// How long a side question may take, for each way of answering it.
+    pub side_timeout: Duration,
 }
 
 impl OrchestratorConfig {
@@ -87,6 +90,7 @@ impl OrchestratorConfig {
             secrets,
             adapters: Arc::new(adapters::for_config),
             side_provider: default_side_provider(),
+            side_timeout: SIDE_TIMEOUT,
         }
     }
 }
@@ -648,8 +652,10 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// A side question: answered from the mission's context by a one-shot model call, in the same side thread,
-    /// as one agent message. Nothing reaches the running agents and no steering or status changes.
+    /// A side question, answered in the same side thread as one agent message. The agent it is addressed to (else
+    /// the planner, else the first enabled agent) answers with its own adapter, in a separate read-only session
+    /// (see `ask_side_agent`); a built-in agent, or one that can't, answers with one model call instead. Nothing
+    /// reaches the running agents and no steering or status changes.
     fn side_question(
         &self,
         mission_id: &str,
@@ -661,16 +667,21 @@ impl Orchestrator {
         if side.is_empty() {
             return Err("the side thread id is empty".into());
         }
-        let (answerer, prompt) = read(self.host(), |s| {
+        let (answerer, prompt, snapshot) = read(self.host(), |s| {
             let answerer = match to {
                 Some(id) => Some(id.to_string()),
                 None => side_answerer(s, mission_id),
             };
-            let prompt = s
-                .missions
-                .get(mission_id)
-                .map(|m| side_prompt(s, m, side, question, actor));
-            (answerer, prompt)
+            let mission = s.missions.get(mission_id);
+            let prompt = mission.map(|m| side_prompt(s, m, side, question, actor));
+            let snapshot = match (
+                mission,
+                answerer.as_ref().and_then(|a| s.mission_agents.get(a)),
+            ) {
+                (Some(m), Some(ma)) => side_snapshot(s, m, ma),
+                _ => None,
+            };
+            (answerer, prompt, snapshot)
         });
         let answerer =
             answerer.ok_or_else(|| format!("mission {mission_id} has no agent to answer"))?;
@@ -678,14 +689,38 @@ impl Orchestrator {
         let o = self.clone();
         let (mission_id, side) = (mission_id.to_string(), side.to_string());
         tokio::spawn(async move {
-            let body = match o.ask_side(&prompt).await {
-                Ok(answer) => answer,
-                Err(e) => {
-                    tracing::warn!(mission = %mission_id, error = %e, "side question not answered");
-                    format!("I can't answer side questions right now: {e}")
+            let by_agent = match snapshot {
+                Some(snapshot) => {
+                    let agent_prompt =
+                        o.with_agent_type(&answerer, &format!("{SIDE_AGENT_SYSTEM}\n\n{prompt}"));
+                    let answer = o
+                        .ask_side_agent(&mission_id, &answerer, snapshot, agent_prompt)
+                        .await;
+                    if let Err(e) = &answer {
+                        tracing::warn!(mission = %mission_id, agent = %answerer, error = %e, "the agent did not answer a side question; asking the model");
+                    }
+                    Some(answer)
                 }
+                None => None,
             };
-            // The mission may have been deleted while the model answered.
+            let body = match by_agent {
+                Some(Ok(answer)) => answer,
+                Some(Err(agent_error)) => match o.ask_side(&prompt).await {
+                    Ok(answer) => answer,
+                    Err(e) => {
+                        tracing::warn!(mission = %mission_id, error = %e, "side question not answered");
+                        format!("I can't answer side questions right now: {agent_error}; {e}")
+                    }
+                },
+                None => match o.ask_side(&prompt).await {
+                    Ok(answer) => answer,
+                    Err(e) => {
+                        tracing::warn!(mission = %mission_id, error = %e, "side question not answered");
+                        format!("I can't answer side questions right now: {e}")
+                    }
+                },
+            };
+            // The mission may have been deleted while the agent or the model answered.
             if !read(o.host(), |s| s.missions.contains_key(&mission_id)) {
                 return;
             }
@@ -708,6 +743,116 @@ impl Orchestrator {
         Ok(())
     }
 
+    /// Asks the mission agent itself, through its own adapter, in a separate one-shot session that never touches
+    /// its live one: it is not in `agents`, its events make no ops, and it works in a throwaway snapshot of the
+    /// agent's branch (removed afterwards, whatever happens), with every command and permission request refused.
+    async fn ask_side_agent(
+        &self,
+        mission_id: &str,
+        ma_id: &str,
+        snapshot: SideSnapshot,
+        prompt: String,
+    ) -> Result<String, String> {
+        let dir = self
+            .inner
+            .config
+            .data_dir
+            .join("side")
+            .join(sanitize(mission_id))
+            .join(ulid_suffix());
+        let _cleanup = RemoveOnDrop(dir.clone());
+        let d = dir.clone();
+        let SideSnapshot {
+            adapter,
+            role,
+            repo,
+            revs,
+        } = snapshot;
+        blocking(move || {
+            if let Some(repo) = repo
+                && let Some(rev) = revs.iter().find(|r| git::branch_exists(&repo, r))
+            {
+                match git::export_tree(&repo, rev, &d) {
+                    Ok(()) => return Ok(()),
+                    // It can still answer from the mission's context.
+                    Err(e) => {
+                        tracing::warn!(dir = %d.display(), error = %e, "no snapshot for a side question");
+                        let _ = std::fs::remove_dir_all(&d);
+                    }
+                }
+            }
+            std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))
+        })
+        .await?;
+        let answer = self.side_session(ma_id, role, &adapter, &dir, prompt).await;
+        let d = dir.clone();
+        let _ = blocking(move || {
+            if d.exists() {
+                std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .await;
+        answer
+    }
+
+    /// Runs one side session to its first finished turn: its text, trimmed.
+    async fn side_session(
+        &self,
+        ma_id: &str,
+        role: Role,
+        adapter: &Adapter,
+        dir: &std::path::Path,
+        prompt: String,
+    ) -> Result<String, String> {
+        let config = &self.inner.config;
+        let ctx = AgentContext {
+            mission_agent_id: ma_id.to_string(),
+            role,
+            prompt,
+            worktree: dir.to_path_buf(),
+            command_policy: CommandPolicy::AskMe,
+            approver: Arc::new(DenyAll),
+            secrets: config.secrets.clone(),
+            logs: LogRing::new(100),
+        };
+        let AgentSession {
+            control,
+            mut events,
+        } = (config.adapters)(adapter)
+            .start(ctx)
+            .map_err(|e| format!("the agent could not start: {e}"))?;
+        let collect = async {
+            let mut text = String::new();
+            while let Some(ev) = events.recv().await {
+                match ev {
+                    AgentEvent::Text(t) => text.push_str(&t),
+                    AgentEvent::TurnDone | AgentEvent::Exited => break,
+                    AgentEvent::Error(e) => return Err(format!("the agent failed: {e}")),
+                    AgentEvent::Plan(_) | AgentEvent::Log(_) => {}
+                }
+            }
+            Ok(text)
+        };
+        let outcome = tokio::time::timeout(config.side_timeout, collect).await;
+        let _ = control.send(AgentControl::Cancel);
+        // Let it end before its directory goes.
+        let _ = tokio::time::timeout(SIDE_STOP_WAIT, async {
+            while let Some(ev) = events.recv().await {
+                if ev == AgentEvent::Exited {
+                    break;
+                }
+            }
+        })
+        .await;
+        let answer = outcome.map_err(|_| "the agent took too long to answer".to_string())??;
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return Err("the agent gave no answer".into());
+        }
+        Ok(answer.to_string())
+    }
+
     /// One model turn without tools.
     async fn ask_side(&self, prompt: &str) -> Result<String, String> {
         let config = &self.inner.config;
@@ -726,7 +871,7 @@ impl Orchestrator {
                 .await
                 .map_err(|e| e.to_string())
         };
-        let response = tokio::time::timeout(SIDE_TIMEOUT, turn)
+        let response = tokio::time::timeout(config.side_timeout, turn)
             .await
             .map_err(|_| "the model took too long to answer".to_string())??;
         if response.stop_reason == StopReason::Refusal {
@@ -2400,6 +2545,63 @@ impl Approver for MissionApprover {
     }
 }
 
+/// The approver of side sessions: refuses everything, and asks nobody.
+struct DenyAll;
+
+#[async_trait::async_trait]
+impl Approver for DenyAll {
+    async fn request(&self, _req: PermissionRequest) -> bool {
+        false
+    }
+}
+
+/// Removes a directory when dropped, unless it is already gone (a backstop for side sessions).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if self.0.exists() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// How a mission agent answers side questions in its own session.
+struct SideSnapshot {
+    adapter: Adapter,
+    role: Role,
+    /// The repository's local path on this node.
+    repo: Option<PathBuf>,
+    /// Branches to snapshot, the first that exists: the agent's, the mission's, its base.
+    revs: Vec<String>,
+}
+
+/// A side session for this agent, or `None` when it has no adapter or is built in (the model answers then).
+fn side_snapshot(s: &State, mission: &Mission, ma: &MissionAgent) -> Option<SideSnapshot> {
+    let adapter = s.agents.get(&ma.agent_id)?.adapter.clone()?;
+    if matches!(adapter, Adapter::Builtin { .. }) {
+        return None;
+    }
+    let repo = s
+        .repositories
+        .get(&mission.repo_id)
+        .and_then(|r| r.path.as_deref())
+        .map(git::expand_home);
+    let revs = ma
+        .branch
+        .iter()
+        .chain([&mission.branch, &mission.base_branch])
+        .filter(|b| !b.is_empty())
+        .cloned()
+        .collect();
+    Some(SideSnapshot {
+        adapter,
+        role: ma.role,
+        repo,
+        revs,
+    })
+}
+
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -2418,13 +2620,22 @@ fn git2_check(path: &std::path::Path, base: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The system prompt for side questions.
+/// The system prompt for side questions answered by one model call.
 const SIDE_SYSTEM: &str = "You answer a side question about a coding mission in Astra, asked in a side chat next to \
 the mission's main thread. The mission's agents keep working and never see this side chat. You are read-only: you \
 cannot read files, run commands, message the agents or take any other action, so never offer to. Answer from the \
 mission context you are given, concisely and plainly. If the context does not tell, say so instead of guessing.";
+/// What a mission agent is told when it answers a side question in its own separate session.
+const SIDE_AGENT_SYSTEM: &str = "You answer a side question about a coding mission in Astra, asked in a side chat \
+next to the mission's main thread. This is a separate session: your work on the mission carries on elsewhere and \
+never sees this side chat. You may read files in your working directory, a snapshot of your branch's last commit, \
+to answer. This session is read-only: anything you change there is thrown away, and every command and permission \
+request is refused, so do not try to change anything, and never offer to. Answer in text, concisely and plainly, \
+from the mission context below and what you read. If neither tells, say so instead of guessing.";
 /// How long a side question may take.
 const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a side session may take to end once cancelled, before its directory is removed.
+const SIDE_STOP_WAIT: Duration = Duration::from_secs(5);
 /// Main-thread messages included in a side question's context.
 const SIDE_CONTEXT_MESSAGES: usize = 30;
 
