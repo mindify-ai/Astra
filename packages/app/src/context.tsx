@@ -7,6 +7,7 @@ import type {
   GithubHost,
   Person,
   Session,
+  SshHost,
   State,
   TerminalHost,
 } from '@astra/client'
@@ -126,6 +127,8 @@ export interface HostCapabilities {
   /** Reads and writes the repository's files for the code editor (desktop app). */
   files?: FilesHost
   git?: GitHost
+  /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
+  ssh?: SshHost
 }
 
 const HostContext = createContext<HostCapabilities>({})

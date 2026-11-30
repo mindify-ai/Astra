@@ -9,6 +9,7 @@ import {
   tauriGit,
   tauriGithub,
   tauriLoopback,
+  tauriSsh,
   tauriTerminal,
 } from '@astra/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -111,6 +112,8 @@ function startNode() {
               terminal: desktop ? tauriTerminal : undefined,
               files: desktop ? tauriFiles : undefined,
               git: desktop ? tauriGit : undefined,
+              // A local-only workspace syncs through the one host it is connected to: one SSH host at a time.
+              ssh: desktop ? tauriSsh(!signedIn) : undefined,
             }}
           />
         </StrictMode>,

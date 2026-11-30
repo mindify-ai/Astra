@@ -128,6 +128,17 @@ export function CommandPalette() {
         run: go('/setup/agents'),
       },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
+      ...(host.ssh
+        ? [
+            {
+              id: 'remotes',
+              group: 'Go to' as const,
+              label: 'Remote SSH hosts',
+              keywords: 'ssh remote server host astrad',
+              run: go('/remotes'),
+            },
+          ]
+        : []),
       {
         id: 'code',
         group: 'Go to',

@@ -1,4 +1,4 @@
-import { createMission, type MissionMode, sendMessage } from '@astra/client'
+import { createMission, type MissionMode, runnerNodes, sendMessage } from '@astra/client'
 import {
   ArrowUpIcon,
   Avatar,
@@ -34,6 +34,7 @@ import {
   missionNo,
   missionStatus,
   orderedMissions,
+  platformLabel,
   roleName,
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
@@ -354,6 +355,38 @@ export function MobileAgents() {
         ))}
       </ul>
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
+    </MobileFrame>
+  )
+}
+
+/** Runner nodes, read-only: SSH hosts are added from the desktop app. */
+export function MobileRemotes() {
+  const s = useAstraState()
+  const nodes = runnerNodes(s)
+  return (
+    <MobileFrame
+      top={<BrandBar />}
+      bottom={<MobileTabs active="agents" />}
+      className="flex flex-col gap-4 px-4 pt-2 pb-6"
+    >
+      <h1 className="m-0 text-display-sm uppercase">Runner nodes</h1>
+      <ul aria-label="Runner nodes" className="m-0 list-none border-t border-line p-0">
+        {nodes.map((n) => (
+          <li
+            key={n.id}
+            className="flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1"
+          >
+            <span>{n.name}</span>
+            {n.platform ? <Spec>{platformLabel(n.platform)}</Spec> : null}
+          </li>
+        ))}
+        {nodes.length === 0 ? (
+          <li className="border-b border-line-subtle py-4 text-ink-muted">
+            No runner node has joined this workspace yet.
+          </li>
+        ) : null}
+      </ul>
+      <p className="m-0 text-ink-muted">Add SSH hosts from the desktop app.</p>
     </MobileFrame>
   )
 }

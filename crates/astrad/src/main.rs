@@ -81,6 +81,9 @@ struct PairArgs {
     /// Code lifetime in seconds.
     #[arg(long, default_value_t = 600)]
     ttl_secs: i64,
+    /// Print one JSON line `{host, port, code, fingerprint}` instead of the QR (for tools, e.g. SSH hosts).
+    #[arg(long)]
+    json: bool,
 }
 
 #[tokio::main]
@@ -112,6 +115,13 @@ fn pair(args: PairArgs) -> anyhow::Result<()> {
         .create_code(args.ttl_secs)
         .context("write pairing code")?;
     let fp = astra_node::noise::fingerprint(&key.public);
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({ "host": host, "port": port, "code": code, "fingerprint": fp })
+        );
+        return Ok(());
+    }
     let uri = pair_uri(&host, port, &code, &fp);
     println!(
         "{}",

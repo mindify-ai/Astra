@@ -48,6 +48,18 @@ on_ lists them (this machine first), and picking one attaches the agent there: i
 connects the agent with its own keys. A mission runs on the node of its first enabled agent. To add a server, run
 `astrad` there signed in to the workspace's relay (see the README).
 
+**SSH hosts.** The desktop app can also start a runner node on a machine you reach over SSH, the way an editor's
+remote-SSH extension does (`crates/astra-remote`, the _Remote hosts_ screen). Pick a `Host` from `~/.ssh/config`
+or add `user@host[:port]`. The app then uses the system `ssh` (`BatchMode=yes`, with your keys and agent, and it
+never asks for a password) to start the host's `astrad` and keep it connected, reconnecting after a dropped link.
+`astrad` must already be installed on the host; if it isn't, the screen says what OS the host runs and how to
+install it.
+
+- **Signed in**: the host's `astrad` syncs with the relay on its own, so it keeps running after the app closes.
+  The session token reaches it over ssh's stdin and its environment, never a command line.
+- **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
+  through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
+
 **Desktop sign-in.** _Continue with GitHub_ on Welcome (or _Sign in to sync_) has two routes:
 
 - **No sync server** (the default): the app runs GitHub's device flow itself, with its built-in OAuth client id
@@ -78,6 +90,7 @@ connects the agent with its own keys. A mission runs on the node of its first en
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
+| `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing.                                                  |
 | `fixtures/`             | Seed workspace and the reducer conformance cases shared by Rust and TS.                                       |
 

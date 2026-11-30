@@ -236,6 +236,31 @@ impl Store {
         self.set_meta("cursor", &cursor.to_string())
     }
 
+    /// Points the sync cursor at upstream `peer` (a relay or LAN hub, by a stable id such as its key
+    /// fingerprint). When it differs from the last bound peer, the cursor goes back to 0 and every local op
+    /// becomes pending again, so the new peer gets a full catch-up both ways. That is safe: ops are idempotent by
+    /// id. Returns true when the peer changed.
+    pub fn bind_peer(&mut self, peer: &str) -> Result<bool> {
+        if self.meta("peer")?.as_deref() == Some(peer) {
+            return Ok(false);
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE ops SET acked = 0, server_seq = NULL WHERE local = 1",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('cursor', '0') ON CONFLICT(key) DO UPDATE SET value = '0'",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('peer', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [peer],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Insert seed entities with clock zero (ops always win over them). Skips entities already known.
     pub fn seed(&mut self, seed: &Seed) -> Result<usize> {
         let tx = self.conn.transaction()?;
@@ -545,6 +570,47 @@ mod tests {
         assert!(s.pending_outbound().expect("pending").is_empty());
         assert_eq!(s.head_seq().expect("head"), 2);
         assert_eq!(s.ops_since(1, 10).expect("since").len(), 1);
+    }
+
+    #[test]
+    fn binding_a_new_peer_resets_the_cursor_and_resends_local_ops() {
+        let mut s = Store::open_in_memory().expect("open");
+        let local = op(
+            "l",
+            10,
+            OpBody::put(Person {
+                id: "p".into(),
+                name: "A".into(),
+                initials: "A".into(),
+            }),
+        );
+        let remote = op(
+            "r",
+            11,
+            OpBody::patch(EntityKind::Person, "p", [("name", "B".into())]),
+        );
+        s.append(std::slice::from_ref(&local), Origin::Local)
+            .expect("append");
+        s.append(std::slice::from_ref(&remote), Origin::Remote)
+            .expect("append");
+        assert!(
+            s.bind_peer("fp-a").expect("bind"),
+            "first peer counts as a change"
+        );
+        s.mark_acked(&["l".into()], None).expect("ack");
+        s.set_cursor(42).expect("cursor");
+        assert!(!s.bind_peer("fp-a").expect("bind"), "same peer");
+        assert_eq!(s.cursor().expect("cursor"), 42);
+        assert!(s.pending_outbound().expect("pending").is_empty());
+
+        assert!(s.bind_peer("fp-b").expect("bind"));
+        assert_eq!(s.cursor().expect("cursor"), 0);
+        assert_eq!(
+            s.pending_outbound().expect("pending"),
+            vec![local],
+            "only local ops go upstream"
+        );
+        assert_eq!(s.op_count().expect("count"), 2, "nothing is lost");
     }
 
     #[test]

@@ -9,11 +9,14 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use astra_protocol::{HlcClock, Op, OpBody, Presence, RelayStatus, Seed, Snapshot, State};
 use astra_store::{Origin, Store};
 use astra_sync::{SyncClient, SyncConfig, SyncHandle, SyncHost};
+
+pub use astra_sync::Connector;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -131,6 +134,8 @@ struct Inner {
     clock: Mutex<HlcClock>,
     events: broadcast::Sender<NodeEvent>,
     sync: Mutex<Option<SyncHandle>>,
+    /// Bumped whenever the sync slot changes hands, so a replaced sync client's late callbacks are ignored.
+    sync_gen: AtomicU64,
     /// Presence by source (`local`, `lan:<id>`, ...).
     presence: Mutex<BTreeMap<String, Vec<Presence>>>,
     remote_presence: Mutex<Option<Vec<Presence>>>,
@@ -209,6 +214,7 @@ impl Node {
             clock: Mutex::new(clock),
             events,
             sync: Mutex::new(None),
+            sync_gen: AtomicU64::new(0),
             presence: Mutex::new(BTreeMap::new()),
             remote_presence: Mutex::new(None),
             connectivity: Mutex::new(Connectivity {
@@ -235,19 +241,92 @@ impl Node {
         }
 
         if let Some(relay) = &config.relay {
-            let host: Arc<dyn SyncHost> = Arc::new(NodeSyncHost { node: node.clone() });
-            let (client, handle) = SyncClient::new(
-                SyncConfig::new(
-                    config.workspace_id.clone(),
-                    config.node_id.clone(),
-                    Some(relay.token.clone()),
-                ),
-                host,
+            node.start_sync(
+                Arc::new(WsConnector::new(relay.url.clone())),
+                Some(relay.token.clone()),
             );
-            *lock(&node.inner.sync) = Some(handle);
-            tokio::spawn(client.run(Arc::new(WsConnector::new(relay.url.clone()))));
         }
         Ok(node)
+    }
+
+    /// Fills the upstream sync slot with a client of `connector` (replacing any previous one).
+    fn start_sync(&self, connector: Arc<dyn Connector>, token: Option<String>) {
+        let config = &self.inner.config;
+        let generation = self.inner.sync_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let host: Arc<dyn SyncHost> = Arc::new(NodeSyncHost {
+            node: self.clone(),
+            generation,
+        });
+        let (client, handle) = SyncClient::new(
+            SyncConfig::new(config.workspace_id.clone(), config.node_id.clone(), token),
+            host,
+        );
+        let ours: Vec<Presence> = lock(&self.inner.presence)
+            .values()
+            .flatten()
+            .cloned()
+            .collect();
+        if !ours.is_empty() {
+            handle.set_presence(ours);
+        }
+        if let Some(old) = lock(&self.inner.sync).replace(handle) {
+            old.shutdown();
+        }
+        tokio::spawn(client.run(connector));
+    }
+
+    /// Syncs through another node (an `astrad --serve-lan` hub, e.g. over an SSH tunnel) instead of a relay:
+    /// fills this node's one upstream sync slot at runtime, replacing a previous peer. `peer_id` names the
+    /// peer stably (its key fingerprint); a different peer than last time gets a full catch-up both ways
+    /// ([`Store::bind_peer`]). `token` goes in `hello` (`pair:<code>` the first time). Must be called inside a
+    /// tokio runtime. Fails when a relay is configured: that slot is taken.
+    pub fn connect_peer(
+        &self,
+        peer_id: &str,
+        connector: Arc<dyn Connector>,
+        token: Option<String>,
+    ) -> Result<()> {
+        if self.inner.config.relay.is_some() {
+            return Err(NodeError::Other(
+                "this node syncs with a relay; it cannot also sync through a peer".into(),
+            ));
+        }
+        lock(&self.inner.store).bind_peer(peer_id)?;
+        self.set_connectivity(Connectivity {
+            online: false,
+            relay: RelayStatus::Disconnected,
+        });
+        self.start_sync(connector, token);
+        Ok(())
+    }
+
+    /// Stops syncing with the peer set by [`Node::connect_peer`] (no-op without one, or with a relay).
+    pub fn disconnect_peer(&self) {
+        if self.inner.config.relay.is_some() {
+            return;
+        }
+        self.inner.sync_gen.fetch_add(1, Ordering::SeqCst);
+        if let Some(h) = lock(&self.inner.sync).take() {
+            h.shutdown();
+        }
+        *lock(&self.inner.remote_presence) = None;
+        self.set_connectivity(Connectivity {
+            online: false,
+            relay: RelayStatus::Disabled,
+        });
+        let _ = self.inner.events.send(NodeEvent::Presence(self.presence()));
+    }
+
+    fn set_connectivity(&self, next: Connectivity) {
+        let changed = {
+            let mut c = lock(&self.inner.connectivity);
+            let changed = *c != next;
+            *c = next;
+            changed
+        };
+        if changed {
+            let _ = self.inner.events.send(NodeEvent::Connectivity(next));
+        }
     }
 
     #[cfg(feature = "runtime")]
@@ -466,6 +545,7 @@ impl Node {
 
     /// Stop syncing and cancel running agents.
     pub fn shutdown(&self) {
+        self.inner.sync_gen.fetch_add(1, Ordering::SeqCst);
         if let Some(h) = lock(&self.inner.sync).take() {
             h.shutdown();
         }
@@ -478,6 +558,18 @@ impl Node {
 
 struct NodeSyncHost {
     node: Node,
+    /// The sync slot generation this client was started for.
+    generation: u64,
+}
+
+impl NodeSyncHost {
+    /// False once the slot moved on to another client (a replaced or disconnected peer).
+    fn current(&self) -> bool {
+        self.node.inner.sync_gen.load(Ordering::SeqCst) == self.generation
+    }
+    fn stale() -> astra_sync::SyncError {
+        astra_sync::SyncError::Closed
+    }
 }
 
 impl SyncHost for NodeSyncHost {
@@ -488,6 +580,9 @@ impl SyncHost for NodeSyncHost {
         Ok(lock(&self.node.inner.store).pending_outbound()?)
     }
     fn apply_remote(&self, ops: Vec<Op>, cursor: u64) -> astra_sync::Result<()> {
+        if !self.current() {
+            return Err(Self::stale());
+        }
         {
             let mut clock = lock(&self.node.inner.clock);
             for op in &ops {
@@ -501,9 +596,15 @@ impl SyncHost for NodeSyncHost {
         Ok(())
     }
     fn acked(&self, ids: &[String]) -> astra_sync::Result<()> {
+        if !self.current() {
+            return Err(Self::stale());
+        }
         Ok(lock(&self.node.inner.store).mark_acked(ids, None)?)
     }
     fn remote_presence(&self, presence: Vec<Presence>) {
+        if !self.current() {
+            return;
+        }
         *lock(&self.node.inner.remote_presence) = Some(presence);
         let _ = self
             .node
@@ -512,27 +613,21 @@ impl SyncHost for NodeSyncHost {
             .send(NodeEvent::Presence(self.node.presence()));
     }
     fn connectivity(&self, online: bool) {
+        if !self.current() {
+            return;
+        }
         let status = if online {
             RelayStatus::Connected
         } else {
             RelayStatus::Disconnected
         };
-        let next = Connectivity {
-            online,
-            relay: status,
-        };
-        let changed = {
-            let mut c = lock(&self.node.inner.connectivity);
-            let changed = *c != next;
-            *c = next;
-            changed
-        };
         if !online {
             *lock(&self.node.inner.remote_presence) = None;
         }
-        if changed {
-            let _ = self.node.inner.events.send(NodeEvent::Connectivity(next));
-        }
+        self.node.set_connectivity(Connectivity {
+            online,
+            relay: status,
+        });
     }
 }
 

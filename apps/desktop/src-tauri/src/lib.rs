@@ -16,6 +16,8 @@ mod files;
 mod git;
 mod github;
 mod loopback;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod ssh;
 mod terminal;
 
 /// A first launch starts with only you and the catalog of agents you can connect: no demo data.
@@ -124,7 +126,7 @@ fn sign_in(
         expires_at: session.expires_at,
     });
     write_settings(&state.root, &settings).map_err(|e| e.to_string())?;
-    state.node.shutdown();
+    stop(&app, &state);
     app.restart()
 }
 
@@ -311,8 +313,21 @@ fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     settings.me = None;
     settings.account = None;
     write_settings(&state.root, &settings).map_err(|e| e.to_string())?;
-    state.node.shutdown();
+    stop(&app, &state);
     app.restart()
+}
+
+/// Stops syncing and closes SSH tunnels before the app restarts on another workspace. Hosts' `astrad` keeps
+/// running, so reconnecting is quick.
+fn stop(app: &AppHandle, state: &AppState) {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if let Some(ssh) = app.try_state::<ssh::Ssh>() {
+        // `restart` exits without unwinding: wait until the tunnels' ssh processes are killed.
+        tauri::async_runtime::block_on(ssh.0.close_all());
+    }
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let _ = app;
+    state.node.shutdown();
 }
 
 /// `https://sync.example.com` → `wss://sync.example.com/v1/sync` (http → ws).
@@ -675,6 +690,19 @@ pub fn run() {
             let (node, info) = tauri::async_runtime::block_on(start_node(root.clone()))?;
             let node = Arc::new(node);
             forward_events(app.handle().clone(), node.clone());
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                let settings = read_settings(&root);
+                let relay = settings.relay_url.zip(settings.relay_token);
+                app.manage(ssh::start(
+                    app.handle().clone(),
+                    &root,
+                    &node,
+                    &info.workspace_id,
+                    &info.me,
+                    relay,
+                ));
+            }
             app.manage(AppState { node, info, root });
             Ok(())
         })
@@ -721,6 +749,18 @@ pub fn run() {
             git::git_pull_requests,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             git::git_create_pull_request,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_hosts,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_host_add,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_host_remove,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_connect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_disconnect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ssh_statuses,
             files::files_base
         ])
         .run(tauri::generate_context!())

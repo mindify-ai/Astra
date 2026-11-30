@@ -1,0 +1,322 @@
+//! How Astra reaches a host: the system `ssh` (your config, keys, agent, jump hosts and known hosts), never a
+//! password prompt. Behind a trait so the connection flow can be tested without an SSH server.
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, Command};
+
+use crate::RemoteError;
+use crate::hosts::{Destination, parse_destination};
+
+/// Runs scripts on a host and forwards a port from it.
+#[async_trait::async_trait]
+pub trait Transport: Send + Sync + 'static {
+    /// Runs `script` with `sh -s` on `host` and returns what it printed. Fails when the host can't be reached
+    /// or the script exits non-zero, with a message for people.
+    async fn run(&self, host: &HostRef, script: &str) -> Result<String, RemoteError>;
+    /// Forwards a free loopback port here to `127.0.0.1:<remote_port>` on `host`, and resolves once it accepts
+    /// connections. Dropping the tunnel closes it.
+    async fn forward(
+        &self,
+        host: &HostRef,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError>;
+}
+
+/// An open port forward.
+#[async_trait::async_trait]
+pub trait Tunnel: Send {
+    /// The loopback port here.
+    fn local_port(&self) -> u16;
+    /// Resolves when the tunnel closes, with why.
+    async fn closed(&mut self) -> String;
+}
+
+/// A host as `ssh` is given it: a `Host` alias from your config is passed as it is; a destination you added is
+/// split into `[user@]host` and `-p <port>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostRef {
+    /// What you picked (the key everything else uses).
+    pub alias: String,
+    pub destination: Destination,
+}
+
+impl HostRef {
+    pub(crate) fn config(alias: &str) -> HostRef {
+        HostRef {
+            alias: alias.into(),
+            destination: Destination {
+                target: alias.into(),
+                port: None,
+            },
+        }
+    }
+
+    pub(crate) fn saved(alias: &str) -> Option<HostRef> {
+        Some(HostRef {
+            alias: alias.into(),
+            destination: parse_destination(alias)?,
+        })
+    }
+}
+
+/// The system `ssh` client.
+#[derive(Debug, Clone)]
+pub struct SystemSsh {
+    pub program: PathBuf,
+    /// How long a script may take (connecting and starting `astrad`).
+    pub timeout: Duration,
+}
+
+impl Default for SystemSsh {
+    fn default() -> Self {
+        SystemSsh {
+            program: PathBuf::from("ssh"),
+            timeout: Duration::from_secs(90),
+        }
+    }
+}
+
+/// Options for every `ssh` run: no prompts (there is no terminal to answer them), a bounded connect, and
+/// keepalives so a dead link is noticed within a minute.
+const BASE: &[&str] = &[
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=20",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+];
+
+/// The arguments for `ssh`: `extra` options, then `-- <destination> <command>`.
+pub(crate) fn ssh_args(host: &HostRef, extra: &[String], command: &str) -> Vec<String> {
+    let mut args: Vec<String> = BASE.iter().map(|s| (*s).to_string()).collect();
+    if let Some(port) = host.destination.port {
+        args.push("-p".into());
+        args.push(port.to_string());
+    }
+    args.extend(extra.iter().cloned());
+    args.push("--".into());
+    args.push(host.destination.target.clone());
+    args.push(command.into());
+    args
+}
+
+/// Turns `ssh`'s stderr into one line for people, with a hint for the failures that need you.
+pub(crate) fn explain(host: &str, stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with("Warning: Permanently added")
+                && !l.starts_with("nohup:")
+        })
+        .collect();
+    let all = lines.join(" ");
+    if all.contains("Host key verification failed") {
+        return format!(
+            "Host key verification failed. Run `ssh {host}` once in a terminal to check and accept the host key, then connect again."
+        );
+    }
+    if all.contains("Permission denied") {
+        return format!(
+            "{} Astra signs in with your SSH keys and agent only: add your key (`ssh-add`) or set IdentityFile for {host} in ~/.ssh/config.",
+            lines.last().copied().unwrap_or("Permission denied.")
+        );
+    }
+    match lines.last() {
+        Some(last) => (*last).to_string(),
+        None => format!("ssh to {host} failed"),
+    }
+}
+
+impl SystemSsh {
+    fn command(&self, args: &[String]) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(args).kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            // No console window flashing up for each ssh run.
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd
+    }
+}
+
+#[async_trait::async_trait]
+impl Transport for SystemSsh {
+    async fn run(&self, host: &HostRef, script: &str) -> Result<String, RemoteError> {
+        let mut child = self
+            .command(&ssh_args(host, &[], "sh -s"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| RemoteError::Ssh(format!("could not run ssh: {e}")))?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| RemoteError::Ssh("ssh: no stdin".into()))?;
+        let script = script.to_string();
+        let feed = async move {
+            // A host that fails before reading closes the pipe: that error shows in stderr instead.
+            let _ = stdin.write_all(script.as_bytes()).await;
+            drop(stdin);
+        };
+        let wait = async {
+            feed.await;
+            child.wait_with_output().await
+        };
+        let out = tokio::time::timeout(self.timeout, wait)
+            .await
+            .map_err(|_| RemoteError::Ssh(format!("{} did not answer in time", host.alias)))?
+            .map_err(|e| RemoteError::Ssh(format!("ssh: {e}")))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            Err(RemoteError::Ssh(explain(
+                &host.alias,
+                &String::from_utf8_lossy(&out.stderr),
+            )))
+        }
+    }
+
+    async fn forward(
+        &self,
+        host: &HostRef,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError> {
+        let local_port = free_port()?;
+        let extra = vec![
+            "-o".into(),
+            "ExitOnForwardFailure=yes".into(),
+            "-L".into(),
+            format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}"),
+        ];
+        // The remote command reads stdin until it closes: if this app goes away without closing the tunnel, the
+        // pipe closes with it and the session (and the forward) ends instead of lingering.
+        let mut child = self
+            .command(&ssh_args(host, &extra, "cat >/dev/null"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| RemoteError::Ssh(format!("could not run ssh: {e}")))?;
+        let deadline = tokio::time::Instant::now() + self.timeout.min(Duration::from_secs(30));
+        loop {
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|e| RemoteError::Ssh(e.to_string()))?
+            {
+                let mut err = String::new();
+                if let Some(mut s) = child.stderr.take() {
+                    let _ = s.read_to_string(&mut err).await;
+                }
+                return Err(RemoteError::Ssh(format!(
+                    "the tunnel to {} closed ({status}): {}",
+                    host.alias,
+                    explain(&host.alias, &err)
+                )));
+            }
+            if tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+                .await
+                .is_ok()
+            {
+                return Ok(Box::new(SshTunnel {
+                    child,
+                    local_port,
+                    alias: host.alias.clone(),
+                }));
+            }
+            if tokio::time::Instant::now() > deadline {
+                return Err(RemoteError::Ssh(format!(
+                    "the tunnel to {} did not open in time",
+                    host.alias
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+/// A free loopback port (the OS picks it; ssh binds it right after).
+fn free_port() -> Result<u16, RemoteError> {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| RemoteError::Ssh(format!("no free local port: {e}")))?;
+    Ok(l.local_addr()
+        .map_err(|e| RemoteError::Ssh(e.to_string()))?
+        .port())
+}
+
+struct SshTunnel {
+    child: Child,
+    local_port: u16,
+    alias: String,
+}
+
+#[async_trait::async_trait]
+impl Tunnel for SshTunnel {
+    fn local_port(&self) -> u16 {
+        self.local_port
+    }
+
+    async fn closed(&mut self) -> String {
+        let status = self.child.wait().await;
+        let mut err = String::new();
+        if let Some(mut s) = self.child.stderr.take() {
+            let _ = s.read_to_string(&mut err).await;
+        }
+        match status {
+            Ok(s) if err.trim().is_empty() => {
+                format!("the connection to {} closed ({s})", self.alias)
+            }
+            _ => explain(&self.alias, &err),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_aliases_pass_through_and_added_ports_become_flags() {
+        let args = ssh_args(&HostRef::config("build-box"), &[], "sh -s");
+        assert_eq!(&args[args.len() - 3..], ["--", "build-box", "sh -s"]);
+        assert!(args.contains(&"BatchMode=yes".to_string()));
+        assert!(!args.contains(&"-p".to_string()));
+
+        let host = HostRef::saved("me@host:2222").expect("valid");
+        let args = ssh_args(
+            &host,
+            &["-L".into(), "1:127.0.0.1:2".into()],
+            "cat >/dev/null",
+        );
+        let p = args.iter().position(|a| a == "-p").expect("-p");
+        assert_eq!(args[p + 1], "2222");
+        let dd = args.iter().position(|a| a == "--").expect("--");
+        assert!(p < dd && args.iter().position(|a| a == "-L").expect("-L") < dd);
+        assert_eq!(&args[dd + 1..], ["me@host", "cat >/dev/null"]);
+        assert!(HostRef::saved("-oProxyCommand=x").is_none());
+    }
+
+    #[test]
+    fn explains_failures_that_need_you() {
+        assert!(explain("box", "Host key verification failed.\r\n").contains("Run `ssh box` once"));
+        assert!(explain("box", "me@box: Permission denied (publickey).\n").contains("ssh-add"));
+        assert_eq!(
+            explain(
+                "box",
+                "Warning: Permanently added 'box' (ED25519) to the list of known hosts.\nssh: Could not resolve hostname box: nodename nor servname provided\n"
+            ),
+            "ssh: Could not resolve hostname box: nodename nor servname provided"
+        );
+        assert_eq!(explain("box", ""), "ssh to box failed");
+    }
+}

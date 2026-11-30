@@ -1,0 +1,658 @@
+//! Remote SSH hosts as runner nodes, the way an editor's remote-SSH extension works: pick a host from
+//! `~/.ssh/config` (or type `user@host[:port]`), and Astra uses the system `ssh` to start `astrad` there and
+//! keeps it connected. The host then shows up as a runner node, so agents can run on it.
+//!
+//! - **Local-only workspace** ([`Upstream::Peer`]): the host's `astrad` serves LAN sync on its loopback only;
+//!   an `ssh -L` tunnel reaches it, and this desktop syncs through it ([`astra_node::Node::connect_peer`],
+//!   pairing with a one-time code the first time). One host at a time: the node has one upstream slot.
+//! - **Signed in** ([`Upstream::Relay`]): the host's `astrad` syncs with the sync server on its own, so any
+//!   number of hosts can run at once, and they keep running when this app closes.
+//!
+//! Nothing here asks for a password: `ssh` runs with `BatchMode=yes`, using your keys, agent and config.
+//! `astrad` must already be installed on the host ([`SshStatus::missing`] says what the host runs).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use astra_node::Node;
+use astra_node::noise::{self, NoiseWsConnector, StaticKey};
+use serde::{Deserialize, Serialize};
+use tokio::task::JoinHandle;
+
+mod hosts;
+mod script;
+mod transport;
+
+pub use hosts::{
+    Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
+};
+pub use script::Upstream;
+pub use transport::{HostRef, SystemSsh, Transport, Tunnel};
+
+use hosts::SavedHosts;
+use script::{Start, StartResult};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RemoteError {
+    #[error("Not an SSH destination: {0}")]
+    Invalid(String),
+    #[error("Unknown host: {0}")]
+    Unknown(String),
+    #[error("{0}")]
+    Ssh(String),
+    #[error("{0}")]
+    Node(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T, E = RemoteError> = std::result::Result<T, E>;
+
+/// Where a host is listed from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    /// A `Host` in `~/.ssh/config`.
+    Config,
+    /// Added in Astra.
+    Saved,
+}
+
+/// A host you can connect to (`SshHostEntry` in `@astra/client`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshHostEntry {
+    pub alias: String,
+    pub source: Source,
+    /// The runner node id the host gets in this workspace.
+    pub node_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshState {
+    Idle,
+    Connecting,
+    Starting,
+    Connected,
+    Error,
+}
+
+/// `astrad` is not installed on the host: what it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshMissing {
+    pub os: String,
+    pub arch: String,
+}
+
+/// Where a connection is (`SshStatus` in `@astra/client`; optional values are explicit `null`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshStatus {
+    pub alias: String,
+    pub state: SshState,
+    pub detail: Option<String>,
+    pub missing: Option<SshMissing>,
+}
+
+impl SshStatus {
+    fn new(alias: &str, state: SshState) -> SshStatus {
+        SshStatus {
+            alias: alias.into(),
+            state,
+            detail: None,
+            missing: None,
+        }
+    }
+    fn detail(mut self, detail: impl Into<String>) -> SshStatus {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// What [`Remotes`] needs to know.
+#[derive(Debug, Clone)]
+pub struct RemotesConfig {
+    /// Where the hosts you add and this desktop's pairing key are kept (local, never synced).
+    pub dir: PathBuf,
+    /// Your ssh config (default `~/.ssh/config`).
+    pub ssh_config: Option<PathBuf>,
+    pub workspace_id: String,
+    /// The person the hosts' `astrad` acts for (this desktop's `me`).
+    pub me: String,
+    pub upstream: Upstream,
+    /// How long to wait for the host's `astrad` to answer through the tunnel.
+    pub online_timeout: Duration,
+}
+
+impl RemotesConfig {
+    pub fn new(
+        dir: impl Into<PathBuf>,
+        workspace_id: impl Into<String>,
+        me: impl Into<String>,
+        upstream: Upstream,
+    ) -> RemotesConfig {
+        RemotesConfig {
+            dir: dir.into(),
+            ssh_config: home_dir().map(|h| h.join(".ssh").join("config")),
+            workspace_id: workspace_id.into(),
+            me: me.into(),
+            upstream,
+            online_timeout: Duration::from_secs(20),
+        }
+    }
+}
+
+type Listener = Box<dyn Fn(&SshStatus) + Send + Sync>;
+
+/// The SSH hosts of one desktop node: lists them, connects and disconnects them, and reports their status.
+#[derive(Clone)]
+pub struct Remotes {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    config: RemotesConfig,
+    node: Node,
+    transport: Arc<dyn Transport>,
+    listener: Listener,
+    conns: Mutex<HashMap<String, Conn>>,
+    /// The host whose tunnel this node syncs through (peer mode).
+    peer: Mutex<Option<String>>,
+    key: Mutex<Option<StaticKey>>,
+}
+
+struct Conn {
+    status: SshStatus,
+    /// Bumped by every connect and disconnect, so a superseded task's updates are dropped.
+    epoch: u64,
+    task: Option<JoinHandle<()>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Values that go into the host's shell script and paths: kept to a safe alphabet.
+fn safe_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+impl Remotes {
+    /// SSH hosts for `node`, through the system `ssh`. `listener` hears every status change.
+    pub fn new(
+        config: RemotesConfig,
+        node: Node,
+        listener: impl Fn(&SshStatus) + Send + Sync + 'static,
+    ) -> Remotes {
+        Self::with_transport(config, node, Arc::new(SystemSsh::default()), listener)
+    }
+
+    pub fn with_transport(
+        config: RemotesConfig,
+        node: Node,
+        transport: Arc<dyn Transport>,
+        listener: impl Fn(&SshStatus) + Send + Sync + 'static,
+    ) -> Remotes {
+        Remotes {
+            inner: Arc::new(Inner {
+                config,
+                node,
+                transport,
+                listener: Box::new(listener),
+                conns: Mutex::new(HashMap::new()),
+                peer: Mutex::new(None),
+                key: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// True when only one host can be connected at a time (peer mode).
+    pub fn single(&self) -> bool {
+        matches!(self.inner.config.upstream, Upstream::Peer)
+    }
+
+    fn config_aliases(&self) -> Vec<String> {
+        self.inner
+            .config
+            .ssh_config
+            .as_deref()
+            .map(config_hosts)
+            .unwrap_or_default()
+    }
+
+    fn entry(&self, alias: &str, source: Source) -> SshHostEntry {
+        SshHostEntry {
+            alias: alias.into(),
+            source,
+            node_id: ssh_node_id(alias, &self.inner.config.workspace_id),
+        }
+    }
+
+    /// Hosts from your ssh config, then the ones you added.
+    pub fn hosts(&self) -> Vec<SshHostEntry> {
+        let config = self.config_aliases();
+        let saved = SavedHosts::load(&self.inner.config.dir).hosts;
+        config
+            .iter()
+            .map(|a| self.entry(a, Source::Config))
+            .chain(
+                saved
+                    .iter()
+                    .filter(|a| !config.contains(a))
+                    .map(|a| self.entry(a, Source::Saved)),
+            )
+            .collect()
+    }
+
+    fn host_ref(&self, alias: &str) -> Result<HostRef> {
+        if self.config_aliases().iter().any(|a| a == alias) {
+            return Ok(HostRef::config(alias));
+        }
+        if SavedHosts::load(&self.inner.config.dir)
+            .hosts
+            .iter()
+            .any(|a| a == alias)
+        {
+            return HostRef::saved(alias).ok_or_else(|| RemoteError::Invalid(alias.into()));
+        }
+        Err(RemoteError::Unknown(alias.into()))
+    }
+
+    /// Saves `user@host[:port]` (or an alias). A host already in your ssh config is returned as it is.
+    pub fn add(&self, destination: &str) -> Result<SshHostEntry> {
+        let alias = destination.trim();
+        if !valid_destination(alias) {
+            return Err(RemoteError::Invalid(if alias.is_empty() {
+                "(empty)".into()
+            } else {
+                alias.into()
+            }));
+        }
+        if self.config_aliases().iter().any(|a| a == alias) {
+            return Ok(self.entry(alias, Source::Config));
+        }
+        let mut saved = SavedHosts::load(&self.inner.config.dir);
+        if !saved.hosts.iter().any(|a| a == alias) {
+            saved.hosts.push(alias.into());
+            saved.save(&self.inner.config.dir)?;
+        }
+        Ok(self.entry(alias, Source::Saved))
+    }
+
+    /// Forgets a host you added, disconnecting it first. Hosts from your ssh config stay listed.
+    pub fn remove(&self, alias: &str) -> Result<()> {
+        self.close(alias);
+        let mut saved = SavedHosts::load(&self.inner.config.dir);
+        let before = saved.hosts.len();
+        saved.hosts.retain(|a| a != alias);
+        if saved.hosts.len() != before {
+            saved.save(&self.inner.config.dir)?;
+        }
+        Ok(())
+    }
+
+    /// The status of every host that is not idle.
+    pub fn statuses(&self) -> Vec<SshStatus> {
+        let mut out: Vec<SshStatus> = lock(&self.inner.conns)
+            .values()
+            .filter(|c| c.status.state != SshState::Idle)
+            .map(|c| c.status.clone())
+            .collect();
+        out.sort_by(|a, b| a.alias.cmp(&b.alias));
+        out
+    }
+
+    /// Starts connecting `alias` (in peer mode, closing any other host first). Progress arrives through the
+    /// listener. Must be called inside a tokio runtime.
+    pub fn connect(&self, alias: &str) -> Result<()> {
+        let host = self.host_ref(alias)?;
+        let node_id = ssh_node_id(alias, &self.inner.config.workspace_id);
+        for v in [
+            node_id.as_str(),
+            &self.inner.config.workspace_id,
+            &self.inner.config.me,
+        ] {
+            if !safe_id(v) {
+                return Err(RemoteError::Node(format!("unexpected id: {v}")));
+            }
+        }
+        if self.single() {
+            let others: Vec<String> = lock(&self.inner.conns)
+                .iter()
+                .filter(|(a, c)| a.as_str() != alias && c.status.state != SshState::Idle)
+                .map(|(a, _)| a.clone())
+                .collect();
+            for other in others {
+                self.close(&other);
+            }
+        }
+        let epoch = {
+            let mut conns = lock(&self.inner.conns);
+            let conn = conns.entry(alias.to_string()).or_insert_with(|| Conn {
+                status: SshStatus::new(alias, SshState::Idle),
+                epoch: 0,
+                task: None,
+            });
+            if let Some(t) = conn.task.take() {
+                t.abort();
+            }
+            conn.epoch += 1;
+            conn.epoch
+        };
+        self.inner
+            .set(alias, epoch, SshStatus::new(alias, SshState::Connecting));
+        let inner = self.inner.clone();
+        let task = tokio::spawn(async move {
+            inner.run(host, node_id, epoch).await;
+        });
+        let mut conns = lock(&self.inner.conns);
+        match conns.get_mut(alias) {
+            Some(c) if c.epoch == epoch => c.task = Some(task),
+            _ => task.abort(),
+        }
+        Ok(())
+    }
+
+    /// Closes the connection to `alias`. With `stop_remote`, also stops `astrad` on the host (otherwise it keeps
+    /// running, so the next connect is quick; signed in, it keeps syncing).
+    pub async fn disconnect(&self, alias: &str, stop_remote: bool) -> Result<()> {
+        let host = self.host_ref(alias);
+        self.close(alias);
+        if stop_remote {
+            let host = host?;
+            let node_id = ssh_node_id(alias, &self.inner.config.workspace_id);
+            let out = self
+                .inner
+                .transport
+                .run(&host, &script::stop(&node_id))
+                .await?;
+            if !out.lines().any(|l| l.trim() == "ASTRA_STOPPED") {
+                return Err(RemoteError::Ssh(format!(
+                    "could not stop astrad on {alias}: the host did not answer as expected"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Closes every connection (the app is quitting or restarting). Hosts' `astrad` keeps running.
+    pub fn shutdown(&self) {
+        let aliases: Vec<String> = lock(&self.inner.conns).keys().cloned().collect();
+        for alias in aliases {
+            self.close(&alias);
+        }
+    }
+
+    /// Like [`Remotes::shutdown`], but returns once every connection task is gone, so its `ssh` processes
+    /// have been killed. Use it before the process exits without unwinding (e.g. an app restart).
+    pub async fn close_all(&self) {
+        let aliases: Vec<String> = lock(&self.inner.conns).keys().cloned().collect();
+        for alias in aliases {
+            if let Some(task) = self.close(&alias) {
+                let _ = task.await;
+            }
+        }
+    }
+
+    /// Stops the connection task, drops the peer if it was this host, and reports idle. Returns the aborted
+    /// task, which finishes once its `ssh` processes are killed.
+    fn close(&self, alias: &str) -> Option<JoinHandle<()>> {
+        let (epoch, task) = {
+            let mut conns = lock(&self.inner.conns);
+            let conn = conns.get_mut(alias)?;
+            let task = conn.task.take();
+            if let Some(t) = &task {
+                t.abort();
+            }
+            conn.epoch += 1;
+            (conn.epoch, task)
+        };
+        self.inner.release_peer(alias);
+        self.inner
+            .set(alias, epoch, SshStatus::new(alias, SshState::Idle));
+        task
+    }
+}
+
+impl Inner {
+    /// Records and reports `status`, unless a newer connect or disconnect took over.
+    fn set(&self, alias: &str, epoch: u64, status: SshStatus) -> bool {
+        {
+            let mut conns = lock(&self.conns);
+            match conns.get_mut(alias) {
+                Some(c) if c.epoch == epoch => {
+                    if c.status == status {
+                        return true;
+                    }
+                    c.status = status.clone();
+                }
+                _ => return false,
+            }
+        }
+        (self.listener)(&status);
+        true
+    }
+
+    fn release_peer(&self, alias: &str) {
+        let mut peer = lock(&self.peer);
+        if peer.as_deref() == Some(alias) {
+            *peer = None;
+            self.node.disconnect_peer();
+        }
+    }
+
+    /// This desktop's Noise key for pairing with hosts (created on first use).
+    fn key(&self) -> Result<StaticKey> {
+        let mut key = lock(&self.key);
+        if let Some(k) = key.as_ref() {
+            return Ok(k.clone());
+        }
+        std::fs::create_dir_all(&self.config.dir)?;
+        let k = noise::load_or_create_key(&self.config.dir.join("ssh-device.key"))
+            .map_err(|e| RemoteError::Node(format!("pairing key: {e}")))?;
+        *key = Some(k.clone());
+        Ok(k)
+    }
+
+    /// Connects and keeps the host connected: after a dropped link it retries with backoff until a newer
+    /// connect or a disconnect takes over. Failing before ever connecting is an error you can act on instead.
+    async fn run(self: Arc<Self>, host: HostRef, node_id: String, epoch: u64) {
+        let alias = host.alias.clone();
+        let mut connected_once = false;
+        let mut backoff = Duration::from_secs(2);
+        loop {
+            match self.attempt(&host, &node_id, epoch).await {
+                Attempt::Held(why) => {
+                    connected_once = true;
+                    backoff = Duration::from_secs(2);
+                    self.release_peer(&alias);
+                    if !self.set(
+                        &alias,
+                        epoch,
+                        SshStatus::new(&alias, SshState::Connecting)
+                            .detail(format!("Reconnecting: {why}")),
+                    ) {
+                        return;
+                    }
+                }
+                Attempt::Done => return,
+                Attempt::Fatal(status) => {
+                    self.release_peer(&alias);
+                    self.set(&alias, epoch, status);
+                    return;
+                }
+                Attempt::Failed(why) if connected_once => {
+                    if !self.set(
+                        &alias,
+                        epoch,
+                        SshStatus::new(&alias, SshState::Connecting)
+                            .detail(format!("Reconnecting: {why}")),
+                    ) {
+                        return;
+                    }
+                }
+                Attempt::Failed(why) => {
+                    self.release_peer(&alias);
+                    self.set(
+                        &alias,
+                        epoch,
+                        SshStatus::new(&alias, SshState::Error).detail(why),
+                    );
+                    return;
+                }
+            }
+            tokio::time::sleep(backoff).await;
+            backoff = (backoff * 2).min(Duration::from_secs(30));
+        }
+    }
+
+    async fn attempt(&self, host: &HostRef, node_id: &str, epoch: u64) -> Attempt {
+        let alias = host.alias.as_str();
+        // Reach the host first, so "can't connect" and "can't start astrad" read differently.
+        match self.transport.run(host, "echo ASTRA_OK\n").await {
+            Ok(out) if out.lines().any(|l| l.trim() == "ASTRA_OK") => {}
+            Ok(_) => {
+                return Attempt::Failed(
+                    "the host did not answer as expected (is its shell sh-compatible?)".into(),
+                );
+            }
+            Err(e) => return Attempt::Failed(e.to_string()),
+        }
+        if !self.set(alias, epoch, SshStatus::new(alias, SshState::Starting)) {
+            return Attempt::Done;
+        }
+        let script = script::start(&Start {
+            node_id,
+            workspace_id: &self.config.workspace_id,
+            me: &self.config.me,
+            upstream: &self.config.upstream,
+        });
+        let out = match self.transport.run(host, &script).await {
+            Ok(out) => out,
+            Err(e) => return Attempt::Failed(e.to_string()),
+        };
+        let pairing = match script::parse_start(&out) {
+            StartResult::Missing { os, arch } => {
+                let mut s = SshStatus::new(alias, SshState::Error)
+                    .detail(format!("astrad is not installed on {alias}"));
+                s.missing = Some(SshMissing { os, arch });
+                return Attempt::Fatal(s);
+            }
+            StartResult::Failed(why) => return Attempt::Failed(why),
+            StartResult::Started => {
+                // Signed in: the host syncs with the server on its own; there is nothing to hold open.
+                self.set(alias, epoch, SshStatus::new(alias, SshState::Connected));
+                return Attempt::Done;
+            }
+            StartResult::Paired(p) => p,
+        };
+        let mut tunnel = match self.transport.forward(host, pairing.port).await {
+            Ok(t) => t,
+            Err(e) => return Attempt::Failed(e.to_string()),
+        };
+        let key = match self.key() {
+            Ok(k) => k,
+            Err(e) => return Attempt::Failed(e.to_string()),
+        };
+        {
+            // Claim the peer slot only while this attempt is still current.
+            let conns = lock(&self.conns);
+            if conns.get(alias).map(|c| c.epoch) != Some(epoch) {
+                return Attempt::Done;
+            }
+            let connector = NoiseWsConnector {
+                url: format!("ws://127.0.0.1:{}/v1/lan", tunnel.local_port()),
+                fingerprint: pairing.fingerprint.clone(),
+                key,
+            };
+            if let Err(e) = self.node.connect_peer(
+                &pairing.fingerprint,
+                Arc::new(connector),
+                Some(format!("pair:{}", pairing.code)),
+            ) {
+                return Attempt::Fatal(
+                    SshStatus::new(alias, SshState::Error).detail(e.to_string()),
+                );
+            }
+            *lock(&self.peer) = Some(alias.to_string());
+        }
+        let online = async {
+            while !self.node.connectivity().online {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! {
+            _ = tokio::time::timeout(self.config.online_timeout, online) => {}
+            why = tunnel.closed() => return Attempt::Failed(why),
+        }
+        if !self.node.connectivity().online {
+            return Attempt::Failed(format!(
+                "astrad on {alias} did not answer through the tunnel (see ~/.astra/ssh/{node_id}/astrad.log there)"
+            ));
+        }
+        if !self.set(alias, epoch, SshStatus::new(alias, SshState::Connected)) {
+            return Attempt::Done;
+        }
+        Attempt::Held(tunnel.closed().await)
+    }
+}
+
+enum Attempt {
+    /// Was connected until the tunnel closed (why): reconnect.
+    Held(String),
+    /// Nothing more to do (connected without a tunnel, or superseded).
+    Done,
+    /// Can't work without you (e.g. `astrad` missing): stop with this status.
+    Fatal(SshStatus),
+    /// Failed (why): an error the first time, a retry after having connected.
+    Failed(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn statuses_serialize_like_the_client() {
+        let mut s = SshStatus::new("box", SshState::Error).detail("nope");
+        s.missing = Some(SshMissing {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+        });
+        assert_eq!(
+            serde_json::to_value(&s).expect("json"),
+            serde_json::json!({
+                "alias": "box", "state": "error", "detail": "nope",
+                "missing": { "os": "linux", "arch": "x86_64" }
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(SshStatus::new("box", SshState::Idle)).expect("json"),
+            serde_json::json!({ "alias": "box", "state": "idle", "detail": null, "missing": null })
+        );
+        assert_eq!(
+            serde_json::to_value(SshHostEntry {
+                alias: "box".into(),
+                source: Source::Config,
+                node_id: "n".into()
+            })
+            .expect("json"),
+            serde_json::json!({ "alias": "box", "source": "config", "nodeId": "n" })
+        );
+    }
+
+    #[test]
+    fn ids_for_scripts_are_safe() {
+        assert!(safe_id("n-ssh-0123abcd"));
+        assert!(safe_id("ws_local.1"));
+        assert!(!safe_id("a b"));
+        assert!(!safe_id("$(x)"));
+        assert!(!safe_id(""));
+    }
+}
