@@ -7,6 +7,7 @@ import { features } from '../features'
 import { currentMissionId } from '../select'
 import { PaletteButton } from './CommandPalette'
 import { BrowserButton } from './MiniBrowser'
+import { RemoteIndicator } from './RemoteIndicator'
 import { TerminalButton } from './Terminal'
 
 export type View = 'thread' | 'map' | 'board' | 'git'
@@ -243,6 +244,7 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
       {byline ? <Spec>{byline}</Spec> : null}
       {people && people.length > 0 ? <AvatarStack people={people} /> : null}
       <div className="flex items-center gap-2">
+        <RemoteIndicator />
         <PaletteButton />
         {repos.length > 0 && layout === 'desktop' ? <BrowserButton /> : null}
       </div>

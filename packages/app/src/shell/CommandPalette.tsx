@@ -1,13 +1,15 @@
+import { validDestination } from '@astra/client'
 import { cx, Spec } from '@astra/ui'
 import { useNavigate } from '@tanstack/react-router'
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useAstraState, useHost, usePlatform, useUi } from '../context'
 import { features } from '../features'
 import { currentMissionId, missionNo, missionRoute, missionStatus, orderedMissions } from '../select'
+import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 
 interface Item {
   id: string
-  group: 'Go to' | 'Missions' | 'Needs you' | 'Repositories' | 'Actions'
+  group: 'Go to' | 'Missions' | 'Needs you' | 'Repositories' | 'Remote' | 'Actions'
   label: string
   hint?: string
   keywords?: string
@@ -35,6 +37,81 @@ export function PaletteButton() {
   )
 }
 
+/** A destination typed into the palette to add: `ssh user@host[:port]`, or anything with an `@`. */
+export function paletteDestination(query: string): string | null {
+  const q = query.trim()
+  const prefixed = /^ssh\s+/i.test(q)
+  const d = q.replace(/^ssh\s+/i, '').trim()
+  if (!d || (!prefixed && !d.includes('@')) || !validDestination(d)) return null
+  return d
+}
+
+/** The Remote group: connect, disconnect, switch and add SSH hosts from anywhere. */
+function remoteItems(ssh: SshApi, query: string, manage: () => void): Item[] {
+  const out: Item[] = []
+  const active = ssh.hosts.filter((h) => sshLive(sshStatusOf(ssh, h.alias).state))
+  for (const h of ssh.hosts) {
+    const a = h.alias
+    const st = sshStatusOf(ssh, a)
+    const keywords = `ssh remote host ${a}`
+    const state = sshStateLabel[st.state].label.toUpperCase()
+    if (sshLive(st.state)) {
+      out.push({
+        id: `ssh-off-${a}`,
+        group: 'Remote',
+        label: `Disconnect ${a}`,
+        hint: state,
+        keywords,
+        run: () => ssh.disconnect(a, false),
+      })
+      if (st.state === 'connected')
+        out.push({
+          id: `ssh-stop-${a}`,
+          group: 'Remote',
+          label: `Stop astrad on ${a}`,
+          hint: state,
+          keywords: `${keywords} disconnect`,
+          run: () => ssh.disconnect(a, true),
+        })
+      continue
+    }
+    const other = ssh.single ? active.find((x) => x.alias !== a) : undefined
+    out.push({
+      id: `ssh-on-${a}`,
+      group: 'Remote',
+      label: other ? `Switch to ${a}` : `Connect to ${a}`,
+      hint: other
+        ? `DISCONNECTS ${other.alias.toUpperCase()}`
+        : st.state === 'error'
+          ? state
+          : h.source === 'config'
+            ? 'SSH CONFIG'
+            : 'ADDED',
+      keywords: `${keywords} connect`,
+      run: () => ssh.connect(a),
+    })
+  }
+  const d = paletteDestination(query)
+  // `ssh build` is looking for build-box, not adding a host called build.
+  if (d && !ssh.hosts.some((h) => h.alias.includes(d)))
+    out.push({
+      id: 'ssh-add',
+      group: 'Remote',
+      label: `Add SSH host: ${d}`,
+      hint: 'ADD AND CONNECT',
+      keywords: 'ssh remote host new',
+      run: () => ssh.addAndConnect(d),
+    })
+  out.push({
+    id: 'remotes',
+    group: 'Remote',
+    label: 'Manage remote hosts',
+    keywords: 'ssh remote server host astrad',
+    run: manage,
+  })
+  return out
+}
+
 /** Every term of the query must appear; label prefixes rank first. Lower is better, null is no match. */
 function score(item: Item, terms: string[]): number | null {
   if (terms.length === 0) return 0
@@ -50,6 +127,7 @@ export function CommandPalette() {
   const ui = useUi()
   const host = useHost()
   const s = useAstraState()
+  const ssh = useSsh()
   const { platform, layout } = usePlatform()
   const navigate = useNavigate()
   const ref = useRef<HTMLDialogElement>(null)
@@ -57,7 +135,16 @@ export function CommandPalette() {
   const listId = useId()
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
-  const { paletteOpen: open, setPaletteOpen } = ui
+  const { paletteOpen: open, paletteSeed, setPaletteOpen } = ui
+  // Reset the query as the palette opens, during render, so its first paint already shows the seed's results.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setQuery(paletteSeed)
+      setIndex(0)
+    }
+  }
   const mac = platform === 'mac' || platform === 'ios'
 
   useEffect(() => {
@@ -78,8 +165,6 @@ export function CommandPalette() {
     const d = ref.current
     if (!d) return
     if (open && !d.open) {
-      setQuery('')
-      setIndex(0)
       d.showModal?.()
       input.current?.focus()
     }
@@ -95,7 +180,8 @@ export function CommandPalette() {
     const current = currentMissionId(s, ui.lastMissionId)
     const cm = current ? s.missions[current] : undefined
     const goal = query.trim()
-    if (goal)
+    // A destination to add as an SSH host is not a mission goal.
+    if (goal && !(ssh && paletteDestination(goal)))
       out.push({
         id: 'start',
         group: 'Actions',
@@ -128,17 +214,6 @@ export function CommandPalette() {
         run: go('/setup/agents'),
       },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
-      ...(host.ssh
-        ? [
-            {
-              id: 'remotes',
-              group: 'Go to' as const,
-              label: 'Remote SSH hosts',
-              keywords: 'ssh remote server host astrad',
-              run: go('/remotes'),
-            },
-          ]
-        : []),
       {
         id: 'code',
         group: 'Go to',
@@ -186,6 +261,7 @@ export function CommandPalette() {
         run: () => ui.setRepoId(r.id),
       })
     }
+    if (ssh) out.push(...remoteItems(ssh, query, go('/remotes')))
     if (host.terminal)
       out.push({
         id: 'terminal',
@@ -281,12 +357,16 @@ export function CommandPalette() {
     }
     if (host.signOut) out.push({ id: 'signout', group: 'Actions', label: 'Sign out', run: host.signOut })
     return out
-  }, [s, ui, host, layout, query, navigate])
+  }, [s, ui, host, ssh, layout, query, navigate])
 
   const results = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
     const scored = items
-      .map((item, i) => ({ item, i, sc: item.id === 'start' ? 3 : score(item, terms) }))
+      .map((item, i) => ({
+        item,
+        i,
+        sc: item.id === 'start' ? 3 : item.id === 'ssh-add' ? 2.5 : score(item, terms),
+      }))
       .filter((x): x is { item: Item; i: number; sc: number } => x.sc !== null)
     if (terms.length > 0) scored.sort((a, b) => a.sc - b.sc || a.i - b.i)
     return scored.map((x) => x.item).slice(0, 50)
