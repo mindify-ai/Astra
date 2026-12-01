@@ -15,12 +15,11 @@ const stroke = (size: number, props: IconProps) => ({
   ...props,
 })
 
-/** The Astra mark: a planet and its moon. */
+/** The Astra mark: the "A" glyph, drawn in the current text colour. */
 export function LogoMark({ size = 20, ...props }: IconProps) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" {...props}>
-      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="19" cy="8" r="2.5" fill="currentColor" />
+    <svg aria-hidden="true" width={size} height={size} viewBox="4 3 88 92" {...props}>
+      <path fill="currentColor" d="M56 6L88 92L70 92L52.5 45C47 64 34 80 8 92C30 76 43 50 56 6Z" />
     </svg>
   )
 }
