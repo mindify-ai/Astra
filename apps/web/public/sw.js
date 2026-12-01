@@ -1,9 +1,11 @@
 // Astra web: app-shell cache so the SaaS opens with no network. Data lives in IndexedDB (RemoteClient).
-const CACHE = 'astra-shell-v1'
+const CACHE = 'astra-shell-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon.svg'])),
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png'])),
   )
   self.skipWaiting()
 })
