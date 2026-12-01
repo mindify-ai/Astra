@@ -1,29 +1,19 @@
 import {
   astradInstallCommand,
   runnerNodes,
-  type SshHost,
   type SshHostEntry,
   type SshState,
   type SshStatus,
   validDestination,
 } from '@astra/client'
-import { Button, Eyebrow, Field, Spec, Status, TextInput, type Tone } from '@astra/ui'
-import { useEffect, useState } from 'react'
-import { useAstraState, useClient, useHost } from '../context'
+import { Button, cx, Eyebrow, Field, Spec, SpecStatus, Status, TextInput } from '@astra/ui'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
+import { useAstraState, useClient, useHost, usePlatform } from '../context'
 import { personName, platformLabel } from '../select'
+import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 import { AppHeader, Page } from '../shell/AppHeader'
-
-const stateLabel: Record<SshState, { tone: Tone; label: string }> = {
-  idle: { tone: 'idle', label: 'Not connected' },
-  connecting: { tone: 'working', label: 'Connecting' },
-  starting: { tone: 'working', label: 'Starting astrad' },
-  connected: { tone: 'success', label: 'Connected' },
-  error: { tone: 'danger', label: 'Error' },
-}
-
-const idle = (alias: string): SshStatus => ({ alias, state: 'idle', detail: null, missing: null })
-
-const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
+import { paletteShortcut } from '../shell/CommandPalette'
 
 /** The install hint for a host without astrad: the command in a code well, with COPY when the host can. */
 function InstallHint({ status }: { status: SshStatus }) {
@@ -59,26 +49,61 @@ function InstallHint({ status }: { status: SshStatus }) {
   )
 }
 
+const STEPS: { state: SshState; label: string }[] = [
+  { state: 'connecting', label: 'CONNECTING' },
+  { state: 'starting', label: 'STARTING ASTRAD' },
+  { state: 'connected', label: 'CONNECTED' },
+]
+
+/** Connecting → Starting astrad → Connected, with the current step lit and the ones before it done. */
+function Steps({ alias, state }: { alias: string; state: SshState }) {
+  const at = STEPS.findIndex((s) => s.state === state)
+  return (
+    <ol aria-label={`Progress for ${alias}`} className="m-0 flex list-none flex-wrap items-center gap-2 p-0">
+      {STEPS.map((step, i) => (
+        <li key={step.state} className="flex items-center gap-2" aria-current={i === at ? 'step' : undefined}>
+          {i > 0 ? (
+            <span aria-hidden="true" className="font-mono text-spec text-ink-muted">
+              →
+            </span>
+          ) : null}
+          <SpecStatus tone={i < at ? 'success' : i === at ? 'working' : 'idle'}>{step.label}</SpecStatus>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function HostRow({
   ssh,
   entry,
   status,
-  busy,
-  onAction,
+  focused,
 }: {
-  ssh: SshHost
+  ssh: SshApi
   entry: SshHostEntry
   status: SshStatus
-  busy: boolean
-  onAction: (alias: string, run: () => Promise<void>, refreshAfter?: boolean) => void
+  focused: boolean
 }) {
   const state = useAstraState()
-  const { tone, label } = stateLabel[status.state]
+  const ref = useRef<HTMLLIElement>(null)
+  const { tone, label } = sshStateLabel[status.state]
   const node = state.nodes[entry.nodeId]
-  const live = status.state === 'connecting' || status.state === 'starting' || status.state === 'connected'
+  const live = sshLive(status.state)
+  const busy = !!ssh.busy[entry.alias]
   const a = entry.alias
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView?.({ block: 'center' })
+  }, [focused])
   return (
-    <li className="flex flex-col gap-2 border-b border-line-subtle px-3 py-2">
+    <li
+      ref={ref}
+      aria-current={focused ? 'true' : undefined}
+      className={cx(
+        'flex flex-col gap-2 border-b border-line-subtle px-3 py-2',
+        focused && 'border-l-2 border-l-signal bg-signal-soft',
+      )}
+    >
       <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
         <span className="flex-[1_1_200px] font-mono text-data">{a}</span>
         <Spec className="flex-[0_0_96px]">{entry.source === 'config' ? 'SSH CONFIG' : 'ADDED'}</Spec>
@@ -94,7 +119,7 @@ function HostRow({
                   size="sm"
                   disabled={busy}
                   aria-label={`Stop astrad on ${a}`}
-                  onClick={() => onAction(a, () => ssh.disconnect(a, true))}
+                  onClick={() => ssh.disconnect(a, true)}
                 >
                   Stop astrad
                 </Button>
@@ -104,18 +129,28 @@ function HostRow({
                 size="sm"
                 disabled={busy}
                 aria-label={`Disconnect ${a}`}
-                onClick={() => onAction(a, () => ssh.disconnect(a, false))}
+                onClick={() => ssh.disconnect(a, false)}
               >
                 Disconnect
               </Button>
             </>
+          ) : status.state === 'error' ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`Retry ${a}`}
+              onClick={() => ssh.connect(a)}
+            >
+              Retry
+            </Button>
           ) : (
             <Button
               variant="outline"
               size="sm"
               disabled={busy}
               aria-label={`Connect ${a}`}
-              onClick={() => onAction(a, () => ssh.connect(a))}
+              onClick={() => ssh.connect(a)}
             >
               Connect
             </Button>
@@ -126,77 +161,44 @@ function HostRow({
               size="sm"
               disabled={busy}
               aria-label={`Remove ${a}`}
-              onClick={() => onAction(a, () => ssh.remove(a), true)}
+              onClick={() => ssh.remove(a)}
             >
               Remove
             </Button>
           ) : null}
         </span>
       </div>
+      {status.state === 'connecting' || status.state === 'starting' ? (
+        <Steps alias={a} state={status.state} />
+      ) : null}
       {status.missing ? (
         <InstallHint status={status} />
       ) : status.detail ? (
         <p className={status.state === 'error' ? 'm-0 text-danger' : 'm-0 text-ink-muted'}>{status.detail}</p>
       ) : null}
-      {status.state === 'connected' && node ? <Spec>RUNS ON · {node.name}</Spec> : null}
+      {status.state === 'connected' && node ? (
+        <Link
+          to="/setup/agents"
+          title="Set up an agent that runs on this host"
+          className="self-start font-mono text-spec uppercase text-signal no-underline hover:underline"
+        >
+          RUNS ON · {node.name}
+        </Link>
+      ) : null}
     </li>
   )
 }
 
-type Load =
-  | { kind: 'loading' }
-  | { kind: 'ready'; hosts: SshHostEntry[] }
-  | { kind: 'error'; message: string }
+/** Above this many hosts, a filter box shows over the list. */
+const FILTER_FROM = 7
 
 /** Your SSH hosts: connect, disconnect, remove, and add one by hand. */
-function SshHosts({ ssh }: { ssh: SshHost }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' })
-  const [statuses, setStatuses] = useState<Record<string, SshStatus>>({})
-  const [busy, setBusy] = useState<string | null>(null)
+function SshHosts({ ssh, focus }: { ssh: SshApi; focus?: string }) {
   const [destination, setDestination] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-
-  const refresh = () =>
-    ssh.hosts().then(
-      (hosts) => setLoad({ kind: 'ready', hosts }),
-      (e: unknown) => setLoad({ kind: 'error', message: message(e, 'Astra could not read your SSH hosts.') }),
-    )
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: load again only for another host
-  useEffect(() => {
-    let live = true
-    const stop = ssh.subscribe((s) => {
-      if (live) setStatuses((prev) => ({ ...prev, [s.alias]: s }))
-    })
-    // Live updates that arrived first win over the snapshot.
-    ssh.statuses().then(
-      (list) =>
-        live && setStatuses((prev) => ({ ...Object.fromEntries(list.map((s) => [s.alias, s])), ...prev })),
-      () => {},
-    )
-    void refresh()
-    return () => {
-      live = false
-      stop()
-    }
-  }, [ssh])
-
-  const onAction = (alias: string, run: () => Promise<void>, refreshAfter = false) => {
-    setBusy(alias)
-    run()
-      .then(
-        () => {
-          if (refreshAfter) void refresh()
-        },
-        (e: unknown) =>
-          setStatuses((prev) => ({
-            ...prev,
-            [alias]: { alias, state: 'error', detail: message(e, 'Something went wrong.'), missing: null },
-          })),
-      )
-      .finally(() => setBusy(null))
-  }
+  const [filter, setFilter] = useState('')
+  const { load } = ssh
 
   const add = async () => {
     const d = destination.trim()
@@ -209,20 +211,56 @@ function SshHosts({ ssh }: { ssh: SshHost }) {
     try {
       await ssh.add(d)
       setDestination('')
-      await refresh()
     } catch (e) {
-      setAddError(message(e, `Could not add ${d}.`))
+      setAddError(e instanceof Error && e.message ? e.message : `Could not add ${d}.`)
     } finally {
       setAdding(false)
     }
   }
 
+  // Hosts with a session (or a failure to look at) first; the rest keep their order. One keyed array in one
+  // list, so a row keeps its element when it moves between the two groups.
+  const hosts = load.kind === 'ready' ? load.hosts : []
+  const active = hosts.filter((h) => sshStatusOf(ssh, h.alias).state !== 'idle')
+  const needle = filter.trim().toLowerCase()
+  const rest = hosts.filter(
+    (h) => sshStatusOf(ssh, h.alias).state === 'idle' && (!needle || h.alias.toLowerCase().includes(needle)),
+  )
+  const heading = (key: string, text: string) => (
+    <li key={key} role="presentation" className="border-b border-line-subtle px-3 pt-3 pb-1">
+      <Spec>{text}</Spec>
+    </li>
+  )
+  const row = (entry: SshHostEntry) => (
+    <HostRow
+      key={entry.alias}
+      ssh={ssh}
+      entry={entry}
+      status={sshStatusOf(ssh, entry.alias)}
+      focused={entry.alias === focus}
+    />
+  )
+
   return (
     <>
       <section aria-labelledby="ssh-hosts" className="flex flex-col gap-2">
-        <Eyebrow as="h2" id="ssh-hosts" className="px-3">
-          SSH hosts
-        </Eyebrow>
+        <div className="flex flex-wrap items-end justify-between gap-3 px-3">
+          <Eyebrow as="h2" id="ssh-hosts">
+            SSH hosts
+          </Eyebrow>
+          {hosts.length >= FILTER_FROM ? (
+            <TextInput
+              aria-label="Filter hosts"
+              mono
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Filter hosts"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="w-[240px]"
+            />
+          ) : null}
+        </div>
         {load.kind === 'loading' ? (
           <span className="px-3">
             <Status tone="working">Reading your SSH hosts</Status>
@@ -235,19 +273,19 @@ function SshHosts({ ssh }: { ssh: SshHost }) {
         ) : null}
         {load.kind === 'ready' ? (
           <ul aria-label="SSH hosts" className="m-0 list-none border-t border-line p-0">
-            {load.hosts.map((entry) => (
-              <HostRow
-                key={entry.alias}
-                ssh={ssh}
-                entry={entry}
-                status={statuses[entry.alias] ?? idle(entry.alias)}
-                busy={busy === entry.alias}
-                onAction={onAction}
-              />
-            ))}
-            {load.hosts.length === 0 ? (
+            {[
+              ...(active.length > 0 ? [heading('h-active', `Active · ${active.length}`)] : []),
+              ...active.map(row),
+              ...(active.length > 0 && rest.length > 0 ? [heading('h-rest', 'Available')] : []),
+              ...rest.map(row),
+            ]}
+            {hosts.length === 0 ? (
               <li className="border-b border-line-subtle p-3 text-ink-muted">
                 No hosts in ~/.ssh/config yet. Add one below.
+              </li>
+            ) : needle && rest.length === 0 ? (
+              <li className="border-b border-line-subtle p-3 text-ink-muted">
+                No host matches {filter.trim()}.
               </li>
             ) : null}
           </ul>
@@ -337,8 +375,9 @@ function RunnerNodeList() {
 }
 
 /** Remote hosts (desktop app): run agents on a machine you reach over SSH. */
-export function Remotes() {
-  const { ssh } = useHost()
+export function Remotes({ focus }: { focus?: string } = {}) {
+  const ssh = useSsh()
+  const { platform } = usePlatform()
   return (
     <Page header={<AppHeader nav={null} />}>
       <main className="flex min-w-0 max-w-[960px] grow flex-col gap-8 p-8">
@@ -349,9 +388,15 @@ export function Remotes() {
             Astra connects with your own ssh command, keys and agent, starts astrad on the host and keeps it
             connected. The host then shows under Runs on when you set up an agent.
           </p>
+          {ssh ? (
+            <Spec as="p" className="m-0">
+              From any screen: {paletteShortcut(platform === 'mac' || platform === 'ios')}, then type ssh to
+              connect, switch or disconnect a host.
+            </Spec>
+          ) : null}
         </div>
         {ssh ? (
-          <SshHosts ssh={ssh} />
+          <SshHosts ssh={ssh} focus={focus} />
         ) : (
           <p className="m-0 max-w-[640px]">
             SSH hosts are added from the desktop app. These runner nodes are already in this workspace.
