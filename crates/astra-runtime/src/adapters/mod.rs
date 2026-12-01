@@ -114,6 +114,7 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
         }),
         Adapter::Viorant { endpoint } => Box::new(viorant::ViorantAdapter {
             endpoint: endpoint.clone(),
+            hosts: viorant::ViorantHosts::Viorant,
         }),
         Adapter::Builtin { provider, model } => Box::new(builtin::BuiltinAdapter {
             policy: *provider,

@@ -125,7 +125,10 @@ commands.
   - **Viorant**: hosted agents (the catalog's _Astra_ agent). Each turn is one `POST {endpoint}/run` with
     `{"task"}` and a bearer run key. The key is the runner node's secret `viorant_run_key`: typed on the Connect
     screen it goes to the desktop app's keychain, and `astrad` reads `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent
-    check needs the key and reaches the endpoint without starting a run.
+    check needs the key and reaches the endpoint without starting a run. Any workspace member can edit the
+    endpoint, so the runner treats it as untrusted: both a run and the check refuse anything but
+    `https://<name>.agents.viorant.io` on the default port, with no user info, query or fragment, and send with
+    redirects off (`check_endpoint` in `adapters/viorant.rs`). The Connect screen explains a refused endpoint.
   - **Custom command**: prompt on stdin, text on stdout.
   - **Built-in Astra agent.**
 - **Isolation.**

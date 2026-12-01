@@ -11,7 +11,8 @@ them with your team, approve what they run, and merge the result.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
-contract and [docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
+contract and [docs/ROADMAP.md](docs/ROADMAP.md) for what's next. To host the relay and web app yourself, follow
+[docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md); the latest security review is [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
 ## Quick start
 
@@ -53,6 +54,9 @@ cargo build -p astra-server -p astrad
 ```bash
 ASTRA_DEV_AUTH=1 PORT=8787 ASTRA_ALLOWED_ORIGINS=http://127.0.0.1:5173 ./target/debug/astra-server
 ```
+
+`ASTRA_DEV_AUTH=1` lets anyone sign in under any name, so it is for local use only: the relay refuses to start with
+it when `DATABASE_URL` is set or when running on Cloud Run.
 
 Get a session, then start a runner signed in as that person:
 
@@ -114,6 +118,8 @@ now.
 | `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                             |
 | `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`       |
 | `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless CI deploys |
+| `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                    |
+| `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                                  |
 | `fixtures/`                                 | Demo workspace and reducer conformance cases shared by Rust and TypeScript                     |
 
 ## Phones

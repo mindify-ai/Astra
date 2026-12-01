@@ -11,6 +11,7 @@ import {
   runnerNodes,
   testAgent,
   VIORANT_RUN_KEY,
+  viorantEndpointProblem,
 } from '@astra/client'
 import {
   Button,
@@ -123,6 +124,8 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const [keySaved, setKeySaved] = useState(false)
   const secrets = host.agentSecrets
   const needsKey = adapter.type === 'viorant'
+  // The runner node refuses these too; this only says why before anything is sent.
+  const endpointProblem = adapter.type === 'viorant' ? viorantEndpointProblem(adapter.endpoint) : null
   /** A key can be typed here only for an agent that runs on this machine (the desktop app). */
   const keyHere = needsKey && !!secrets && !!nodeId && nodeId === client.nodeId
   useEffect(() => {
@@ -157,7 +160,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
     )
   }
   const save = async () => {
-    if (!nodeId) return
+    if (!nodeId || endpointProblem) return
     const remote = remoteName(nodeId)
     if (keyHere && secrets && runKey.trim()) {
       try {
@@ -247,10 +250,12 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
                 id={id}
                 mono
                 value={adapter.endpoint}
+                aria-invalid={endpointProblem ? true : undefined}
                 onChange={(e) => setAdapter({ ...adapter, endpoint: e.target.value })}
               />
             )}
           </Field>
+          {endpointProblem ? <Status tone="danger">{endpointProblem}</Status> : null}
           {keyHere ? (
             <div className="flex flex-col gap-1.5">
               <Field label="Run key">
@@ -363,7 +368,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         )}
       </Field>
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={!nodeId}>
+        <Button type="submit" disabled={!nodeId || !!endpointProblem}>
           Connect agent
         </Button>
         <Button variant="outline" onClick={test} disabled={!nodeId}>

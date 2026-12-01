@@ -78,6 +78,18 @@ run "secure_defaults" {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
     error_message = "The relay must know its public URL for the GitHub callback."
   }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_DEV_AUTH"]) == 0
+    error_message = "Developer sign-in (ASTRA_DEV_AUTH) must never be set on the deployed relay."
+  }
+  assert {
+    condition     = contains(google_compute_backend_bucket.web.custom_response_headers, "X-Frame-Options: DENY") && contains(google_compute_backend_bucket.web.custom_response_headers, "Content-Security-Policy: frame-ancestors 'none'")
+    error_message = "No other site may frame the web app."
+  }
+  assert {
+    condition     = contains(google_compute_backend_bucket.web.custom_response_headers, "Strict-Transport-Security: max-age=31536000; includeSubDomains")
+    error_message = "The web app must send HSTS."
+  }
 }
 
 run "github_one_click_sign_in" {

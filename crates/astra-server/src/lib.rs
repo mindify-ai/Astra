@@ -71,6 +71,10 @@ impl Default for ServerConfig {
 pub enum StartupError {
     #[error("ASTRA_JWT_SECRET is required (set ASTRA_DEV_AUTH=1 for local development)")]
     MissingJwtSecret,
+    #[error(
+        "ASTRA_DEV_AUTH=1 is for local development only and is refused with {0}: it lets anyone mint a session"
+    )]
+    DevAuthInProduction(&'static str),
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
     #[error("migrations: {0}")]
@@ -79,6 +83,27 @@ pub enum StartupError {
     Http(String),
     #[error("jwt: {0}")]
     Jwt(#[from] jsonwebtoken::errors::Error),
+}
+
+/// Refuses developer sign-in where it could be reached by real users: on Cloud Run (`K_SERVICE` is set) or
+/// with a real database (`DATABASE_URL`). `POST /v1/auth/dev-token` mints a session for any name, and without
+/// `ASTRA_JWT_SECRET` sessions are signed with the public [`DEV_JWT_SECRET`]. Called by the binary at startup;
+/// tests that build state directly may still combine dev auth with Postgres.
+pub fn check_dev_auth(
+    dev_auth: bool,
+    database_url: Option<&str>,
+    cloud_run_service: Option<&str>,
+) -> Result<(), StartupError> {
+    if !dev_auth {
+        return Ok(());
+    }
+    if cloud_run_service.is_some_and(|s| !s.is_empty()) {
+        return Err(StartupError::DevAuthInProduction("K_SERVICE (Cloud Run)"));
+    }
+    if database_url.is_some_and(|u| !u.is_empty()) {
+        return Err(StartupError::DevAuthInProduction("DATABASE_URL"));
+    }
+    Ok(())
 }
 
 /// Shared handler state.
@@ -244,4 +269,24 @@ pub async fn serve(
             }
         })
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_auth_is_refused_in_production() {
+        assert!(check_dev_auth(false, Some("postgres://x"), Some("astra-relay")).is_ok());
+        assert!(check_dev_auth(true, None, None).is_ok());
+        assert!(check_dev_auth(true, Some(""), Some("")).is_ok());
+        assert!(matches!(
+            check_dev_auth(true, None, Some("astra-relay")),
+            Err(StartupError::DevAuthInProduction(_))
+        ));
+        assert!(matches!(
+            check_dev_auth(true, Some("postgres://x"), None),
+            Err(StartupError::DevAuthInProduction(_))
+        ));
+    }
 }

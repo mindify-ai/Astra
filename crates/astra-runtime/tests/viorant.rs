@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use astra_protocol::{Adapter, AgentStatus, Command, CommandPolicy, Role, State};
-use astra_runtime::adapters::viorant::ViorantAdapter;
+use astra_runtime::adapters::viorant::{ViorantAdapter, ViorantHosts};
 use astra_runtime::adapters::{
     AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver, PermissionRequest,
 };
@@ -28,7 +28,12 @@ impl Approver for No {
     }
 }
 
-fn start(endpoint: &str, key: Option<&str>, prompt: &str) -> (AgentSession, LogRing) {
+fn try_start(
+    endpoint: &str,
+    hosts: ViorantHosts,
+    key: Option<&str>,
+    prompt: &str,
+) -> Result<(AgentSession, LogRing), String> {
     let secrets = MemorySecrets::new();
     if let Some(k) = key {
         secrets.set(VIORANT_RUN_KEY, k).expect("set key");
@@ -37,6 +42,7 @@ fn start(endpoint: &str, key: Option<&str>, prompt: &str) -> (AgentSession, LogR
     let tmp = std::env::temp_dir();
     let session = ViorantAdapter {
         endpoint: endpoint.to_string(),
+        hosts,
     }
     .start(AgentContext {
         mission_agent_id: "ma".into(),
@@ -48,8 +54,13 @@ fn start(endpoint: &str, key: Option<&str>, prompt: &str) -> (AgentSession, LogR
         secrets: Arc::new(secrets),
         logs: logs.clone(),
     })
-    .expect("start");
-    (session, logs)
+    .map_err(|e| e.to_string())?;
+    Ok((session, logs))
+}
+
+/// Starts against the mock server, which is plain-HTTP loopback.
+fn start(endpoint: &str, key: Option<&str>, prompt: &str) -> (AgentSession, LogRing) {
+    try_start(endpoint, ViorantHosts::AlsoLoopback, key, prompt).expect("start")
 }
 
 async fn next(session: &mut AgentSession) -> AgentEvent {
@@ -240,10 +251,9 @@ async fn agent_check_needs_the_key_and_never_calls_run() {
                 secrets.set(VIORANT_RUN_KEY, k).expect("set");
             }
             let host = TestHost::new(state);
-            let orch = Orchestrator::start(
-                host.clone(),
-                OrchestratorConfig::new(tmp.path(), Arc::new(secrets)),
-            );
+            let mut config = OrchestratorConfig::new(tmp.path(), Arc::new(secrets));
+            config.viorant_hosts = ViorantHosts::AlsoLoopback;
+            let orch = Orchestrator::start(host.clone(), config);
             let c = host.command(
                 &orch,
                 "p-owner",
@@ -265,4 +275,127 @@ async fn agent_check_needs_the_key_and_never_calls_run() {
     let ((ok, err), status) = check(Some(KEY)).await;
     assert!(ok, "{err:?}");
     assert_eq!(status, AgentStatus::Connected);
+}
+
+/// A mock server that fails the test if anything at all reaches it.
+async fn untouchable() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "leaked"})))
+        .expect(0)
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The endpoint is part of the agent entity, which any workspace member can edit: the run key must only ever
+/// go to `https://<name>.agents.viorant.io`.
+#[tokio::test]
+async fn refuses_endpoints_outside_viorant_without_sending_the_key() {
+    let server = untouchable().await;
+    let uri = server.uri();
+    let authority = uri.trim_start_matches("http://");
+    for endpoint in [
+        // Plain HTTP, even to a reachable server.
+        uri.clone(),
+        "http://agent-1.agents.viorant.io".to_string(),
+        // A foreign host, and lookalikes.
+        "https://example.com".to_string(),
+        "https://agent-1.agents.viorant.io.evil.com".to_string(),
+        "https://evilagents.viorant.io".to_string(),
+        "https://agents.viorant.io".to_string(),
+        // User info, including the classic `trusted@evil` trick, and a non-default port.
+        "https://user:pw@agent-1.agents.viorant.io".to_string(),
+        format!("https://agent-1.agents.viorant.io@{authority}"),
+        "https://agent-1.agents.viorant.io:8443".to_string(),
+    ] {
+        let err = try_start(&endpoint, ViorantHosts::Viorant, Some(KEY), "go")
+            .err()
+            .unwrap_or_else(|| panic!("{endpoint} should be refused"));
+        assert!(
+            err.contains("Viorant endpoint refused"),
+            "{endpoint}: {err}"
+        );
+        assert!(!err.contains(KEY), "{err}");
+    }
+    // Even with loopback allowed for tests, user info is refused.
+    let with_user = uri.replacen("http://", "http://user:pw@", 1);
+    assert!(try_start(&with_user, ViorantHosts::AlsoLoopback, Some(KEY), "go").is_err());
+    // `untouchable` verifies on drop that nothing was sent.
+}
+
+#[tokio::test]
+async fn a_viorant_endpoint_is_accepted() {
+    // No key, so the session gets past the endpoint check and stops before any request: tests never call the
+    // live service.
+    let (mut s, _) = try_start(
+        "https://agent-1.agents.viorant.io",
+        ViorantHosts::Viorant,
+        None,
+        "go",
+    )
+    .expect("a Viorant host is allowed");
+    assert_eq!(
+        next(&mut s).await,
+        AgentEvent::Error("No Viorant run key on this runner node".into())
+    );
+    assert_eq!(next(&mut s).await, AgentEvent::Exited);
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    let server = MockServer::start().await;
+    let elsewhere = untouchable().await;
+    Mock::given(method("POST"))
+        .and(path("/run"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("location", format!("{}/run", elsewhere.uri()).as_str()),
+        )
+        .mount(&server)
+        .await;
+    let (mut s, _) = start(&server.uri(), Some(KEY), "go");
+    match next(&mut s).await {
+        AgentEvent::Error(e) => assert!(e.contains("HTTP 307"), "{e}"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// The connection test applies the same allowlist, so an edited endpoint can't make this node fetch an
+/// arbitrary URL.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_check_refuses_endpoints_outside_viorant() {
+    let server = untouchable().await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut state = State::new("ws", "p-owner");
+    state.insert(agent(
+        "a-astra-viorant",
+        Adapter::Viorant {
+            endpoint: server.uri(),
+        },
+        CommandPolicy::AskMe,
+    ));
+    let secrets = MemorySecrets::new();
+    secrets.set(VIORANT_RUN_KEY, KEY).expect("set");
+    let host = TestHost::new(state);
+    // The default config: Viorant hosts only.
+    let orch = Orchestrator::start(
+        host.clone(),
+        OrchestratorConfig::new(tmp.path(), Arc::new(secrets)),
+    );
+    let c = host.command(
+        &orch,
+        "p-owner",
+        Command::TestAgent {
+            agent_id: "a-astra-viorant".into(),
+        },
+    );
+    wait_for(&host, "result", |_, ops| result_in(ops, &c)).await;
+    let (ok, err) = host.result_of(&c).expect("result");
+    assert!(!ok);
+    assert!(err.expect("err").contains("Viorant endpoint refused"));
+    assert_eq!(
+        host.state().agents["a-astra-viorant"].status,
+        AgentStatus::NotConnected
+    );
 }

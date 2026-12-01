@@ -84,6 +84,12 @@ async fn main() -> anyhow::Result<()> {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }
 
+    astra_server::check_dev_auth(
+        cli.dev_auth,
+        cli.database_url.as_deref(),
+        std::env::var("K_SERVICE").ok().as_deref(),
+    )
+    .context("startup refused")?;
     let config = ServerConfig {
         bind: cli
             .bind

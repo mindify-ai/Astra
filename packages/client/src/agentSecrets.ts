@@ -4,6 +4,33 @@ export type AgentSecretName = 'viorant_run_key'
 /** The run key for agents hosted on Viorant. */
 export const VIORANT_RUN_KEY: AgentSecretName = 'viorant_run_key'
 
+/** The domain every Viorant-hosted agent lives under. */
+export const VIORANT_AGENT_DOMAIN = 'agents.viorant.io'
+
+/**
+ * Why the run key may not be sent to `endpoint`, or null if it may. Mirrors `check_endpoint` in
+ * `crates/astra-runtime/src/adapters/viorant.rs`, which is the check that counts: `https`, a host under
+ * `agents.viorant.io`, the default port, and no user info, query or fragment.
+ */
+export function viorantEndpointProblem(endpoint: string): string | null {
+  let url: URL
+  try {
+    url = new URL(endpoint.trim())
+  } catch {
+    return 'Enter the agent URL, like https://agent-….agents.viorant.io'
+  }
+  if (url.username || url.password) return 'The URL must not contain a user name or password'
+  // `URL` reports an empty `?` or `#` as '', but the runner node still refuses it.
+  if (url.search || url.hash || /[?#]/.test(endpoint)) return 'The URL must not have a query or fragment'
+  if (url.protocol !== 'https:') return 'The URL must start with https://'
+  if (url.port) return 'The URL must use the default port'
+  const sub = url.hostname.endsWith(`.${VIORANT_AGENT_DOMAIN}`)
+    ? url.hostname.slice(0, -(VIORANT_AGENT_DOMAIN.length + 1))
+    : ''
+  if (!sub || sub.endsWith('.')) return `The host must be under ${VIORANT_AGENT_DOMAIN}`
+  return null
+}
+
 /** The environment variable a headless runner node (`astrad`) reads a secret from. */
 export const agentSecretEnvVar = (name: AgentSecretName) => `ASTRA_SECRET_${name.toUpperCase()}`
 
