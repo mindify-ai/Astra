@@ -86,6 +86,14 @@ jobs:
           set -euo pipefail
           bundle_dir=$(find apps/desktop/src-tauri/target -type d -path '*/release/bundle' | head -n1)
           app="$bundle_dir/macos/Astra.app"
+          # Every library the app loads must ship with macOS. A Homebrew path (e.g. OpenSSL under
+          # /opt/homebrew) works on the build machine and crashes at launch everywhere else.
+          for bin in "$app"/Contents/MacOS/*; do
+            if otool -L "$bin" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/Library/|/usr/lib/|@rpath/|@executable_path/|@loader_path/)'; then
+              echo "::error::$bin links libraries that aren't part of macOS (listed above)."
+              exit 1
+            fi
+          done
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=2 "$app" 2>&1 | grep -E '^(Identifier|Authority|Signature|TeamIdentifier)='
           for dmg in "$bundle_dir"/dmg/*.dmg; do
