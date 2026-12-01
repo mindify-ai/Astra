@@ -91,12 +91,12 @@ Then open `https://<web_domain>` (`terraform output web_url`) and sign in.
 **Relay.** List revisions and send all traffic to the last good one:
 
 ```bash
-gcloud run revisions list --service astra-relay --region asia-east1
-gcloud run services update-traffic astra-relay --region asia-east1 --to-revisions REVISION_NAME=100
+gcloud run revisions list --service astra-relay --project YOUR_PROJECT --region YOUR_REGION
+gcloud run services update-traffic astra-relay --project YOUR_PROJECT --region YOUR_REGION --to-revisions REVISION_NAME=100
 ```
 
 Traffic stays pinned to that revision, so later deploys won't receive any. Once the fix is on `main`, run
-`gcloud run services update-traffic astra-relay --region asia-east1 --to-latest`. (The service is `<name>-relay`;
+`gcloud run services update-traffic astra-relay --project YOUR_PROJECT --region YOUR_REGION --to-latest`. (The service is `<name>-relay`;
 `terraform output relay_service` prints it.)
 
 **Web app.** Revert the bad commit on `main` and push; the workflow rebuilds and re-uploads the previous version.

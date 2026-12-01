@@ -72,8 +72,10 @@ async function main() {
     'init',
   ])
 
-  // Relay (in-memory backend, dev sign-in).
+  // Relay (in-memory backend, dev sign-in). The relay refuses dev sign-in with a database, so drop any
+  // DATABASE_URL from the developer's shell (spawn leaves out undefined values).
   start('astra-server', join(root, 'target/debug/astra-server'), [], {
+    DATABASE_URL: undefined,
     ASTRA_DEV_AUTH: '1',
     PORT: '8787',
     ASTRA_ALLOWED_ORIGINS: WEB,
