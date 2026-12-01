@@ -7,6 +7,8 @@ use std::sync::Mutex;
 pub mod names {
     /// Anthropic API key used by the built-in agent.
     pub const ANTHROPIC_API_KEY: &str = "anthropic_api_key";
+    /// Bearer run key for Viorant-hosted agents (`ASTRA_SECRET_VIORANT_RUN_KEY` as a fallback).
+    pub const VIORANT_RUN_KEY: &str = "viorant_run_key";
 }
 
 /// A secret store.

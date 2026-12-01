@@ -1,4 +1,5 @@
 import type {
+  AgentSecretsHost,
   AstraClient,
   Auth,
   Connectivity,
@@ -128,6 +129,8 @@ export interface HostCapabilities {
   /** Reads and writes the repository's files for the code editor (desktop app). */
   files?: FilesHost
   git?: GitHost
+  /** Agent keys saved in this machine's keychain for its runner node, write-only (desktop app). */
+  agentSecrets?: AgentSecretsHost
   /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
   ssh?: SshHost
 }

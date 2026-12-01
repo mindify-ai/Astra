@@ -32,7 +32,7 @@ It works remotely or fully locally, with or without internet.
  Desktop (Tauri)  /  astrad  =  RUNNER NODE
    store + sync + agent runtime + git worktrees + OS keychain
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
-   ├─ LangGraph (HTTP runs/stream) · custom command · MCP tools
+   ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
    └─ Astra agent: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
 ```
 
@@ -122,6 +122,10 @@ commands.
     permission requests become Astra approvals, and its file and terminal calls are confined to the agent's
     worktree.
   - **LangGraph** over HTTP.
+  - **Viorant**: hosted agents (the catalog's _Astra_ agent). Each turn is one `POST {endpoint}/run` with
+    `{"task"}` and a bearer run key. The key is the runner node's secret `viorant_run_key`: typed on the Connect
+    screen it goes to the desktop app's keychain, and `astrad` reads `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent
+    check needs the key and reaches the endpoint without starting a run.
   - **Custom command**: prompt on stdin, text on stdout.
   - **Built-in Astra agent.**
 - **Isolation.**

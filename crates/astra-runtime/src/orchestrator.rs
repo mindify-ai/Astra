@@ -1122,6 +1122,35 @@ impl Orchestrator {
                     Err(e) => Err(e.to_string()),
                 }
             }
+            Some(Adapter::Viorant { endpoint }) => {
+                let has_key = self
+                    .inner
+                    .config
+                    .secrets
+                    .get(crate::secrets::names::VIORANT_RUN_KEY)
+                    .is_some_and(|k| !k.trim().is_empty());
+                if !has_key {
+                    let id = self.host().node_id();
+                    let name = read(self.host(), |s| s.nodes.get(&id).map(|n| n.name.clone()))
+                        .unwrap_or(id);
+                    Err(format!("No Viorant run key on {name}. Add it in Connect."))
+                } else {
+                    // Any HTTP answer from the endpoint's origin means it is reachable. Never call `/run`
+                    // here: that would start (and bill) a run.
+                    match reqwest::Client::builder()
+                        .timeout(Duration::from_secs(3))
+                        .build()
+                    {
+                        Ok(http) => http
+                            .get(endpoint.trim_end_matches('/'))
+                            .send()
+                            .await
+                            .map(|_| ())
+                            .map_err(|_| format!("{endpoint} is not reachable")),
+                        Err(e) => Err(e.to_string()),
+                    }
+                }
+            }
             Some(Adapter::Builtin { provider, model }) => {
                 let b = adapters::builtin::BuiltinAdapter {
                     policy: *provider,

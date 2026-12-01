@@ -29,6 +29,7 @@ Value types:
 - `Adapter` =
   `{type:"acp", command, args: string[]}` |
   `{type:"langgraph", endpoint, graph}` |
+  `{type:"viorant", endpoint}` (the run key stays on the runner node as secret `viorant_run_key`) |
   `{type:"command", command, args: string[]}` |
   `{type:"builtin", provider: auto|cloud|local, model: string|null}`
 - `Author` = `{type:"person", personId}` | `{type:"agent", missionAgentId}`

@@ -1,6 +1,7 @@
 import {
   type Adapter,
   type AgentConnection,
+  agentSecretEnvVar,
   type CommandOutcome,
   type CommandPolicy,
   connectAgent,
@@ -9,6 +10,7 @@ import {
   type RunnerNode,
   runnerNodes,
   testAgent,
+  VIORANT_RUN_KEY,
 } from '@astra/client'
 import {
   Button,
@@ -24,7 +26,7 @@ import {
   TextInput,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost } from '../context'
 import { agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
@@ -116,6 +118,24 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const nodeId = picked ?? (nodes.length === 0 ? null : (agent.nodeId ?? defaultRunner(state, client.nodeId)))
   const [policy, setPolicy] = useState<CommandPolicy>(agent.commandPolicy)
   const [note, setNote] = useState<Note | null>(null)
+  // A Viorant run key typed here goes to this machine's keychain, never into an op. Cleared once saved.
+  const [runKey, setRunKey] = useState('')
+  const [keySaved, setKeySaved] = useState(false)
+  const secrets = host.agentSecrets
+  const needsKey = adapter.type === 'viorant'
+  /** A key can be typed here only for an agent that runs on this machine (the desktop app). */
+  const keyHere = needsKey && !!secrets && !!nodeId && nodeId === client.nodeId
+  useEffect(() => {
+    if (!needsKey || !secrets) return
+    let live = true
+    secrets
+      .has(VIORANT_RUN_KEY)
+      .then((has) => live && setKeySaved(has))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [needsKey, secrets])
   const hasServer = nodes.some((n) => n.id !== client.nodeId)
   /** A node's name for messages; null for this machine. */
   const remoteName = (id: Id | null) =>
@@ -139,6 +159,19 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const save = async () => {
     if (!nodeId) return
     const remote = remoteName(nodeId)
+    if (keyHere && secrets && runKey.trim()) {
+      try {
+        await secrets.set(VIORANT_RUN_KEY, runKey)
+      } catch (e) {
+        setNote({
+          tone: 'danger',
+          text: `Could not save the key: ${e instanceof Error ? e.message : String(e)}`,
+        })
+        return
+      }
+      setRunKey('')
+      setKeySaved(true)
+    }
     setNote({ tone: 'working', text: 'Connecting' })
     report(
       await connectAgent(client, agent.id, { name, adapter, nodeId, commandPolicy: policy }, agent),
@@ -204,6 +237,48 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
               />
             )}
           </Field>
+        </>
+      ) : null}
+      {adapter.type === 'viorant' ? (
+        <>
+          <Field label="Endpoint">
+            {(id) => (
+              <TextInput
+                id={id}
+                mono
+                value={adapter.endpoint}
+                onChange={(e) => setAdapter({ ...adapter, endpoint: e.target.value })}
+              />
+            )}
+          </Field>
+          {keyHere ? (
+            <div className="flex flex-col gap-1.5">
+              <Field label="Run key">
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    mono
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={
+                      keySaved
+                        ? 'Saved. Type a new key to replace it'
+                        : 'Shown in Hub or vio when you deployed'
+                    }
+                    value={runKey}
+                    onChange={(e) => setRunKey(e.target.value)}
+                  />
+                )}
+              </Field>
+              {keySaved ? <Status tone="success">Key saved on this machine</Status> : null}
+            </div>
+          ) : (
+            <Spec as="p" className="m-0">
+              Set {agentSecretEnvVar(VIORANT_RUN_KEY)} on {remoteName(nodeId) ?? 'the runner node'}, then
+              restart it. The key never leaves that machine.
+            </Spec>
+          )}
         </>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (

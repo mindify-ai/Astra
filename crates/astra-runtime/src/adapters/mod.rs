@@ -14,6 +14,7 @@ pub mod acp;
 pub mod builtin;
 pub mod command;
 pub mod langgraph;
+pub mod viorant;
 
 /// Events from a running agent.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +111,9 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
         Adapter::Langgraph { endpoint, graph } => Box::new(langgraph::LangGraphAdapter {
             endpoint: endpoint.clone(),
             graph: graph.clone(),
+        }),
+        Adapter::Viorant { endpoint } => Box::new(viorant::ViorantAdapter {
+            endpoint: endpoint.clone(),
         }),
         Adapter::Builtin { provider, model } => Box::new(builtin::BuiltinAdapter {
             policy: *provider,

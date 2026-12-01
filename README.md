@@ -2,9 +2,9 @@
 
 **Every agent. One workspace.** A multi-agent development environment by Mindify AI.
 
-Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI, LangGraph, or your own command)
-to a repository. Give them one goal, split the work or race them, steer them with your team, approve what they
-run, and merge the result.
+Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI, LangGraph, the hosted Astra
+agent on Viorant, or your own command) to a repository. Give them one goal, split the work or race them, steer
+them with your team, approve what they run, and merge the result.
 
 - **Platforms:** desktop (macOS, Windows, Linux), web, iOS and Android, from one React UI.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.

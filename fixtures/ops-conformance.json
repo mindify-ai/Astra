@@ -730,6 +730,66 @@
           }
         }
       ]
+    },
+    {
+      "name": "viorant adapter: an agent with a Viorant endpoint round-trips; the node connects it",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000VA01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "agent",
+              "id": "a-astra-viorant",
+              "name": "Astra",
+              "vendor": "VIORANT",
+              "category": "harness",
+              "transport": "Endpoint",
+              "adapter": {
+                "type": "viorant",
+                "endpoint": "https://agent.example.viorant.io"
+              },
+              "runsOn": "local",
+              "nodeId": null,
+              "commandPolicy": "askMe",
+              "status": "notConnected",
+              "requiresNetwork": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000VA02",
+          "hlc": "0001732180000200:000000:n-desk",
+          "actor": "n-desk",
+          "body": {
+            "type": "patch",
+            "entityKind": "agent",
+            "id": "a-astra-viorant",
+            "fields": {
+              "status": "connected",
+              "nodeId": "n-desk"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "agent",
+          "id": "a-astra-viorant",
+          "fields": {
+            "adapter": {
+              "type": "viorant",
+              "endpoint": "https://agent.example.viorant.io"
+            },
+            "status": "connected",
+            "nodeId": "n-desk",
+            "vendor": "VIORANT"
+          }
+        }
+      ]
     }
   ],
   "rules": [

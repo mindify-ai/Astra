@@ -28,6 +28,7 @@ export type RelayStatus = 'connected' | 'disconnected' | 'disabled'
 export type Adapter =
   | { type: 'acp'; command: string; args: string[] }
   | { type: 'langgraph'; endpoint: string; graph: string }
+  | { type: 'viorant'; endpoint: string }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: ProviderPolicy; model: string | null }
 

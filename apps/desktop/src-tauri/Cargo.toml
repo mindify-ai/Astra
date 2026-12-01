@@ -35,7 +35,8 @@ astra-protocol = { path = "../../../crates/astra-protocol" }
 astra-node = { path = "../../../crates/astra-node", default-features = false }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-astra-node = { path = "../../../crates/astra-node", features = ["runtime"] }
+# `keyring`: agent keys (a Viorant run key, an Anthropic key) live in the OS keychain, read by the runtime.
+astra-node = { path = "../../../crates/astra-node", features = ["runtime", "keyring"] }
 # Remote SSH hosts as runner nodes (desktop only).
 astra-remote = { path = "../../../crates/astra-remote" }
 # The in-app terminal (desktop only).

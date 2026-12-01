@@ -242,6 +242,7 @@ dependencies = [
  "chrono",
  "futures",
  "git2",
+ "keyring",
  "nix 0.32.0",
  "regex",
  "reqwest",

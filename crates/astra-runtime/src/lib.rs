@@ -1,5 +1,6 @@
-//! The Astra agent runtime for runner nodes: agent adapters (ACP, command, LangGraph, built-in), process
-//! supervision, git worktrees, command policy, secrets and the orchestrator that executes protocol commands.
+//! The Astra agent runtime for runner nodes: agent adapters (ACP, command, LangGraph, Viorant, built-in),
+//! process supervision, git worktrees, command policy, secrets and the orchestrator that executes protocol
+//! commands.
 
 pub mod adapters;
 pub mod git;
