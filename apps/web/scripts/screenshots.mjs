@@ -62,6 +62,14 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page.getByRole('button', { name: 'Mini browser' }).click()
   await page.getByRole('button', { name: 'Isolated sandbox' }).click()
   await page.screenshot({ path: `${out}/desktop-${platform}-12-mini-browser.png` })
+  // SSH hosts with live states (the demo's mock hosts), then the palette opened from the header indicator.
+  await page.goto(`${base}/remotes?platform=${platform}&instant`)
+  await page.getByRole('button', { name: 'Connect build-box' }).click()
+  await page.getByRole('button', { name: 'Disconnect build-box' }).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-14-remotes-active.png`, fullPage: true })
+  await page.getByRole('button', { name: /^SSH / }).click()
+  await page.getByRole('option', { name: /Manage remote hosts/ }).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-15-palette-ssh.png` })
   await page.close()
 }
 for (const platform of ['ios', 'android']) {

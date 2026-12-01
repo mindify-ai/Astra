@@ -161,3 +161,61 @@ describe('ADD SSH HOST on the Connect screen', () => {
     expect(screen.queryByRole('link', { name: 'ADD SSH HOST' })).toBeNull()
   })
 })
+
+describe('Remote hosts screen: groups, retry, focus', () => {
+  const hostNames = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('.font-mono.text-data')?.textContent)
+      .filter(Boolean)
+
+  it('puts active hosts first, under ACTIVE, and the rest under AVAILABLE', async () => {
+    mount('/remotes', { ssh: new MockSshHost() })
+    const user = userEvent.setup()
+    const list = await screen.findByRole('list', { name: 'SSH hosts' })
+    await within(list).findByText('build-box')
+    expect(hostNames(list)).toEqual(['build-box', 'gpu-01'])
+    expect(within(list).queryByText(/Active/)).toBeNull()
+
+    await user.click(within(await row('gpu-01')).getByRole('button', { name: 'Connect gpu-01' }))
+    await within(await row('gpu-01')).findByText('Connected')
+    expect(hostNames(list)).toEqual(['gpu-01', 'build-box'])
+    expect(within(list).getByText('Active · 1')).toBeTruthy()
+    expect(within(list).getByText('Available')).toBeTruthy()
+  })
+
+  it('RETRY connects again after a host fails', async () => {
+    const ssh = new MockSshHost(true, ['down-1'])
+    mount('/remotes', { ssh })
+    const user = userEvent.setup()
+    await user.click(within(await row('down-1')).getByRole('button', { name: 'Connect down-1' }))
+    await user.click(await within(await row('down-1')).findByRole('button', { name: 'Retry down-1' }))
+    await vi.waitFor(() => expect(ssh.calls).toEqual(['connect down-1', 'connect down-1']))
+  })
+
+  it('?host= marks that row', async () => {
+    mount('/remotes?host=gpu-01', { ssh: new MockSshHost() })
+    expect((await row('gpu-01')).getAttribute('aria-current')).toBe('true')
+    expect((await row('build-box')).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('filters a long host list', async () => {
+    const many = ['a-1', 'a-2', 'a-3', 'b-1', 'b-2', 'b-3', 'c-1']
+    mount('/remotes', { ssh: new MockSshHost(true, many) })
+    const user = userEvent.setup()
+    await user.type(await screen.findByRole('textbox', { name: 'Filter hosts' }), 'b-')
+    const list = screen.getByRole('list', { name: 'SSH hosts' })
+    expect(hostNames(list)).toEqual(['b-1', 'b-2', 'b-3'])
+  })
+
+  it('says how to reach hosts from the palette', async () => {
+    mount('/remotes', { ssh: new MockSshHost() })
+    expect(await screen.findByText(/⌘K, then type ssh/)).toBeTruthy()
+  })
+
+  it('no filter for a short list', async () => {
+    mount('/remotes', { ssh: new MockSshHost() })
+    await row('build-box')
+    expect(screen.queryByRole('textbox', { name: 'Filter hosts' })).toBeNull()
+  })
+})

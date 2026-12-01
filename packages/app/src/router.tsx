@@ -166,7 +166,12 @@ const peopleRoute = createRoute({
 const remotesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/remotes',
-  component: () => <Adaptive desktop={<Remotes />} mobile={<MobileRemotes />} />,
+  validateSearch: (search: Record<string, unknown>): { host?: string } =>
+    typeof search.host === 'string' && search.host ? { host: search.host } : {},
+  component: function RemotesRoute() {
+    const { host } = remotesRoute.useSearch()
+    return <Adaptive desktop={<Remotes focus={host} />} mobile={<MobileRemotes />} />
+  },
 })
 
 const routeTree = rootRoute.addChildren([

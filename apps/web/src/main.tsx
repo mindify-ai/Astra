@@ -7,9 +7,11 @@ import {
   loadSession,
   MockAuth,
   MockClient,
+  MockSshHost,
   RelayAuth,
   RemoteClient,
   type Session,
+  type SshHost,
   saveSession,
 } from '@astra/client'
 import { StrictMode, useMemo, useState } from 'react'
@@ -35,15 +37,19 @@ function nodeId(): string {
   return id
 }
 
-function Workspace({ client, onSignOut }: { client: AstraClient; onSignOut?: () => void }) {
+function Workspace({
+  client,
+  onSignOut,
+  ssh,
+}: {
+  client: AstraClient
+  onSignOut?: () => void
+  /** The demo's mock SSH hosts; the hosted web app has none. */
+  ssh?: SshHost
+}) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
-  return (
-    <AstraApp
-      client={client}
-      platform={platformFromUrl()}
-      host={onSignOut ? { signOut: onSignOut } : undefined}
-    />
-  )
+  const host = useMemo(() => ({ signOut: onSignOut, ssh }), [onSignOut, ssh])
+  return <AstraApp client={client} platform={platformFromUrl()} host={host} />
 }
 
 /** Signed in to a relay: the real workspace, synced and cached in IndexedDB. */
@@ -104,6 +110,17 @@ function Demo() {
     [],
   )
   const auth = useMemo(() => new MockAuth(), [])
+  // Demo SSH hosts so the Remote hosts screen, the palette and the header show real states.
+  const ssh = useMemo(
+    () =>
+      new MockSshHost(
+        true,
+        ['build-box', 'gpu-01', 'bare-vm', 'down-host'],
+        'ws-local',
+        params.has('instant') ? 0 : 600,
+      ),
+    [],
+  )
   if (!signedIn)
     return (
       <SignIn
@@ -114,7 +131,13 @@ function Demo() {
         }}
       />
     )
-  return <Workspace client={client} onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined} />
+  return (
+    <Workspace
+      client={client}
+      ssh={ssh}
+      onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
+    />
+  )
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

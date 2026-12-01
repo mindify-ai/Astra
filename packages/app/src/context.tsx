@@ -22,6 +22,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { SshProvider } from './shared/ssh'
 
 // ── Client ─────────────────────────────────────────────────────────────────
 
@@ -181,6 +182,10 @@ interface UiState {
   setTerminalOpen: (open: boolean) => void
   paletteOpen: boolean
   setPaletteOpen: (open: boolean) => void
+  /** Opens the palette with `query` already typed (the SSH indicator opens it on "ssh "). */
+  openPalette: (query?: string) => void
+  /** The text the palette opens with; empty unless `openPalette` was given one. */
+  paletteSeed: string
   layout: WorkbenchLayout
   setLayout: (update: (l: WorkbenchLayout) => WorkbenchLayout) => void
   /** The floating mini browser (desktop layouts, every screen). */
@@ -253,7 +258,16 @@ export function AstraProvider({
   const [lastMissionId, setLast] = useState(() => read('astra.lastMission'))
   const [shareMissionId, openShare] = useState<string | null>(null)
   const [terminalOpen, setTerminalOpen] = useState(false)
-  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteOpen, setPaletteOpenState] = useState(false)
+  const [paletteSeed, setPaletteSeed] = useState('')
+  const setPaletteOpen = useCallback((open: boolean) => {
+    if (open) setPaletteSeed('')
+    setPaletteOpenState(open)
+  }, [])
+  const openPalette = useCallback((query = '') => {
+    setPaletteSeed(query)
+    setPaletteOpenState(true)
+  }, [])
   const [layout, setLayoutState] = useState(readLayout)
   const setLayout = useCallback((update: (l: WorkbenchLayout) => WorkbenchLayout) => {
     setLayoutState((l) => {
@@ -296,6 +310,8 @@ export function AstraProvider({
       setTerminalOpen,
       paletteOpen,
       setPaletteOpen,
+      openPalette,
+      paletteSeed,
       layout,
       setLayout,
       miniBrowserOpen,
@@ -313,6 +329,9 @@ export function AstraProvider({
       shareMissionId,
       terminalOpen,
       paletteOpen,
+      setPaletteOpen,
+      openPalette,
+      paletteSeed,
       layout,
       setLayout,
       miniBrowserOpen,
@@ -329,7 +348,9 @@ export function AstraProvider({
     <ClientContext.Provider value={client}>
       <PlatformContext.Provider value={info}>
         <HostContext.Provider value={host}>
-          <UiContext.Provider value={ui}>{children}</UiContext.Provider>
+          <UiContext.Provider value={ui}>
+            <SshProvider ssh={host.ssh}>{children}</SshProvider>
+          </UiContext.Provider>
         </HostContext.Provider>
       </PlatformContext.Provider>
     </ClientContext.Provider>

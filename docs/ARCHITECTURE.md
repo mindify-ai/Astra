@@ -53,7 +53,10 @@ remote-SSH extension does (`crates/astra-remote`, the _Remote hosts_ screen). Pi
 or add `user@host[:port]`. The app then uses the system `ssh` (`BatchMode=yes`, with your keys and agent, and it
 never asks for a password) to start the host's `astrad` and keep it connected, reconnecting after a dropped link.
 `astrad` must already be installed on the host; if it isn't, the screen says what OS the host runs and how to
-install it.
+install it. Hosts are also reachable from anywhere: in the command palette (⌘K / Ctrl+K), type _ssh_ to
+connect, switch, disconnect or stop `astrad` on a host, or `ssh user@host[:port]` to add one and connect. While a
+host is connected, connecting or failed, the header shows its status; clicking it opens the palette on those
+commands.
 
 - **Signed in**: the host's `astrad` syncs with the relay on its own, so it keeps running after the app closes.
   The session token reaches it over ssh's stdin and its environment, never a command line.
