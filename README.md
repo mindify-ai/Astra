@@ -13,6 +13,14 @@ run, and merge the result.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
 contract and [docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
 
+## License
+
+Astra is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal and other noncommercial
+use is permitted; commercial use requires a separate license from Mindify AI. The license also permits use by
+specified noncommercial organizations, including educational institutions and public research organizations.
+This is not an OSI-approved open-source license. Developers using Astra for work or with an anticipated commercial
+application need a commercial license.
+
 ## Quick start
 
 Requirements: Node 22+, pnpm 10, Rust 1.88+. The desktop shell also needs the platform webview: on Linux,
