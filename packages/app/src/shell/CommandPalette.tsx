@@ -215,6 +215,14 @@ export function CommandPalette() {
       },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
       {
+        id: 'settings',
+        group: 'Go to',
+        label: 'Settings',
+        keywords: 'preferences account config theme appearance telemetry privacy usage data',
+        hint: mac ? '⌘,' : 'CTRL+,',
+        run: go('/settings'),
+      },
+      {
         id: 'code',
         group: 'Go to',
         label: 'Open code editor',
@@ -357,7 +365,7 @@ export function CommandPalette() {
     }
     if (host.signOut) out.push({ id: 'signout', group: 'Actions', label: 'Sign out', run: host.signOut })
     return out
-  }, [s, ui, host, ssh, layout, query, navigate])
+  }, [s, ui, host, ssh, layout, query, navigate, mac])
 
   const results = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)

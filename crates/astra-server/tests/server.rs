@@ -260,12 +260,16 @@ async fn memory_backend_sync_converges_routes_and_replays() {
     sync_scenario(dev_config(), "n-desk").await;
 }
 
+/// The Postgres tests share one database and truncate it: one at a time.
+static POSTGRES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_backend_sync_converges_routes_and_replays() {
     let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
         eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
         return;
     };
+    let _db = POSTGRES.lock().await;
     let pool = sqlx::PgPool::connect(&url).await.expect("connect");
     astra_server::pg::migrate(&pool).await.expect("migrate");
     sqlx::query("TRUNCATE ops, nodes, memberships, people, workspaces CASCADE")
@@ -951,4 +955,586 @@ async fn github_redirect_flow_round_trip() {
         r.headers().get("location").is_none(),
         "a forged state never redirects"
     );
+}
+
+// ------------------------------------------------------------------------------------------------- Clerk
+
+fn begin_url(http: &str, redirect: &str, challenge: &str) -> String {
+    let mut u = url::Url::parse(&format!("{http}/v1/auth/clerk/begin")).expect("url");
+    u.query_pairs_mut()
+        .append_pair("redirect", redirect)
+        .append_pair("challenge", challenge);
+    u.into()
+}
+
+/// A Clerk-style session token signed with the test-only key the mock instance publishes.
+fn clerk_token(issuer: &str, kid: &str, claims: Value) -> String {
+    use jsonwebtoken::{Algorithm, EncodingKey, Header};
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(kid.into());
+    let now = chrono::Utc::now().timestamp();
+    let mut body = json!({"iss": issuer, "iat": now, "nbf": now - 5, "exp": now + 60, "v": 2});
+    for (k, v) in claims.as_object().expect("object") {
+        body[k] = v.clone();
+    }
+    // PKCS#1 DER; the matching public key is in clerk-test-only-jwks.json. Test-only, never used elsewhere.
+    let key = EncodingKey::from_rsa_der(include_bytes!("fixtures/clerk-test-only-rsa.der"));
+    jsonwebtoken::encode(&header, &body, &key).expect("sign")
+}
+
+#[tokio::test]
+async fn clerk_tokens_become_astra_sessions() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let clerk = MockServer::start().await;
+    let jwks: Value =
+        serde_json::from_str(include_str!("fixtures/clerk-test-only-jwks.json")).expect("jwks");
+    Mock::given(method("GET"))
+        .and(path("/.well-known/jwks.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jwks))
+        .mount(&clerk)
+        .await;
+    // Backend API: one user signed in with GitHub, one with email only.
+    Mock::given(method("GET"))
+        .and(path("/v1/users/user_gh"))
+        .and(header("authorization", "Bearer sk_test_relay"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "user_gh", "first_name": "Hu", "last_name": "Bot",
+            "external_accounts": [{"provider": "oauth_github", "username": "Hubot", "verification": {"status": "verified"}}]
+        })))
+        .mount(&clerk)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/users/user_mail"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "user_mail", "first_name": "Lin", "last_name": "Park", "external_accounts": []
+        })))
+        .mount(&clerk)
+        .await;
+
+    let http = reqwest::Client::new();
+    let post = |base: String, path: &'static str, body: Value| {
+        let http = http.clone();
+        async move {
+            let r = http
+                .post(format!("{base}{path}"))
+                .json(&body)
+                .send()
+                .await
+                .expect("send");
+            let status = r.status().as_u16();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let iss = clerk.uri();
+
+    // Not configured: the relay says so.
+    let s = start(dev_config()).await;
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/exchange",
+        json!({"token": "x"}),
+    )
+    .await;
+    assert_eq!((status, v["error"].as_str()), (503, Some("notConfigured")));
+    drop(s);
+
+    let mut config = dev_config();
+    config.dev_auth = false;
+    config.allowed_origins = Some(vec!["https://app.example.com".into()]);
+    config.clerk.issuer = Some(iss.clone());
+    config.clerk.api_base = clerk.uri();
+    config.clerk.secret_key = Some("sk_test_relay".into());
+    let s = start(config).await;
+    let exchange = |token: String| {
+        post(
+            s.http.clone(),
+            "/v1/auth/clerk/exchange",
+            json!({"token": token}),
+        )
+    };
+
+    // A verified GitHub account keeps the person and workspace that GitHub sign-in made.
+    let good = clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_gh", "azp": "https://app.example.com", "sts": "active"}),
+    );
+    let (status, v) = exchange(good).await;
+    assert_eq!(status, 200, "{v}");
+    let session = &v["session"];
+    assert_eq!(session["person"]["id"], "p-gh-hubot");
+    assert_eq!(session["person"]["name"], "Hu Bot");
+    assert_eq!(session["workspaceId"], "ws-gh-hubot");
+    // The Astra session works like any other.
+    let me: Value = http
+        .get(format!("{}/v1/me", s.http))
+        .bearer_auth(session["token"].as_str().expect("token"))
+        .send()
+        .await
+        .expect("me")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(me["person"]["id"], "p-gh-hubot");
+
+    // Email-only members get a person keyed by their Clerk id.
+    let (status, v) = exchange(clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_mail", "azp": "https://app.example.com"}),
+    ))
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["session"]["person"]["id"], "p-ck-user_mail");
+    assert_eq!(v["session"]["person"]["initials"], "LP");
+    assert_eq!(v["session"]["workspaceId"], "ws-ck-user_mail");
+
+    // Refused: another origin, another issuer, expired, pending session, unknown key, garbage.
+    let now = chrono::Utc::now().timestamp();
+    for (why, token) in [
+        (
+            "azp",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "azp": "https://evil.example.com"}),
+            ),
+        ),
+        (
+            "iss",
+            clerk_token(
+                "https://other.clerk.dev",
+                "ins_test",
+                json!({"sub": "user_mail"}),
+            ),
+        ),
+        (
+            "exp",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "exp": now - 120}),
+            ),
+        ),
+        (
+            "sts",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "sts": "pending"}),
+            ),
+        ),
+        (
+            "kid",
+            clerk_token(&iss, "ins_other", json!({"sub": "user_mail"})),
+        ),
+        (
+            "sub",
+            clerk_token(&iss, "ins_test", json!({"sub": "../p-gh-someone"})),
+        ),
+        ("garbage", "not.a.token".to_string()),
+    ] {
+        let (status, v) = exchange(token).await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (401, Some("invalidToken")),
+            "{why}"
+        );
+    }
+    // An HS256 token signed with the relay's own secret is not a Clerk token.
+    let (own, _) = s
+        .state
+        .jwt
+        .issue("p-gh-hubot", "ws-gh-hubot")
+        .expect("issue");
+    assert_eq!(exchange(own).await.0, 401);
+
+    // The desktop opens the relay's begin page, which sends the browser on to the web app.
+    let no_follow = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let verifier = astra_server::auth::random_token(32);
+    let challenge = astra_server::auth::pkce_challenge(&verifier);
+    let r = no_follow
+        .get(begin_url(
+            &s.http,
+            "http://127.0.0.1:53111/callback",
+            &challenge,
+        ))
+        .send()
+        .await
+        .expect("begin");
+    assert_eq!(r.status(), 303);
+    let to = url::Url::parse(r.headers()["location"].to_str().expect("location")).expect("url");
+    assert_eq!(to.origin().ascii_serialization(), "https://app.example.com");
+    let q: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
+    assert_eq!(q["astraHandoff"], "http://127.0.0.1:53111/callback");
+    assert_eq!(q["astraChallenge"], challenge);
+    let r = no_follow
+        .get(begin_url(
+            &s.http,
+            "https://evil.example.com/cb",
+            &challenge,
+        ))
+        .send()
+        .await
+        .expect("begin");
+    assert_eq!(r.status(), 400);
+
+    // The handoff: a one-time code for a loopback address only, traded in with the PKCE verifier.
+    let verifier = astra_server::auth::random_token(32);
+    let challenge = astra_server::auth::pkce_challenge(&verifier);
+    let token = clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_mail", "azp": "https://app.example.com"}),
+    );
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": "https://evil.example.com/cb", "challenge": challenge}),
+    )
+    .await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("badRedirect")));
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": "http://127.0.0.1:53111/callback", "challenge": challenge}),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let url = url::Url::parse(v["url"].as_str().expect("url")).expect("parse");
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    let code = url
+        .query_pairs()
+        .find(|(k, _)| k == "astraCode")
+        .map(|(_, v)| v.into_owned())
+        .expect("code");
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/redirect/exchange",
+        json!({"code": code, "verifier": verifier}),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["session"]["person"]["id"], "p-ck-user_mail");
+}
+
+/// The `plan` entities in a workspace's log, oldest first.
+async fn plans_in(s: &Server, workspace: &str) -> Vec<Plan> {
+    s.state
+        .hub
+        .log()
+        .since(workspace, 0, 10_000)
+        .await
+        .expect("log")
+        .into_iter()
+        .filter_map(|(_, op)| match op.body {
+            OpBody::Put {
+                entity: Entity::Plan(p),
+            } => Some(p),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn memory_backend_stripe_billing_turns_astra_pro_on_and_off() {
+    billing_scenario(dev_config()).await;
+}
+
+#[tokio::test]
+async fn postgres_backend_stripe_billing_turns_astra_pro_on_and_off() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query("TRUNCATE subscriptions, ops, nodes, memberships, people, workspaces CASCADE")
+        .execute(&pool)
+        .await
+        .expect("truncate");
+    billing_scenario(ServerConfig {
+        database_url: Some(url),
+        ..dev_config()
+    })
+    .await;
+    let row: (String, Option<String>, String) =
+        sqlx::query_as("SELECT person_id, customer_id, tier FROM subscriptions")
+            .fetch_one(&pool)
+            .await
+            .expect("row");
+    assert_eq!(
+        row,
+        ("p-dev-mark".into(), Some("cus_1".into()), "free".into())
+    );
+}
+
+/// Checkout, signed webhooks, the portal, the server-only plan, and the desktop's upgrade link.
+async fn billing_scenario(base: ServerConfig) {
+    use wiremock::matchers::{body_string_contains, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let stripe = MockServer::start().await;
+    let s = start(ServerConfig {
+        allowed_origins: Some(vec!["https://app.example.com".into()]),
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            api_base: stripe.uri(),
+        },
+        ..base
+    })
+    .await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let post = |path: &str, body: Value, auth: bool| {
+        let mut r = http.post(format!("{}{path}", s.http)).json(&body);
+        if auth {
+            r = r.bearer_auth(&token);
+        }
+        r.send()
+    };
+    let back = json!({"returnUrl": "https://app.example.com/settings"});
+
+    // Checkout needs a session and a return address on an allowed origin.
+    let r = post("/v1/billing/checkout", back.clone(), false)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 401);
+    let r = post(
+        "/v1/billing/checkout",
+        json!({"returnUrl": "https://evil.example.com/"}),
+        true,
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 400);
+
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(header("authorization", "Bearer sk_test_relay"))
+        .and(body_string_contains("mode=subscription"))
+        .and(body_string_contains(
+            "line_items%5B0%5D%5Bprice%5D=price_pro",
+        ))
+        .and(body_string_contains("client_reference_id=p-dev-mark"))
+        .and(body_string_contains(
+            "subscription_data%5Bmetadata%5D%5Bastra_person%5D=p-dev-mark",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"}),
+            ),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = post("/v1/billing/checkout", back.clone(), true)
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_1");
+
+    // No customer yet: nothing to manage.
+    let r = post("/v1/billing/portal", back.clone(), true)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 404);
+
+    let webhook = |event: Value, secret: &str| {
+        let body = event.to_string();
+        let sig =
+            astra_server::billing::sign(secret, body.as_bytes(), chrono::Utc::now().timestamp());
+        http.post(format!("{}/v1/billing/webhook", s.http))
+            .header("stripe-signature", sig)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    let subscription = |status: &str, created: i64, kind: &str| {
+        json!({
+            "id": format!("evt_{created}"), "type": kind, "created": created,
+            "data": {"object": {
+                "id": "sub_1", "object": "subscription", "customer": "cus_1", "status": status,
+                "cancel_at_period_end": false, "cancel_at": null,
+                "metadata": {"astra_person": "p-dev-mark"},
+                "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_798_761_600}]}
+            }}
+        })
+    };
+
+    // A forged event (wrong secret) changes nothing.
+    let r = webhook(
+        subscription("active", 100, "customer.subscription.created"),
+        "whsec_wrong",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 400);
+    assert!(plans_in(&s, "ws-dev").await.is_empty());
+
+    // Subscribed: Astra Pro, put into the person's workspace by the server.
+    let r = webhook(
+        subscription("active", 100, "customer.subscription.created"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    let plans = plans_in(&s, "ws-dev").await;
+    assert_eq!(
+        plans.last(),
+        Some(&Plan {
+            id: "p-dev-mark".into(),
+            person_id: "p-dev-mark".into(),
+            tier: PlanTier::Pro,
+            renews_at: Some("2027-01-01T00:00:00Z".into()),
+            cancel_at_period_end: false,
+        })
+    );
+    let ops = s
+        .state
+        .hub
+        .log()
+        .since("ws-dev", 0, 10_000)
+        .await
+        .expect("log");
+    assert!(ops.iter().any(|(_, op)| matches!(
+        &op.body,
+        OpBody::Put {
+            entity: Entity::Plan(_)
+        }
+    ) && op.actor == "server"));
+
+    // Already Pro: no second checkout; the portal opens for the linked customer.
+    let r = post("/v1/billing/checkout", back.clone(), true)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 409);
+    Mock::given(method("POST"))
+        .and(path("/v1/billing_portal/sessions"))
+        .and(body_string_contains("customer=cus_1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"url": "https://billing.stripe.com/p/session/1"})),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = post("/v1/billing/portal", back.clone(), true)
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://billing.stripe.com/p/session/1");
+
+    // An older event delivered late does not undo the newer state.
+    let r = webhook(
+        subscription("incomplete", 50, "customer.subscription.updated"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    assert_eq!(plans_in(&s, "ws-dev").await.len(), 1);
+
+    // A client can never write a plan through the relay, not even its own.
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello =
+        json!({"t":"hello","workspaceId":"ws-dev","nodeId":"n-web","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    assert!(next_frame(&mut sock, "welcome").await.is_some());
+    let forged = json!({"id":"01JPLANFORGED0000000000000","hlc":"0001900000000000:000000:n-web",
+        "actor":"p-dev-mark","body":{"type":"patch","entityKind":"plan","id":"p-dev-mark",
+        "fields":{"tier":"pro"}}});
+    sock.send(Message::Text(
+        json!({"t":"push","ops":[forged]}).to_string().into(),
+    ))
+    .await
+    .expect("push");
+    let err = next_frame(&mut sock, "error").await.expect("error frame");
+    assert!(
+        err["message"]
+            .as_str()
+            .expect("message")
+            .contains("only the server writes plans")
+    );
+
+    // Signing in again puts the plan into the workspace again.
+    dev_session(&s, "Mark").await;
+    assert_eq!(plans_in(&s, "ws-dev").await.len(), 2);
+
+    // Cancelled: back to free.
+    let r = webhook(
+        subscription("canceled", 200, "customer.subscription.deleted"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    let last = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(last.tier, PlanTier::Free);
+    assert_eq!(last.renews_at, None);
+
+    // The desktop app's upgrade link goes to the web app.
+    let r = http
+        .get(format!("{}/v1/billing/begin?action=upgrade", s.http))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 303);
+    assert_eq!(
+        r.headers()["location"],
+        "https://app.example.com/settings?astraBilling=upgrade"
+    );
+    let r = http
+        .get(format!("{}/v1/billing/begin?action=steal", s.http))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 400);
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn billing_without_stripe_is_not_configured() {
+    let s = start(dev_config()).await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token");
+    let http = reqwest::Client::new();
+    let r = http
+        .post(format!("{}/v1/billing/checkout", s.http))
+        .bearer_auth(token)
+        .json(&json!({"returnUrl": "http://127.0.0.1:5173/"}))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 503);
+    let body: Value = r.json().await.expect("json");
+    assert_eq!(body["error"], "notConfigured");
+    let r = http
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .body("{}")
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 503);
+    let _ = s.shutdown.send(true);
 }

@@ -1,6 +1,14 @@
-import { AstraApp, type Platform, SignIn } from '@astra/app'
+import {
+  AstraApp,
+  explainSignInError,
+  type HostBilling,
+  type HostCapabilities,
+  type Platform,
+  SignIn,
+} from '@astra/app'
 import {
   type AstraClient,
+  billingReturn,
   browserRedirect,
   clearSession,
   demoSeed,
@@ -8,25 +16,57 @@ import {
   MockAuth,
   MockClient,
   MockSshHost,
+  noTelemetry,
+  PostHogTelemetry,
   RelayAuth,
+  RelayBilling,
   RemoteClient,
   type Session,
   type SshHost,
   saveSession,
+  type Telemetry,
 } from '@astra/client'
-import { StrictMode, useMemo, useState } from 'react'
+import { StrictMode, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { Handoff } from './Handoff'
+import { type Membership, WithMembership } from './membership'
 
 const params = new URLSearchParams(location.search)
 const relayUrl = import.meta.env.VITE_ASTRA_RELAY_URL
 const devAuth = import.meta.env.VITE_ASTRA_DEV_AUTH === '1'
+/** Astra accounts (Clerk): sign up and log in. Unset: GitHub sign-in only. */
+const clerkKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+/** The desktop app's sign-in, finishing in this browser (`/v1/auth/clerk/begin` sent it here). */
+const handoff = params.get('astraHandoff')
+  ? { redirect: params.get('astraHandoff') ?? '', challenge: params.get('astraChallenge') ?? '' }
+  : null
+
+/**
+ * Back from Stripe (`success`, `cancelled`), or sent by the desktop app's UPGRADE / MANAGE link (`upgrade`,
+ * `manage`). Taken out of the address bar so a reload doesn't repeat it.
+ */
+const billingReturned = billingReturn(location.search)
+if (billingReturned) {
+  const clean = new URL(location.href)
+  clean.searchParams.delete('astraBilling')
+  history.replaceState(history.state, '', clean.toString())
+}
 
 /** `?platform=mac|windows|linux|ios|android` previews another platform's chrome (design review, screenshots). */
 function platformFromUrl(): Platform {
   const p = params.get('platform')
   return p === 'mac' || p === 'windows' || p === 'linux' || p === 'ios' || p === 'android' ? p : 'web'
 }
+
+/** Usage data goes to PostHog when the build has a key; the person can turn it off in Settings. */
+const telemetry: Telemetry = import.meta.env.VITE_POSTHOG_KEY
+  ? new PostHogTelemetry({
+      key: import.meta.env.VITE_POSTHOG_KEY,
+      host: import.meta.env.VITE_POSTHOG_HOST,
+      superProperties: { app: 'web', platform: platformFromUrl(), version: __ASTRA_VERSION__ },
+    })
+  : noTelemetry
 
 function nodeId(): string {
   let id = localStorage.getItem('astra.nodeId')
@@ -41,26 +81,71 @@ function Workspace({
   client,
   onSignOut,
   ssh,
+  syncServer,
+  membership,
+  billing,
 }: {
   client: AstraClient
   onSignOut?: () => void
   /** The demo's mock SSH hosts; the hosted web app has none. */
   ssh?: SshHost
+  /** The relay this workspace syncs through (shown in Settings). */
+  syncServer?: string
+  /** The Astra account signed in with, if any (shown in Settings). */
+  membership?: HostCapabilities['membership']
+  /** Astra Pro through the relay's Stripe billing. */
+  billing?: HostBilling
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
-  const host = useMemo(() => ({ signOut: onSignOut, ssh }), [onSignOut, ssh])
-  return <AstraApp client={client} platform={platformFromUrl()} host={host} />
+  const host = useMemo(
+    () => ({ signOut: onSignOut, ssh, syncServer, membership, billing, appVersion: __ASTRA_VERSION__ }),
+    [onSignOut, ssh, syncServer, membership, billing],
+  )
+  return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
 
 /** Signed in to a relay: the real workspace, synced and cached in IndexedDB. */
-function Hosted({ relay }: { relay: string }) {
+function Hosted({ relay, membership }: { relay: string; membership?: Membership }) {
   const [session, setSession] = useState<Session | null>(() => loadSession(relay))
   // One click: GitHub's sign-in page in this tab, then back here (the device flow when the relay can't).
   const auth = useMemo(() => new RelayAuth(relay, undefined, browserRedirect), [relay])
+  const [member, setMember] = useState<{ working: boolean; error: string | null }>({
+    working: false,
+    error: null,
+  })
   const signOut = () => {
     clearSession()
     setSession(null)
   }
+  const signedIn = (s: Session, method: 'github' | 'member') => {
+    saveSession(relay, s)
+    telemetry.capture('signed_in', { app: 'web', method })
+    setSession(s)
+  }
+  // Signed in to an Astra account (now, or still from before): trade its token for an Astra session.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per Clerk sign-in, not per render
+  useEffect(() => {
+    if (session || !membership?.signedIn) return
+    let live = true
+    setMember({ working: true, error: null })
+    membership
+      .token()
+      .then((token) => {
+        if (!token) throw new Error('no Clerk session')
+        return auth.memberExchange(token)
+      })
+      .then(
+        (s) => {
+          if (!live) return
+          setMember({ working: false, error: null })
+          signedIn(s, 'member')
+        },
+        (e: unknown) => live && setMember({ working: false, error: explainSignInError(e, 'astra') }),
+      )
+    return () => {
+      live = false
+    }
+  }, [membership?.signedIn, session, auth])
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new client only when the session changes
   const client = useMemo(
     () =>
@@ -76,27 +161,67 @@ function Hosted({ relay }: { relay: string }) {
         : null,
     [session, relay],
   )
+  // Stripe's pages, in this tab; they come back to where you were (Settings).
+  const billing = useMemo<HostBilling | undefined>(() => {
+    if (!session) return undefined
+    const relayBilling = new RelayBilling(relay, session.token)
+    const back = () => `${location.origin}${location.pathname}`
+    return {
+      upgrade: async () => location.assign(await relayBilling.checkout(back())),
+      manage: async () => location.assign(await relayBilling.portal(back())),
+      returned: billingReturned,
+    }
+  }, [session, relay])
+  const hostMembership = useMemo(
+    () => (membership?.signedIn ? { email: membership.email, manage: membership.manage } : undefined),
+    [membership?.signedIn, membership?.email, membership?.manage],
+  )
+  if (handoff) {
+    return (
+      <Handoff
+        membership={membership ?? null}
+        auth={auth}
+        redirect={handoff.redirect}
+        challenge={handoff.challenge}
+      />
+    )
+  }
   if (!session || !client) {
     return (
       <SignIn
         auth={auth}
         devAuth={devAuth}
-        onSignedIn={(s) => {
-          saveSession(relay, s)
-          setSession(s)
-        }}
+        member={
+          membership
+            ? {
+                kind: 'modal',
+                signUp: () => membership.signUp(),
+                logIn: () => membership.logIn(),
+                loading: !membership.loaded,
+                working: member.working,
+                error: membership.failed
+                  ? 'Astra accounts are unavailable right now. Continue with GitHub, or try again later.'
+                  : member.error,
+              }
+            : undefined
+        }
+        onSignedIn={(s) => signedIn(s, 'github')}
       />
     )
   }
   return (
     <Workspace
       client={client}
+      syncServer={relay}
+      membership={hostMembership}
+      billing={billing}
       onSignOut={() => {
         if (client instanceof RemoteClient) {
           client.close()
           void client.forget()
         }
-        signOut()
+        // Out of the Astra account first, so its session isn't traded in again on the way out.
+        void (membership?.signedIn ? membership.signOut() : Promise.resolve()).finally(signOut)
       }}
     />
   )
@@ -147,5 +272,15 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>{relayUrl ? <Hosted relay={relayUrl} /> : <Demo />}</StrictMode>,
+  <StrictMode>
+    {relayUrl && clerkKey ? (
+      <WithMembership publishableKey={clerkKey}>
+        {(membership) => <Hosted relay={relayUrl} membership={membership} />}
+      </WithMembership>
+    ) : relayUrl ? (
+      <Hosted relay={relayUrl} />
+    ) : (
+      <Demo />
+    )}
+  </StrictMode>,
 )

@@ -91,6 +91,7 @@ export function BrandBar() {
   const s = useAstraState()
   const me = s.people[s.me]
   const online = useConnectivity().online
+  const router = useRouter()
   return (
     <div
       className={cx(
@@ -104,7 +105,21 @@ export function BrandBar() {
       </span>
       <span className="flex items-center gap-3">
         {!online ? <span className="font-mono text-spec text-ink-muted">OFFLINE</span> : null}
-        {me ? <Avatar initials={me.initials} name={`${me.name}, you`} /> : null}
+        <a
+          href={router.history.createHref('/settings')}
+          aria-label="Settings"
+          className="flex min-h-11 min-w-11 items-center justify-end no-underline"
+          onClick={(e) => {
+            e.preventDefault()
+            router.history.push('/settings')
+          }}
+        >
+          {me ? (
+            <Avatar initials={me.initials} name={`${me.name}, you`} />
+          ) : (
+            <span className="text-label uppercase text-ink-muted">Settings</span>
+          )}
+        </a>
       </span>
     </div>
   )

@@ -6,6 +6,8 @@ use std::time::Duration;
 use anyhow::Context;
 use astra_server::ServerConfig;
 use astra_server::auth::Providers;
+use astra_server::billing::StripeConfig;
+use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
 use clap::{ArgAction, Parser};
 use tracing_subscriber::EnvFilter;
 
@@ -55,6 +57,37 @@ struct Cli {
     github_api_base: String,
     #[arg(long, env = "ASTRA_GITLAB_BASE", default_value = "https://gitlab.com")]
     gitlab_base: String,
+    /// Clerk sign-in: the instance's Frontend API URL (`https://clerk.example.com`). Unset: derived from
+    /// `CLERK_PUBLISHABLE_KEY`; neither set: `/v1/auth/clerk/*` answers `notConfigured`.
+    #[arg(long, env = "ASTRA_CLERK_ISSUER")]
+    clerk_issuer: Option<String>,
+    /// The Clerk publishable key (public), to derive the issuer from.
+    #[arg(long, env = "CLERK_PUBLISHABLE_KEY")]
+    clerk_publishable_key: Option<String>,
+    /// The Clerk secret key (server-side only): reads each person's name and verified GitHub account.
+    #[arg(long, env = "CLERK_SECRET_KEY", hide_env_values = true)]
+    clerk_secret_key: Option<String>,
+    #[arg(
+        long,
+        env = "ASTRA_CLERK_API_BASE",
+        default_value = "https://api.clerk.com"
+    )]
+    clerk_api_base: String,
+    /// Astra Pro: the Stripe secret key (server-side only). Unset: `/v1/billing/*` answers `notConfigured`.
+    #[arg(long, env = "STRIPE_SECRET_KEY", hide_env_values = true)]
+    stripe_secret_key: Option<String>,
+    /// The Stripe webhook endpoint's signing secret (`whsec_…`) for `/v1/billing/webhook`.
+    #[arg(long, env = "STRIPE_WEBHOOK_SECRET", hide_env_values = true)]
+    stripe_webhook_secret: Option<String>,
+    /// The Astra Pro price (`price_…`, $30 a month, recurring).
+    #[arg(long, env = "STRIPE_PRO_PRICE_ID")]
+    stripe_pro_price_id: Option<String>,
+    #[arg(
+        long,
+        env = "ASTRA_STRIPE_API_BASE",
+        default_value = "https://api.stripe.com"
+    )]
+    stripe_api_base: String,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -62,6 +95,10 @@ struct Cli {
     /// (`<url>/v1/auth/redirect/callback`). Unset: taken from each request's host.
     #[arg(long, env = "ASTRA_PUBLIC_URL")]
     public_url: Option<String>,
+    /// The web app's URL (`https://app.example.com`), where the desktop app's Clerk sign-in finishes. Unset:
+    /// the first of `ASTRA_ALLOWED_ORIGINS`.
+    #[arg(long, env = "ASTRA_WEB_URL")]
+    web_url: Option<String>,
     #[arg(long, env = "ASTRA_RATE_LIMIT_PER_MIN", default_value_t = 600)]
     rate_limit_per_min: u32,
     /// `json` for JSON logs (Cloud Logging).
@@ -100,6 +137,21 @@ async fn main() -> anyhow::Result<()> {
             github_api_base: cli.github_api_base.trim_end_matches('/').into(),
             gitlab_base: cli.gitlab_base.trim_end_matches('/').into(),
         },
+        clerk: ClerkConfig {
+            issuer: cli.clerk_issuer.filter(|s| !s.is_empty()).or_else(|| {
+                cli.clerk_publishable_key
+                    .as_deref()
+                    .and_then(issuer_from_publishable_key)
+            }),
+            secret_key: cli.clerk_secret_key,
+            api_base: cli.clerk_api_base.trim_end_matches('/').into(),
+        },
+        stripe: StripeConfig {
+            secret_key: cli.stripe_secret_key,
+            webhook_secret: cli.stripe_webhook_secret,
+            pro_price_id: cli.stripe_pro_price_id,
+            api_base: cli.stripe_api_base.trim_end_matches('/').into(),
+        },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')
                 .map(|o| o.trim().to_string())
@@ -108,6 +160,7 @@ async fn main() -> anyhow::Result<()> {
         }),
         rate_limit_per_min: cli.rate_limit_per_min,
         public_url: cli.public_url,
+        web_url: cli.web_url.filter(|s| !s.is_empty()),
         ..ServerConfig::default()
     };
     let bind = config.bind;
