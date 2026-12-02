@@ -1,9 +1,9 @@
 [package]
 name = "astra-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Astra — every agent, one workspace (desktop, iOS and Android shell)"
 edition = "2024"
-license = "UNLICENSED"
+license = "PolyForm-Noncommercial-1.0.0"
 rust-version = "1.88"
 
 # Not a member of the root workspace: it needs the system webview (webkit2gtk on Linux) to build.

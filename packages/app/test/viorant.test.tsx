@@ -87,4 +87,34 @@ describe('the Astra agent on Viorant', () => {
     expect(screen.queryByLabelText('Run key')).toBeNull()
     expect(screen.getByText(/Set ASTRA_SECRET_VIORANT_RUN_KEY on build-01/)).toBeTruthy()
   })
+
+  it('refuses an endpoint outside agents.viorant.io before saving the key or connecting', async () => {
+    const client = new RecordingClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
+    const agentSecrets = new MockAgentSecrets()
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/setup/agents' }}
+        host={{ agentSecrets }}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Astra' }))
+    const endpoint = screen.getByLabelText('Endpoint')
+    await user.clear(endpoint)
+    await user.type(endpoint, 'https://agent-1.agents.viorant.io.evil.com')
+    expect(screen.getByText('The host must be under agents.viorant.io')).toBeTruthy()
+    await user.type(screen.getByLabelText('Run key'), KEY)
+    const connect = screen.getByRole('button', { name: 'Connect agent' })
+    expect(connect).toHaveProperty('disabled', true)
+    await user.click(connect)
+    expect(agentSecrets.saved).toEqual([])
+    expect(client.sent).toEqual([])
+
+    await user.clear(endpoint)
+    await user.type(endpoint, ENDPOINT)
+    expect(screen.queryByText('The host must be under agents.viorant.io')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Connect agent' })).toHaveProperty('disabled', false)
+  })
 })

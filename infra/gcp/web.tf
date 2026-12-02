@@ -47,5 +47,8 @@ resource "google_compute_backend_bucket" "web" {
     "X-Content-Type-Options: nosniff",
     "Referrer-Policy: strict-origin-when-cross-origin",
     "Permissions-Policy: camera=(), microphone=(), geolocation=()",
+    # No other site may frame the app (clickjacking).
+    "X-Frame-Options: DENY",
+    "Content-Security-Policy: frame-ancestors 'none'",
   ]
 }

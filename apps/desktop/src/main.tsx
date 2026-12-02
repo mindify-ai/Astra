@@ -8,11 +8,8 @@ import {
   RelayAuth,
   starterSeed,
   TauriClient,
-<<<<<<< HEAD
   tauriAgentSecrets,
-=======
   type Telemetry,
->>>>>>> 77af392b0bd631669d4cfb1486d9c5c8b40d343a
   tauriFiles,
   tauriGit,
   tauriGithub,

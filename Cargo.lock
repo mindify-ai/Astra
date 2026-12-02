@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "astra-llm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "bytes",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "astra-node"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "astra-protocol",
  "astra-runtime",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "astra-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "rmp-serde",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "astra-remote"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "astra-node",
  "async-trait",
@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "astra-runtime"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "astra-llm",
  "astra-protocol",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "astra-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "astra-node",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "astra-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "astra-protocol",
  "rusqlite",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "astra-sync"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "astra-protocol",
  "astra-store",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "astrad"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "astra-node",

@@ -1,20 +1,6 @@
-<<<<<<< HEAD
-import type {
-  AgentSecretsHost,
-  AstraClient,
-  Auth,
-  Connectivity,
-  FilesHost,
-  GitHost,
-  GithubHost,
-  Person,
-  Session,
-  SshHost,
-  State,
-  TerminalHost,
-=======
 import {
   ASTRA_AGENT_ID,
+  type AgentSecretsHost,
   type AstraClient,
   type Auth,
   type BillingReturn,
@@ -32,7 +18,6 @@ import {
   type State,
   type Telemetry,
   type TerminalHost,
->>>>>>> 77af392b0bd631669d4cfb1486d9c5c8b40d343a
 } from '@astra/client'
 import type { DesktopPlatform, MobilePlatform, WindowActions } from '@astra/ui'
 import {

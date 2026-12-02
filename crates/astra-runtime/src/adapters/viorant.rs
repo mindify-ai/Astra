@@ -3,6 +3,9 @@
 //!
 //! The run key is read per turn and only ever goes into the `Authorization` header: never into an op, a log
 //! line or an error.
+//!
+//! The endpoint is part of the agent entity, which any workspace member can edit, so it is untrusted: the key
+//! is only ever sent to `https://<name>.agents.viorant.io` ([`check_endpoint`]), with redirects off.
 
 use std::time::Duration;
 
@@ -16,6 +19,87 @@ use crate::secrets::names::VIORANT_RUN_KEY;
 pub struct ViorantAdapter {
     /// The agent's base URL (`https://agent-<id>.agents.viorant.io`).
     pub endpoint: String,
+    /// Which endpoints may receive the run key.
+    pub hosts: ViorantHosts,
+}
+
+/// The domain every Viorant-hosted agent lives under.
+pub const VIORANT_AGENT_DOMAIN: &str = "agents.viorant.io";
+
+/// Which endpoints may receive the run key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViorantHosts {
+    /// `https://<name>.agents.viorant.io` only. The only mode a runner node uses.
+    #[default]
+    Viorant,
+    /// Also plain-HTTP loopback (`127.0.0.1`, `[::1]`, `localhost`), for tests against a mock server. Set in
+    /// code only; nothing in an op can select it.
+    AlsoLoopback,
+}
+
+/// The endpoint as a URL, if the run key may be sent there: `https`, a host under
+/// [`VIORANT_AGENT_DOMAIN`], the default port, and no user info, query or fragment.
+pub fn check_endpoint(endpoint: &str, hosts: ViorantHosts) -> Result<reqwest::Url, String> {
+    let bad = |why: &str| Err(format!("Viorant endpoint refused: {why}"));
+    let Ok(url) = reqwest::Url::parse(endpoint.trim()) else {
+        return bad("not a URL");
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        return bad("it must not contain user info");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return bad("it must not have a query or fragment");
+    }
+    let loopback = hosts == ViorantHosts::AlsoLoopback
+        && url.scheme() == "http"
+        && url.host_str().is_some_and(|h| {
+            h == "localhost"
+                || h.trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        });
+    if loopback {
+        return Ok(url);
+    }
+    if url.scheme() != "https" {
+        return bad("it must use https");
+    }
+    // `port()` is `None` for an absent or default (443) port.
+    if url.port().is_some() {
+        return bad("it must use the default port");
+    }
+    // The parsed host is lowercase and punycode, so a suffix match is exact.
+    let under_domain = url
+        .host_str()
+        .and_then(|h| h.strip_suffix(VIORANT_AGENT_DOMAIN))
+        .and_then(|sub| sub.strip_suffix('.'))
+        .is_some_and(|name| !name.is_empty() && !name.ends_with('.'));
+    if !under_domain {
+        return bad("its host must be under agents.viorant.io");
+    }
+    Ok(url)
+}
+
+/// `{endpoint}/run`, keeping any base path.
+fn run_url(endpoint: &reqwest::Url) -> String {
+    format!("{}/run", endpoint.as_str().trim_end_matches('/'))
+}
+
+/// An HTTP client that may carry the run key: no redirects (a redirect could take the request elsewhere), and
+/// HTTPS only unless loopback is allowed for tests.
+pub fn http_client(
+    hosts: ViorantHosts,
+    timeout: Option<Duration>,
+) -> reqwest::Result<reqwest::Client> {
+    let mut b = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(hosts == ViorantHosts::Viorant);
+    if let Some(t) = timeout {
+        b = b.timeout(t);
+    }
+    b.build()
 }
 
 /// Longest slice of an error body shown to people.
@@ -101,15 +185,13 @@ async fn run_task(
 
 impl AgentAdapter for ViorantAdapter {
     fn start(&self, ctx: AgentContext) -> Result<AgentSession, AdapterError> {
+        // Before anything else: an endpoint that may not receive the key never starts a session.
+        let endpoint = check_endpoint(&self.endpoint, self.hosts).map_err(AdapterError::Other)?;
         let (ctl_tx, mut ctl_rx) = mpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-        let base = self.endpoint.trim_end_matches('/').to_string();
-        let url = format!("{base}/run");
-        let host = host_of(&base);
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|e| AdapterError::Other(e.to_string()))?;
+        let url = run_url(&endpoint);
+        let host = host_of(endpoint.as_str());
+        let http = http_client(self.hosts, None).map_err(|e| AdapterError::Other(e.to_string()))?;
         tokio::spawn(async move {
             let result: Result<(), String> = async {
                 let mut prompt = Some(ctx.prompt.clone());
@@ -185,5 +267,58 @@ mod tests {
             "a.agents.viorant.io"
         );
         assert_eq!(host_of("not a url"), "endpoint");
+    }
+
+    #[test]
+    fn endpoint_allowlist() {
+        let ok = |e: &str| check_endpoint(e, ViorantHosts::Viorant).is_ok();
+        assert!(ok("https://agent-1.agents.viorant.io"));
+        assert!(ok("https://agent-1.agents.viorant.io/"));
+        assert!(ok("https://AGENT-1.Agents.Viorant.IO"));
+        assert!(ok("https://agent-1.agents.viorant.io:443"));
+        assert!(ok("https://a.b.agents.viorant.io/base"));
+        for bad in [
+            "http://agent-1.agents.viorant.io",
+            "https://agents.viorant.io",
+            "https://.agents.viorant.io",
+            "https://agent-1.agents.viorant.io.evil.com",
+            "https://evilagents.viorant.io",
+            "https://agent-1.agents.viorant.io.",
+            "https://evil.com/agent-1.agents.viorant.io",
+            "https://user:pw@agent-1.agents.viorant.io",
+            "https://agent-1.agents.viorant.io@evil.com",
+            "https://agent-1.agents.viorant.io:8443",
+            "https://agent-1.agents.viorant.io/?x=1",
+            "https://agent-1.agents.viorant.io/#x",
+            "https://agent-1.agents.viorant.io/?",
+            "https://agent-1.agents.viorant.io/#",
+            "https://127.0.0.1",
+            "http://127.0.0.1:8080",
+            "ftp://agent-1.agents.viorant.io",
+            "not a url",
+            "",
+        ] {
+            assert!(!ok(bad), "{bad} should be refused");
+        }
+        // Loopback only when a test asks for it, and only loopback.
+        let test = |e: &str| check_endpoint(e, ViorantHosts::AlsoLoopback).is_ok();
+        assert!(test("http://127.0.0.1:8080"));
+        assert!(test("http://[::1]:8080"));
+        assert!(test("http://localhost:8080"));
+        assert!(!test("http://10.0.0.1:8080"));
+        assert!(!test("http://evil.com"));
+    }
+
+    #[test]
+    fn run_url_keeps_base_path() {
+        let u = |e: &str| run_url(&check_endpoint(e, ViorantHosts::Viorant).expect("ok"));
+        assert_eq!(
+            u("https://a.agents.viorant.io"),
+            "https://a.agents.viorant.io/run"
+        );
+        assert_eq!(
+            u("https://a.agents.viorant.io/v1/"),
+            "https://a.agents.viorant.io/v1/run"
+        );
     }
 }
