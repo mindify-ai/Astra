@@ -13,11 +13,20 @@ macro_rules! string_enum {
 
 string_enum!(
     /// Where a repository is hosted.
-    RepoSource { Github, Gitlab, Local }
+    RepoSource {
+        Github,
+        Gitlab,
+        Local
+    }
 );
 string_enum!(
     /// Agent catalogue category.
-    AgentCategory { CodingAgent, Harness, Protocol, Local }
+    AgentCategory {
+        CodingAgent,
+        Harness,
+        Protocol,
+        Local
+    }
 );
 string_enum!(
     /// Where an agent runs.
@@ -25,11 +34,20 @@ string_enum!(
 );
 string_enum!(
     /// When an agent's commands need approval.
-    CommandPolicy { AskMe, AskSteerers, Auto }
+    CommandPolicy {
+        AskMe,
+        AskSteerers,
+        Auto
+    }
 );
 string_enum!(
     /// Connection status of an agent.
-    AgentStatus { Connected, SettingUp, NotConnected, Offline }
+    AgentStatus {
+        Connected,
+        SettingUp,
+        NotConnected,
+        Offline
+    }
 );
 string_enum!(
     /// How a mission distributes work.
@@ -37,7 +55,13 @@ string_enum!(
 );
 string_enum!(
     /// Mission lifecycle.
-    MissionStatus { Draft, Working, NeedsYou, Done, Merged }
+    MissionStatus {
+        Draft,
+        Working,
+        NeedsYou,
+        Done,
+        Merged
+    }
 );
 string_enum!(
     /// Who may decide approvals in a mission.
@@ -45,15 +69,33 @@ string_enum!(
 );
 string_enum!(
     /// Role of an agent inside a mission.
-    Role { Planner, Builder, Tester, Reviewer, Writer }
+    Role {
+        Planner,
+        Builder,
+        Tester,
+        Reviewer,
+        Writer
+    }
 );
 string_enum!(
     /// Status of a mission agent.
-    MissionAgentStatus { Idle, Queued, Working, NeedsYou, Done, Offline }
+    MissionAgentStatus {
+        Idle,
+        Queued,
+        Working,
+        NeedsYou,
+        Done,
+        Offline
+    }
 );
 string_enum!(
     /// Board column of a task.
-    TaskColumn { Queued, Working, NeedsYou, Done }
+    TaskColumn {
+        Queued,
+        Working,
+        NeedsYou,
+        Done
+    }
 );
 string_enum!(
     /// A person's Astra plan: `pro` is the paid Astra Pro membership.
@@ -61,19 +103,36 @@ string_enum!(
 );
 string_enum!(
     /// Approval decision state.
-    ApprovalState { Pending, Approved, Denied }
+    ApprovalState {
+        Pending,
+        Approved,
+        Denied
+    }
 );
 string_enum!(
     /// CI / check outcome.
-    Checks { Passed, Failed, Pending, None }
+    Checks {
+        Passed,
+        Failed,
+        Pending,
+        None
+    }
 );
 string_enum!(
     /// Mission membership access level.
-    Access { Owner, Steer, Watch }
+    Access {
+        Owner,
+        Steer,
+        Watch
+    }
 );
 string_enum!(
     /// State of a plan step.
-    PlanState { Done, Active, Pending }
+    PlanState {
+        Done,
+        Active,
+        Pending
+    }
 );
 string_enum!(
     /// Kind of a unified-diff line.
@@ -85,7 +144,11 @@ string_enum!(
 );
 string_enum!(
     /// Relay connectivity reported to local clients.
-    RelayStatus { Connected, Disconnected, Disabled }
+    RelayStatus {
+        Connected,
+        Disconnected,
+        Disabled
+    }
 );
 
 /// How Astra talks to an agent.
@@ -393,7 +456,22 @@ pub struct Presence {
 
 string_enum!(
     /// Discriminant of [`Entity`] (the `kind` field / `entityKind` in ops).
-    EntityKind { Person, Repository, Agent, Mission, MissionAgent, Task, Message, Approval, Result, Merge, Membership, AgentType, Node, Plan }
+    EntityKind {
+        Person,
+        Repository,
+        Agent,
+        Mission,
+        MissionAgent,
+        Task,
+        Message,
+        Approval,
+        Result,
+        Merge,
+        Membership,
+        AgentType,
+        Node,
+        Plan
+    }
 );
 
 impl EntityKind {
