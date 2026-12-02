@@ -81,10 +81,12 @@ flow, run by the relay). When the relay has no client secret it falls back to th
 and you approve it on GitHub. Either way no password or GitHub token ever reaches the browser. GitLab is hidden for
 now.
 
-| Variable (build time)   | Effect                                                                                             |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| `VITE_ASTRA_RELAY_URL`  | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in. |
-| `VITE_ASTRA_DEV_AUTH=1` | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                       |
+| Variable (build time)   | Effect                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `VITE_ASTRA_RELAY_URL`  | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in.           |
+| `VITE_ASTRA_DEV_AUTH=1` | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                                 |
+| `VITE_POSTHOG_KEY`      | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security. |
+| `VITE_POSTHOG_HOST`     | PostHog ingestion host. Default `https://us.i.posthog.com` (use `https://eu.i.posthog.com` for EU).          |
 
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).

@@ -1,4 +1,4 @@
-import type { AstraClient } from '@astra/client'
+import type { AstraClient, Telemetry } from '@astra/client'
 import type { WindowActions } from '@astra/ui'
 import { RouterProvider } from '@tanstack/react-router'
 import { useMemo } from 'react'
@@ -11,13 +11,28 @@ export interface AstraAppProps {
   history?: HistoryKind
   windowActions?: WindowActions
   host?: HostCapabilities
+  /** Usage events (PostHog); none when omitted. */
+  telemetry?: Telemetry
 }
 
 /** The whole Astra UI. Desktop (Tauri), phones (Tauri mobile) and the web SaaS all mount this. */
-export function AstraApp({ client, platform, history = 'browser', windowActions, host }: AstraAppProps) {
+export function AstraApp({
+  client,
+  platform,
+  history = 'browser',
+  windowActions,
+  host,
+  telemetry,
+}: AstraAppProps) {
   const router = useMemo(() => createAstraRouter(history), [history])
   return (
-    <AstraProvider client={client} platform={platform} windowActions={windowActions} host={host}>
+    <AstraProvider
+      client={client}
+      platform={platform}
+      windowActions={windowActions}
+      host={host}
+      telemetry={telemetry}
+    >
       <RouterProvider router={router} />
     </AstraProvider>
   )

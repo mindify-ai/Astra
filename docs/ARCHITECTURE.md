@@ -169,3 +169,12 @@ commands.
 - **Relay.** The relay authenticates with JWT (GitHub OAuth redirect flow, or the device flow without a client secret, from the web or the desktop app; the relay also speaks GitLab's device flow, which the apps don't offer for now). It keeps the OAuth client secret, sends browsers back only to allowed origins or loopback, and hands out a one-time code that only the app holding the PKCE verifier can trade in
   and enforces workspace membership. It stores ops (messages, diffs, statuses), not repositories.
 - **LAN pairing.** It uses a one-time code from a QR scan.
+- **Usage data (PostHog).** Only builds with `VITE_POSTHOG_KEY` send any, and each device can turn it off in
+  Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the
+  `posthog-js/no-external` bundle, loaded lazily on the first allowed event: no autocapture, session replay,
+  surveys, feature flags or remote scripts. Events are names and enums only (`app_opened`, `$screen` with the
+  route template such as `/missions/$missionId`, `mission_created` with its mode, `command_sent` with the command
+  type, `message_sent`, `signed_in`/`signed_out`, `setting_changed`). Every URL, host, path and referrer property
+  is stripped before sending (`scrubEvent` in `packages/client/src/telemetry.ts`). A signed-in person is identified
+  by a truncated SHA-256 of their Astra person id; signing out resets it. Code, diffs, goals, messages, names and
+  keys are never sent.

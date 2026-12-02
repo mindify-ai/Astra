@@ -1,0 +1,125 @@
+// Per-device preferences: kept in localStorage, exported and imported as JSON from Settings.
+
+export type Side = 'left' | 'right'
+
+/** Where the workbench's panes sit around the code editor; kept per device. */
+export interface WorkbenchLayout {
+  chat: { open: boolean; side: Side }
+  browser: { open: boolean; side: Side }
+  /** The terminal dock's edge (every screen). */
+  terminal: 'bottom' | 'right'
+}
+
+export const defaultLayout: WorkbenchLayout = {
+  chat: { open: true, side: 'left' },
+  browser: { open: false, side: 'right' },
+  terminal: 'bottom',
+}
+
+export type Theme = 'dark' | 'light' | 'system'
+
+/** What Settings exports: everything this device remembers about how the app looks and behaves. */
+export interface Preferences {
+  theme: Theme
+  layout: WorkbenchLayout
+  browserIsolated: boolean
+}
+
+export const defaultPreferences: Preferences = {
+  theme: 'dark',
+  layout: defaultLayout,
+  browserIsolated: false,
+}
+
+/** The format marker in an exported file, so an unrelated JSON file is refused. */
+export const PREFERENCES_FORMAT = 'astra.preferences'
+export const PREFERENCES_VERSION = 1
+
+export const readStored = (k: string): string | null => {
+  try {
+    return localStorage.getItem(k)
+  } catch {
+    return null
+  }
+}
+
+export const writeStored = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v)
+  } catch {
+    /* storage unavailable: preference lives for this session only */
+  }
+}
+
+const side = (v: unknown, d: Side): Side => (v === 'left' || v === 'right' ? v : d)
+
+/** A layout from untrusted JSON; anything missing or malformed takes the default. */
+export function parseLayout(raw: unknown): WorkbenchLayout {
+  if (!raw || typeof raw !== 'object') return defaultLayout
+  const r = raw as {
+    chat?: { open?: unknown; side?: unknown }
+    browser?: { open?: unknown; side?: unknown }
+    terminal?: unknown
+  }
+  return {
+    chat: { open: r.chat?.open !== false, side: side(r.chat?.side, defaultLayout.chat.side) },
+    browser: { open: r.browser?.open === true, side: side(r.browser?.side, defaultLayout.browser.side) },
+    terminal: r.terminal === 'right' ? 'right' : 'bottom',
+  }
+}
+
+export const parseTheme = (v: unknown): Theme => (v === 'light' || v === 'system' ? v : 'dark')
+
+export function readLayout(): WorkbenchLayout {
+  try {
+    return parseLayout(JSON.parse(readStored('astra.layout') ?? 'null'))
+  } catch {
+    return defaultLayout
+  }
+}
+
+export function readTheme(): Theme {
+  return parseTheme(readStored('astra.theme'))
+}
+
+/** The JSON Settings exports. */
+export function exportPreferences(p: Preferences): string {
+  return JSON.stringify(
+    {
+      format: PREFERENCES_FORMAT,
+      version: PREFERENCES_VERSION,
+      theme: p.theme,
+      layout: p.layout,
+      browserIsolated: p.browserIsolated,
+    },
+    null,
+    2,
+  )
+}
+
+/** Reads an exported file; throws with a sentence to show when it isn't one. */
+export function importPreferences(text: string): Preferences {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('This is not valid JSON.')
+  }
+  if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== PREFERENCES_FORMAT)
+    throw new Error('This is not an Astra preferences file.')
+  const r = raw as { version?: unknown; theme?: unknown; layout?: unknown; browserIsolated?: unknown }
+  if (typeof r.version !== 'number' || r.version > PREFERENCES_VERSION)
+    throw new Error('This file comes from a newer version of Astra.')
+  return {
+    theme: parseTheme(r.theme),
+    layout: parseLayout(r.layout),
+    browserIsolated: r.browserIsolated === true,
+  }
+}
+
+/** The theme to draw: `system` follows the OS. */
+export function resolveTheme(theme: Theme): 'dark' | 'light' {
+  if (theme !== 'system') return theme
+  if (typeof window === 'undefined' || !window.matchMedia) return 'dark'
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}

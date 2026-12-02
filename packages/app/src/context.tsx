@@ -1,15 +1,18 @@
-import type {
-  AstraClient,
-  Auth,
-  Connectivity,
-  FilesHost,
-  GitHost,
-  GithubHost,
-  Person,
-  Session,
-  SshHost,
-  State,
-  TerminalHost,
+import {
+  type AstraClient,
+  type Auth,
+  type Connectivity,
+  type FilesHost,
+  type GitHost,
+  type GithubHost,
+  instrumentClient,
+  noTelemetry,
+  type Person,
+  type Session,
+  type SshHost,
+  type State,
+  type Telemetry,
+  type TerminalHost,
 } from '@astra/client'
 import type { DesktopPlatform, MobilePlatform, WindowActions } from '@astra/ui'
 import {
@@ -22,6 +25,16 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import {
+  type Preferences,
+  readLayout,
+  readStored,
+  readTheme,
+  resolveTheme,
+  type Theme,
+  type WorkbenchLayout,
+  writeStored,
+} from './preferences'
 import { SshProvider } from './shared/ssh'
 
 // ── Client ─────────────────────────────────────────────────────────────────
@@ -130,46 +143,20 @@ export interface HostCapabilities {
   git?: GitHost
   /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
   ssh?: SshHost
+  /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
+  syncServer?: string
+  /** The app's version, for Settings. */
+  appVersion?: string
 }
 
-const HostContext = createContext<HostCapabilities>({})
+const noHost: HostCapabilities = {}
+const HostContext = createContext<HostCapabilities>(noHost)
 export const useHost = () => useContext(HostContext)
 
 // ── UI preferences shared across screens (current repo, last mission, share panel) ──
 
-export type Side = 'left' | 'right'
-
-/** Where the workbench's panes sit around the code editor; kept per device. */
-export interface WorkbenchLayout {
-  chat: { open: boolean; side: Side }
-  browser: { open: boolean; side: Side }
-  /** The terminal dock's edge (every screen). */
-  terminal: 'bottom' | 'right'
-}
-
-export const defaultLayout: WorkbenchLayout = {
-  chat: { open: true, side: 'left' },
-  browser: { open: false, side: 'right' },
-  terminal: 'bottom',
-}
-
-function readLayout(): WorkbenchLayout {
-  try {
-    const raw = JSON.parse(read('astra.layout') ?? 'null') as Partial<WorkbenchLayout> | null
-    if (!raw || typeof raw !== 'object') return defaultLayout
-    const side = (v: unknown, d: Side): Side => (v === 'left' || v === 'right' ? v : d)
-    return {
-      chat: { open: raw.chat?.open !== false, side: side(raw.chat?.side, defaultLayout.chat.side) },
-      browser: {
-        open: raw.browser?.open === true,
-        side: side(raw.browser?.side, defaultLayout.browser.side),
-      },
-      terminal: raw.terminal === 'right' ? 'right' : 'bottom',
-    }
-  } catch {
-    return defaultLayout
-  }
-}
+export type { Side, Theme, WorkbenchLayout } from './preferences'
+export { defaultLayout } from './preferences'
 
 interface UiState {
   repoId: string
@@ -200,6 +187,12 @@ interface UiState {
   /** The side thread shown per mission; null starts a new one. */
   sideThreads: Readonly<Record<string, string | null>>
   setSideThread: (missionId: string, side: string | null) => void
+  /** Dark, light, or following the OS; kept per device. */
+  theme: Theme
+  setTheme: (theme: Theme) => void
+  /** Everything Settings exports, and replaces on import or reset. */
+  preferences: Preferences
+  setPreferences: (p: Preferences) => void
 }
 
 const UiContext = createContext<UiState | null>(null)
@@ -210,34 +203,68 @@ export function useUi(): UiState {
   return u
 }
 
-const read = (k: string): string | null => {
-  try {
-    return localStorage.getItem(k)
-  } catch {
-    return null
-  }
+const read = readStored
+const write = writeStored
+
+// ── Telemetry ──────────────────────────────────────────────────────────────
+
+const TelemetryContext = createContext<Telemetry>(noTelemetry)
+
+/** Product telemetry (PostHog in builds with a key, otherwise a no-op). */
+export const useTelemetry = () => useContext(TelemetryContext)
+
+/** Whether this device sends telemetry; re-renders when Settings changes it. */
+export function useTelemetryEnabled(): boolean {
+  const t = useTelemetry()
+  return useSyncExternalStore(t.subscribe, t.enabled)
 }
-const write = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v)
-  } catch {
-    /* storage unavailable: preference lives for this session only */
-  }
+
+/** Sets `data-theme` on the document; `system` follows the OS while it is chosen. */
+function useDocumentTheme(theme: Theme) {
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const apply = () => {
+      document.documentElement.dataset.theme = resolveTheme(theme)
+    }
+    apply()
+    if (theme !== 'system' || !window.matchMedia) return
+    const m = window.matchMedia('(prefers-color-scheme: light)')
+    m.addEventListener('change', apply)
+    return () => m.removeEventListener('change', apply)
+  }, [theme])
 }
 
 export function AstraProvider({
-  client,
+  client: rawClient,
   platform,
   windowActions = {},
-  host = {},
+  host: rawHost = noHost,
+  telemetry = noTelemetry,
   children,
 }: {
   client: AstraClient
   platform: Platform
   windowActions?: WindowActions
   host?: HostCapabilities
+  /** Where usage events go; none by default (tests, previews). */
+  telemetry?: Telemetry
   children: ReactNode
 }) {
+  // Submitted ops are reported as telemetry events (names and enums only) when the person allows it.
+  const client = useMemo(() => instrumentClient(rawClient, telemetry), [rawClient, telemetry])
+  // Signing out also forgets the telemetry identity on this device.
+  const host = useMemo<HostCapabilities>(() => {
+    const signOut = rawHost.signOut
+    if (!signOut) return rawHost
+    return {
+      ...rawHost,
+      signOut: () => {
+        telemetry.capture('signed_out')
+        telemetry.reset()
+        signOut()
+      },
+    }
+  }, [rawHost, telemetry])
   const narrow = useNarrow()
   const info = useMemo<PlatformInfo>(() => {
     const mobile = platform === 'ios' || platform === 'android'
@@ -292,6 +319,24 @@ export function AstraProvider({
     (missionId: string, side: string | null) => setSideThreads((t) => ({ ...t, [missionId]: side })),
     [],
   )
+  const [theme, setThemeState] = useState(readTheme)
+  const setTheme = useCallback((t: Theme) => {
+    setThemeState(t)
+    write('astra.theme', t)
+  }, [])
+  useDocumentTheme(theme)
+  const preferences = useMemo<Preferences>(
+    () => ({ theme, layout, browserIsolated }),
+    [theme, layout, browserIsolated],
+  )
+  const setPreferences = useCallback(
+    (p: Preferences) => {
+      setTheme(p.theme)
+      setLayout(() => p.layout)
+      setBrowserIsolated(p.browserIsolated)
+    },
+    [setTheme, setLayout, setBrowserIsolated],
+  )
   const ui = useMemo<UiState>(
     () => ({
       repoId,
@@ -322,6 +367,10 @@ export function AstraProvider({
       setSideOpen,
       sideThreads,
       setSideThread,
+      theme,
+      setTheme,
+      preferences,
+      setPreferences,
     }),
     [
       repoId,
@@ -341,6 +390,10 @@ export function AstraProvider({
       setSideOpen,
       sideThreads,
       setSideThread,
+      theme,
+      setTheme,
+      preferences,
+      setPreferences,
     ],
   )
 
@@ -348,9 +401,11 @@ export function AstraProvider({
     <ClientContext.Provider value={client}>
       <PlatformContext.Provider value={info}>
         <HostContext.Provider value={host}>
-          <UiContext.Provider value={ui}>
-            <SshProvider ssh={host.ssh}>{children}</SshProvider>
-          </UiContext.Provider>
+          <TelemetryContext.Provider value={telemetry}>
+            <UiContext.Provider value={ui}>
+              <SshProvider ssh={host.ssh}>{children}</SshProvider>
+            </UiContext.Provider>
+          </TelemetryContext.Provider>
         </HostContext.Provider>
       </PlatformContext.Provider>
     </ClientContext.Provider>
