@@ -223,6 +223,13 @@ export function CommandPalette() {
         run: go('/settings'),
       },
       {
+        id: 'guide',
+        group: 'Go to',
+        label: 'Getting started guide',
+        keywords: 'tutorial onboarding help learn tour how steps',
+        run: go('/guide'),
+      },
+      {
         id: 'code',
         group: 'Go to',
         label: 'Open code editor',

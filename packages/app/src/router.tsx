@@ -25,6 +25,7 @@ import { CodeReview } from './screens/CodeReview'
 import { Connect } from './screens/Connect'
 import { Editor } from './screens/Editor'
 import { Git } from './screens/Git'
+import { Guide, MobileGuide } from './screens/Guide'
 import { Home } from './screens/Home'
 import { Launch } from './screens/Launch'
 import { MapView } from './screens/Map'
@@ -91,6 +92,11 @@ const homeRoute = createRoute({
   component: () => <Adaptive desktop={<DesktopHome />} mobile={<MobileHome />} />,
 })
 const welcomeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/welcome', component: Welcome })
+const guideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/guide',
+  component: () => <Adaptive desktop={<Guide />} mobile={<MobileGuide />} />,
+})
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/signin',
@@ -206,6 +212,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   welcomeRoute,
+  guideRoute,
   signInRoute,
   repoRoute,
   connectRoute,
