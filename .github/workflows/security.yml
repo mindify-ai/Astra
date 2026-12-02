@@ -94,7 +94,9 @@ jobs:
 
   dependency-review:
     name: New dependencies (pull requests)
-    if: github.event_name == 'pull_request'
+    # Needs the repository's dependency graph (Settings → Advanced Security → Dependency graph). Once it is on, set
+    # the repository variable DEPENDENCY_REVIEW to "true". Until then the audits above cover the lockfiles.
+    if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
