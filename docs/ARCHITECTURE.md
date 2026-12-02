@@ -168,6 +168,12 @@ commands.
   `Origin`) need it off.
 - **Relay.** The relay authenticates with JWT (GitHub OAuth redirect flow, or the device flow without a client secret, from the web or the desktop app; the relay also speaks GitLab's device flow, which the apps don't offer for now). It keeps the OAuth client secret, sends browsers back only to allowed origins or loopback, and hands out a one-time code that only the app holding the PKCE verifier can trade in
   and enforces workspace membership. It stores ops (messages, diffs, statuses), not repositories.
+- **Astra accounts (Clerk).** Clerk handles sign-up, log-in, passwords and social accounts; the browser only
+  holds Clerk's session and, after the relay's exchange, Astra's JWT. The relay verifies Clerk tokens with the
+  instance's public keys (no secret needed) and checks issuer, expiry, session status and `azp`. The optional
+  `CLERK_SECRET_KEY` stays on the relay (Secret Manager in `infra/gcp`) and is used only to read a user's name and
+  verified GitHub account. The desktop app finishes sign-in in the system browser through the relay's
+  `clerk/begin` and a loopback one-time code with PKCE; the web page asks before handing a session to the app.
 - **LAN pairing.** It uses a one-time code from a QR scan.
 - **Usage data (PostHog).** Only builds with `VITE_POSTHOG_KEY` send any, and each device can turn it off in
   Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the

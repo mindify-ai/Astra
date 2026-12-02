@@ -9,20 +9,41 @@ import {
 import { Button, buttonClass, Eyebrow, Field, LogoMark, Spec, Status, TextInput } from '@astra/ui'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
-const providerName: Record<Provider, string> = { github: 'GitHub', gitlab: 'GitLab' }
+/** A sign-in provider, or `astra`: an Astra account (Clerk). */
+type Who = Provider | 'astra'
+
+const providerName: Record<Who, string> = { github: 'GitHub', gitlab: 'GitLab', astra: 'Astra' }
 
 type Step =
   | { kind: 'idle' }
-  | { kind: 'starting'; provider: Provider }
+  | { kind: 'starting'; provider: Who }
   | { kind: 'code'; provider: Provider; code: DeviceCode; issuedAt: number }
   /** The provider's page is open in the system browser; waiting for it to send the result back (desktop). */
-  | { kind: 'browser'; provider: Provider; url: string }
+  | { kind: 'browser'; provider: Who; url: string }
   /** The provider sent this page back; trading the result in for a session (web). */
   | { kind: 'returning' }
   | { kind: 'done'; session: Session }
-  | { kind: 'error'; provider: Provider | null; message: string }
+  | { kind: 'error'; provider: Who | null; message: string }
 
-function explain(e: unknown, provider: Provider | null): string {
+/**
+ * Astra accounts (sign up and log in with email, Google or GitHub, through Clerk). `modal`: the web app opens
+ * Clerk's dialogs on this page, and its shell trades the result in (`working`, `error`). `browser`: the desktop
+ * app signs in in the system browser (`Auth.memberSignIn`).
+ */
+export type MemberSignIn =
+  | {
+      kind: 'modal'
+      signUp: () => void
+      logIn: () => void
+      /** Clerk is still loading: the buttons wait. */
+      loading?: boolean
+      /** Trading the account in for a session. */
+      working?: boolean
+      error?: string | null
+    }
+  | { kind: 'browser' }
+
+export function explain(e: unknown, provider: Who | null): string {
   const name = provider ? providerName[provider] : 'that provider'
   if (!(e instanceof AuthError)) return 'Astra could not sign you in. Try again in a moment.'
   switch (e.code) {
@@ -40,6 +61,8 @@ function explain(e: unknown, provider: Provider | null): string {
       return `Sign-in was cancelled on ${name}.`
     case 'badRedirect':
       return `This sync server doesn't accept sign-ins from this address. Ask whoever runs it to add it to ASTRA_ALLOWED_ORIGINS.`
+    case 'memberRejected':
+      return 'This sync server did not accept your Astra account. Sign in again, or ask whoever runs it to check its Clerk settings.'
     default:
       return 'Astra could not sign you in. Try again in a moment.'
   }
@@ -77,6 +100,8 @@ export interface SignInProps {
   localAction?: ReactNode
   /** Replaces the plain brand header (the desktop app needs its title bar and window controls). */
   header?: ReactNode
+  /** Astra accounts: SIGN UP and LOG IN lead, and the providers follow as alternatives. */
+  member?: MemberSignIn
 }
 
 /**
@@ -98,6 +123,7 @@ export function SignIn({
   openOnCode = false,
   localAction,
   header,
+  member,
 }: SignInProps) {
   const [step, setStep] = useState<Step>(() =>
     auth.returning?.() ? { kind: 'returning' } : { kind: 'idle' },
@@ -116,7 +142,7 @@ export function SignIn({
     return () => clearInterval(t)
   }, [step.kind])
 
-  const fail = (e: unknown, provider: Provider | null) => {
+  const fail = (e: unknown, provider: Who | null) => {
     if (e instanceof AuthError && e.code === 'cancelled') return
     setStep({ kind: 'error', provider, message: explain(e, provider) })
   }
@@ -166,6 +192,24 @@ export function SignIn({
     } catch (e) {
       if (e instanceof AuthError && e.code === 'redirectUnavailable') return beginDevice(provider)
       fail(e, provider)
+    }
+  }
+
+  /** An Astra account in the system browser (desktop): the web app signs in, then hands the session back. */
+  const beginMember = async () => {
+    if (!auth.memberSignIn) return
+    abort.current?.abort()
+    const ctrl = new AbortController()
+    abort.current = ctrl
+    setStep({ kind: 'starting', provider: 'astra' })
+    try {
+      const session = await auth.memberSignIn({
+        signal: ctrl.signal,
+        onOpened: (url) => setStep({ kind: 'browser', provider: 'astra', url }),
+      })
+      await finish(session)
+    } catch (e) {
+      fail(e, 'astra')
     }
   }
 
@@ -261,13 +305,40 @@ export function SignIn({
                 </Field>
               ) : null}
               <div className="mt-8 flex flex-wrap gap-3">
+                {member?.kind === 'modal' ? (
+                  <>
+                    <Button size="lg" disabled={member.working || member.loading} onClick={member.signUp}>
+                      Sign up →
+                    </Button>
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      disabled={member.working || member.loading}
+                      onClick={member.logIn}
+                    >
+                      Log in
+                    </Button>
+                  </>
+                ) : null}
+                {member?.kind === 'browser' && auth.memberSignIn ? (
+                  <Button
+                    size="lg"
+                    disabled={step.kind === 'starting' || noServer}
+                    onClick={() => void beginMember()}
+                  >
+                    {step.kind === 'starting' && step.provider === 'astra'
+                      ? 'Opening your browser…'
+                      : 'Sign up or log in →'}
+                  </Button>
+                ) : null}
                 {providers.map((p) => {
                   const busy = step.kind === 'starting' && step.provider === p
+                  const lead = p === primary && !member
                   return (
                     <Button
                       key={p}
                       size="lg"
-                      variant={p === primary ? 'primary' : 'outline'}
+                      variant={lead ? 'primary' : 'outline'}
                       disabled={step.kind === 'starting' || noServer}
                       onClick={() => void begin(p)}
                     >
@@ -275,7 +346,7 @@ export function SignIn({
                         ? auth.redirect
                           ? `Opening ${providerName[p]}…`
                           : 'Connecting…'
-                        : `Continue with ${providerName[p]}${p === primary ? ' →' : ''}`}
+                        : `Continue with ${providerName[p]}${lead ? ' →' : ''}`}
                     </Button>
                   )
                 })}
@@ -292,6 +363,14 @@ export function SignIn({
               {step.kind === 'error' ? (
                 <p role="alert" className="m-0 mt-6">
                   <Status tone="danger">{step.message}</Status>
+                </p>
+              ) : member?.kind === 'modal' && member.error ? (
+                <p role="alert" className="m-0 mt-6">
+                  <Status tone="danger">{member.error}</Status>
+                </p>
+              ) : member?.kind === 'modal' && member.working ? (
+                <p role="status" className="m-0 mt-6">
+                  <Status tone="working">Signing you in…</Status>
                 </p>
               ) : null}
             </>
@@ -320,26 +399,41 @@ export function SignIn({
             >
               <div className="flex flex-col gap-2">
                 <Eyebrow as="h2" id="browser-step">
-                  Sign in with {providerName[step.provider]}
+                  {step.provider === 'astra'
+                    ? 'Sign in to Astra'
+                    : `Sign in with ${providerName[step.provider]}`}
                 </Eyebrow>
                 <p className="m-0 text-ink-muted">
-                  Finish in your browser. Astra comes back here by itself once {providerName[step.provider]}{' '}
-                  lets it {purpose}. Astra never sees your {providerName[step.provider]} password.
+                  {step.provider === 'astra'
+                    ? 'Finish in your browser: sign up or log in to your Astra account there. Astra comes back here by itself.'
+                    : `Finish in your browser. Astra comes back here by itself once ${providerName[step.provider]} lets it ${purpose}. Astra never sees your ${providerName[step.provider]} password.`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <Button variant="outline" onClick={() => openUrl(step.url)}>
-                  Open {providerName[step.provider]} again
+                  {step.provider === 'astra'
+                    ? 'Open the sign-in page again'
+                    : `Open ${providerName[step.provider]} again`}
                 </Button>
-                <Button variant="text" size="md" onClick={() => void beginDevice(step.provider)}>
-                  Use a code instead
-                </Button>
+                {step.provider !== 'astra' ? (
+                  <Button
+                    variant="text"
+                    size="md"
+                    onClick={() => step.provider !== 'astra' && void beginDevice(step.provider)}
+                  >
+                    Use a code instead
+                  </Button>
+                ) : null}
                 <Button variant="text" size="md" onClick={cancel}>
                   Cancel
                 </Button>
               </div>
               <div className="border-t border-line pt-4">
-                <Status tone="working">Waiting for {providerName[step.provider]}</Status>
+                <Status tone="working">
+                  {step.provider === 'astra'
+                    ? 'Waiting for you to sign in'
+                    : `Waiting for ${providerName[step.provider]}`}
+                </Status>
               </div>
             </section>
           ) : null}

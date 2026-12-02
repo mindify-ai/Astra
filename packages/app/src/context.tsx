@@ -147,6 +147,13 @@ export interface HostCapabilities {
   syncServer?: string
   /** The app's version, for Settings. */
   appVersion?: string
+  /** The Astra account (Clerk) this app is signed in with, when it is one (the hosted web app). */
+  membership?: {
+    /** The account's primary email, shown in Settings only. */
+    email: string | null
+    /** Opens the account's own page: profile, email, password, connected accounts, sessions. */
+    manage: () => void
+  }
 }
 
 const noHost: HostCapabilities = {}

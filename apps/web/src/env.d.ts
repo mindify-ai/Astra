@@ -4,6 +4,8 @@ interface ImportMetaEnv {
   readonly VITE_ASTRA_RELAY_URL?: string
   /** "1" shows the developer sign-in form (relay running with ASTRA_DEV_AUTH=1). */
   readonly VITE_ASTRA_DEV_AUTH?: string
+  /** Clerk publishable key (public): Astra accounts, sign up and log in. Unset: GitHub sign-in only. */
+  readonly VITE_CLERK_PUBLISHABLE_KEY?: string
   /** PostHog project API key. Unset: no usage data is sent. */
   readonly VITE_POSTHOG_KEY?: string
   /** PostHog ingestion host (default PostHog Cloud US, https://us.i.posthog.com). */

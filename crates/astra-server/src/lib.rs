@@ -4,9 +4,11 @@
 //! Runtime contract (env): `PORT` (default 8080) or `ASTRA_BIND`; `DATABASE_URL` (unset → in-memory);
 //! `ASTRA_DB_MAX_CONNECTIONS` (10); `ASTRA_JWT_SECRET` (required unless `ASTRA_DEV_AUTH=1`);
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
-//! `ASTRA_GITLAB_BASE`; `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `RUST_LOG`; `ASTRA_LOG_FORMAT=json`.
+//! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
+//! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `RUST_LOG`; `ASTRA_LOG_FORMAT=json`.
 
 pub mod auth;
+pub mod clerk;
 pub mod pg;
 pub mod ratelimit;
 pub mod ws;
@@ -40,9 +42,13 @@ pub struct ServerConfig {
     pub jwt_secret: Option<String>,
     pub dev_auth: bool,
     pub providers: Providers,
+    /// Astra membership through Clerk (`/v1/auth/clerk/*`).
+    pub clerk: clerk::ClerkConfig,
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
+    /// The web app's address (`ASTRA_WEB_URL`), for the desktop's Clerk sign-in; else the first allowed origin.
+    pub web_url: Option<String>,
     /// The relay's public base URL (`ASTRA_PUBLIC_URL`), for the OAuth callback; else taken from the request.
     pub public_url: Option<String>,
     /// WebSocket ping interval.
@@ -58,9 +64,11 @@ impl Default for ServerConfig {
             jwt_secret: None,
             dev_auth: false,
             providers: Providers::default(),
+            clerk: clerk::ClerkConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
             public_url: None,
+            web_url: None,
             ping_interval: Duration::from_secs(25),
         }
     }
@@ -95,6 +103,8 @@ pub struct AppState {
     pub limiter: Arc<ratelimit::Limiter>,
     /// Redirect-flow one-time codes waiting to be traded in.
     pub oauth: Arc<auth::PendingCodes>,
+    /// The Clerk instance's public keys, cached.
+    pub clerk_keys: Arc<clerk::ClerkKeys>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -157,6 +167,7 @@ pub async fn build_state(
         shutdown,
         limiter,
         oauth: Arc::new(auth::PendingCodes::default()),
+        clerk_keys: Arc::new(clerk::ClerkKeys::default()),
     })
 }
 
@@ -214,6 +225,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/redirect/start", post(auth::redirect_start))
         .route(auth::CALLBACK_PATH, get(auth::redirect_callback))
         .route("/v1/auth/redirect/exchange", post(auth::redirect_exchange))
+        .route("/v1/auth/clerk/exchange", post(clerk::exchange))
+        .route("/v1/auth/clerk/handoff", post(clerk::handoff))
+        .route("/v1/auth/clerk/begin", get(clerk::begin))
         .route("/v1/me", get(auth::me))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

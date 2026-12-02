@@ -113,6 +113,7 @@ function AccountSection({ mobile }: { mobile?: boolean }) {
       <KVList
         dense
         items={[
+          ...(host.membership ? [{ k: 'Astra account', v: host.membership.email ?? 'Signed in' }] : []),
           {
             k: 'Sync server',
             v: server ? <Data className="break-all">{server}</Data> : signedIn ? 'Signed in' : 'None',
@@ -159,6 +160,11 @@ function AccountSection({ mobile }: { mobile?: boolean }) {
             }}
           >
             Sign out of GitHub
+          </Button>
+        ) : null}
+        {host.membership ? (
+          <Button variant="outline" size={size} onClick={host.membership.manage}>
+            Manage account
           </Button>
         ) : null}
         {host.signOut ? (

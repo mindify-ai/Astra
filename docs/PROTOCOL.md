@@ -178,6 +178,9 @@ access token is used once to read the profile and then discarded.
 | `GET /v1/auth/redirect/callback?code&state` (GitHub's redirect)          | `303` to `redirect` with `astraCode=<one-time code>`, or `authError=denied\|expired\|notConfigured\|badClientId\|network\|server`; `400` page for a missing, forged or expired `state` (never redirects)         |
 | `POST /v1/auth/redirect/exchange` `{code, verifier}`                     | `200 {session}`; `400 {error: "invalidCode"}` (unknown, used, expired, or the wrong verifier)                                                                                                                    |
 | `POST /v1/auth/dev-token` `{name}` (only with `ASTRA_DEV_AUTH=1`)        | `200 {session}`                                                                                                                                                                                                  |
+| `POST /v1/auth/clerk/exchange` `{token}` (a Clerk session token)         | `200 {session}`; `503 {error: "notConfigured"}`; `401 {error: "invalidToken"}`; `502 {error: "providerError"}` (Clerk's keys or Backend API unreachable)                                                         |
+| `GET /v1/auth/clerk/begin?redirect&challenge` (the desktop app opens it) | `303` to the web app (`ASTRA_WEB_URL`, else the first allowed origin) with `astraHandoff=<redirect>&astraChallenge=<challenge>`; `400`/`503` page when the link or the server isn't set up                       |
+| `POST /v1/auth/clerk/handoff` `{token, redirect, challenge}`             | `200 {url}` (`redirect` with a one-time `astraCode`); `400 {error: "badRedirect" \| "badChallenge"}`; and the exchange's errors                                                                                  |
 | `GET /v1/me` (bearer token)                                              | `200 {person, workspaceId}`; `401 {error: "unauthorized"}`                                                                                                                                                       |
 
 - `notConfigured`: no client id for that provider. `deviceFlowDisabled` and `badClientId` mean the OAuth app is set
@@ -195,6 +198,21 @@ access token is used once to read the profile and then discarded.
 - `redirectNotConfigured`: a client id but no `GITHUB_CLIENT_SECRET` (or GitLab, which has no redirect flow
   here); apps then use the device flow.
 - The web and desktop apps offer GitHub only for now; the relay still accepts `gitlab`.
+- **Astra accounts (Clerk).** The web app signs people up and in with Clerk and trades the Clerk session token
+  for an Astra session at `clerk/exchange`. The relay checks it against the instance's public keys
+  (`<issuer>/.well-known/jwks.json`, cached, refetched for an unknown `kid`): RS256, `iss` = the instance
+  (`ASTRA_CLERK_ISSUER`, or the Frontend API host inside `CLERK_PUBLISHABLE_KEY`), `exp`/`nbf`, `sts` (when
+  present) `active`, and `azp` (when present) one of `ASTRA_ALLOWED_ORIGINS` (any origin in dev auth mode when
+  that is unset). With `CLERK_SECRET_KEY` (server-side only) the relay reads the user once from Clerk's Backend
+  API: their name, and a GitHub external account whose verification is `verified`. That person signs in as
+  `p-gh-<login>` in `ws-gh-<login>`, the same person and workspace GitHub sign-in gives them. Everyone else is
+  `p-ck-<clerk user id>` in `ws-ck-<clerk user id>`; without the secret key the name comes from optional `name` /
+  `username` claims (Clerk → Sessions → Customize session token), else "Astra member". No email is stored.
+- **Desktop sign-in with an Astra account.** The desktop app makes a PKCE pair, listens on loopback, and opens
+  `clerk/begin` in the system browser (its only opener permission besides `https://github.com/*`). The relay sends
+  the browser to the web app, which signs in with Clerk, asks the person to confirm, and calls `clerk/handoff`;
+  `redirect` must be loopback. The browser goes to `redirect` with a one-time `astraCode`, which the desktop app
+  trades in with its verifier at `redirect/exchange`, as in the GitHub redirect flow.
 - `Session` = `{token, workspaceId, person: Person, expiresAt}`.
 - `token` is an HS256 JWT (`sub` = personId, `ws` = workspaceId, 30-day expiry).
 - On first sign-in the relay writes the person entity into the workspace op log.

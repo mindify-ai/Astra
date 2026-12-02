@@ -10,4 +10,4 @@ export {
   useTelemetry,
 } from './context'
 export { createAstraRouter } from './router'
-export { SignIn, type SignInProps } from './screens/SignIn'
+export { explain as explainSignInError, type MemberSignIn, SignIn, type SignInProps } from './screens/SignIn'
