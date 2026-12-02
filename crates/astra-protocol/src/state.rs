@@ -53,6 +53,8 @@ pub struct State {
     pub agent_types: BTreeMap<String, AgentType>,
     #[serde(serialize_with = "ser_tagged", default)]
     pub nodes: BTreeMap<String, RunnerNode>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub plans: BTreeMap<String, Plan>,
     #[serde(default)]
     pub presence: Vec<Presence>,
 }
@@ -112,6 +114,10 @@ macro_rules! dispatch {
                 let $map = &$self.nodes;
                 $body
             }
+            EntityKind::Plan => {
+                let $map = &$self.plans;
+                $body
+            }
         }
     };
 }
@@ -169,6 +175,10 @@ macro_rules! dispatch_mut {
             }
             EntityKind::Node => {
                 let $map = &mut $self.nodes;
+                $body
+            }
+            EntityKind::Plan => {
+                let $map = &mut $self.plans;
                 $body
             }
         }
@@ -236,6 +246,9 @@ impl State {
             }
             Entity::Node(e) => {
                 self.nodes.insert(e.id.clone(), e);
+            }
+            Entity::Plan(e) => {
+                self.plans.insert(e.id.clone(), e);
             }
         }
     }

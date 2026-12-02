@@ -1,6 +1,7 @@
 export * from './actions'
 export * from './agentSecrets'
 export * from './auth'
+export * from './billing'
 export { type FileEntry, type FilesHost, HIDDEN_DIRS, memoryFiles, relativeSegments } from './files'
 export * from './git'
 export {
@@ -40,5 +41,20 @@ export {
   tauriLoopback,
   tauriTerminal,
 } from './tauri'
+export {
+  hashedPersonId,
+  instrumentClient,
+  MemoryTelemetry,
+  noTelemetry,
+  opEvents,
+  type PostHogLike,
+  type PostHogOptions,
+  PostHogTelemetry,
+  scrubEvent,
+  type Telemetry,
+  type TelemetryProps,
+  type TelemetryValue,
+  telemetryConsent,
+} from './telemetry'
 export type { TerminalHost, TerminalOpenOptions, TerminalSession } from './terminal'
 export * from './types'

@@ -85,11 +85,25 @@ flow, run by the relay). When the relay has no client secret it falls back to th
 and you approve it on GitHub. Either way no password or GitHub token ever reaches the browser. GitLab is hidden for
 now.
 
-| Variable (build time)   | Effect                                                                                             |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| `VITE_ASTRA_RELAY_URL`  | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in. |
-| `VITE_ASTRA_DEV_AUTH=1` | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                       |
+| Variable (build time)        | Effect                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_ASTRA_RELAY_URL`       | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in.                                     |
+| `VITE_ASTRA_DEV_AUTH=1`      | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                                                           |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key: Astra accounts (SIGN UP / LOG IN) on the web, and the desktop's browser sign-in through it. Unset: GitHub only. |
+| `VITE_POSTHOG_KEY`           | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security.                           |
+| `VITE_POSTHOG_HOST`          | PostHog ingestion host. Default `https://us.i.posthog.com` (use `https://eu.i.posthog.com` for EU).                                    |
 
+- **Astra accounts (Clerk).** Build the web app with `VITE_CLERK_PUBLISHABLE_KEY` and start the relay with the
+  same `CLERK_PUBLISHABLE_KEY` (or `ASTRA_CLERK_ISSUER=<Frontend API URL>`). In Clerk, add the web app's origin as
+  an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
+  Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
+  through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
+- **Astra Pro (Stripe, $30 a month).** In Stripe, create a recurring $30/month price and a webhook endpoint at
+  `https://<relay>/v1/billing/webhook` for `checkout.session.completed` and `customer.subscription.*`. Start the
+  relay with `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID`.
+  Settings then offers UPGRADE TO PRO and MANAGE BILLING, and a Pro member's Astra agent is turned on by default
+  (it still uses the runner node's own Anthropic key or a local model). For local testing, `stripe listen
+  --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
   - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to

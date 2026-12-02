@@ -47,6 +47,8 @@ export type AuthErrorCode =
   | 'redirectUnavailable'
   /** The server refused to send the browser back to this app's address (not an allowed origin). */
   | 'badRedirect'
+  /** The sync server did not accept the Astra account's sign-in (wrong instance, origin, or an expired session). */
+  | 'memberRejected'
 
 export class AuthError extends Error {
   constructor(
@@ -80,6 +82,33 @@ export interface Auth {
   returning?(): boolean
   /** Finishes a sign-in the provider sent the browser back from; null when this load is not one. */
   complete?(): Promise<Session | null>
+  /**
+   * Signs in with an Astra account (Clerk) in the system browser and comes back here (the desktop app). The
+   * browser opens the relay's `/v1/auth/clerk/begin`, which sends it to the web app to sign in.
+   */
+  memberSignIn?(opts?: RedirectOptions): Promise<Session>
+}
+
+/** An Astra account (Clerk) session token for an Astra session, and the desktop handoff, through the relay. */
+export interface MemberExchange {
+  memberExchange(token: string): Promise<Session>
+  /** A one-time code for the desktop app at `redirect` (loopback); resolves with the address to go to. */
+  memberHandoff(token: string, redirect: string, challenge: string): Promise<string>
+}
+
+/** True for the desktop app's loopback address (`http://127.0.0.1:<port>/…`). */
+export function isLoopbackRedirect(redirect: string): boolean {
+  try {
+    const u = new URL(redirect)
+    return (
+      u.protocol === 'http:' &&
+      !u.username &&
+      !u.password &&
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')
+    )
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -147,16 +176,21 @@ export function serverBaseUrl(input: string): string | null {
   }
 }
 
-export class RelayAuth implements Auth {
+export class RelayAuth implements Auth, MemberExchange {
   /** One-click sign-in; present only with a redirect driver. */
   readonly redirect?: (provider: Provider, opts?: RedirectOptions) => Promise<Session | null>
+  /** Astra account sign-in in the system browser; present only with a driver that receives the result. */
+  readonly memberSignIn?: (opts?: RedirectOptions) => Promise<Session>
 
   constructor(
     private readonly relayUrl: string,
     private readonly fetchImpl: Fetch = (...args) => fetch(...args),
     driver?: RedirectDriver,
   ) {
-    if (driver) this.redirect = (provider, opts) => this.runRedirect(driver, provider, opts)
+    if (driver) {
+      this.redirect = (provider, opts) => this.runRedirect(driver, provider, opts)
+      if (driver !== browserRedirect) this.memberSignIn = (opts) => this.runMemberSignIn(driver, opts)
+    }
   }
 
   private async post<T>(path: string, body: unknown): Promise<T> {
@@ -179,6 +213,7 @@ export class RelayAuth implements Auth {
       throw new AuthError('redirectUnavailable')
     if (res.status === 400 && json.error === 'badRedirect') throw new AuthError('badRedirect')
     if (res.status === 400 && json.error === 'invalidCode') throw new AuthError('expired')
+    if (res.status === 401 && json.error === 'invalidToken') throw new AuthError('memberRejected')
     if (!res.ok) throw new AuthError('server', `The sync server answered ${res.status}.`)
     return json as T
   }
@@ -228,6 +263,31 @@ export class RelayAuth implements Auth {
     }
     driver.open(url)
     opts.onOpened?.(url)
+    const params = await abortable(target.wait, opts.signal)
+    return this.exchange(params, verifier)
+  }
+
+  async memberExchange(token: string): Promise<Session> {
+    return (await this.post<{ session: Session }>('/v1/auth/clerk/exchange', { token })).session
+  }
+
+  async memberHandoff(token: string, redirect: string, challenge: string): Promise<string> {
+    if (!isLoopbackRedirect(redirect)) throw new AuthError('badRedirect')
+    const { url } = await this.post<{ url: string }>('/v1/auth/clerk/handoff', { token, redirect, challenge })
+    if (!isLoopbackRedirect(url)) throw new AuthError('badRedirect')
+    return url
+  }
+
+  private async runMemberSignIn(driver: RedirectDriver, opts: RedirectOptions = {}): Promise<Session> {
+    const { verifier, challenge } = await pkcePair()
+    const target = await driver.prepare(opts.signal)
+    if (!target.wait) throw new AuthError('redirectUnavailable')
+    const url = new URL('/v1/auth/clerk/begin', this.relayUrl)
+    url.searchParams.set('redirect', target.redirectUri)
+    url.searchParams.set('challenge', challenge)
+    if (opts.signal?.aborted) throw new AuthError('cancelled')
+    driver.open(url.toString())
+    opts.onOpened?.(url.toString())
     const params = await abortable(target.wait, opts.signal)
     return this.exchange(params, verifier)
   }

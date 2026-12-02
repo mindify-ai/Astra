@@ -194,6 +194,26 @@ impl Directory {
         }
     }
 
+    /// The workspaces a person belongs to.
+    pub async fn workspaces(&self, id: &str) -> Result<Vec<String>, String> {
+        match self {
+            Directory::Memory(m) => Ok(m
+                .lock()
+                .map_err(|_| "poisoned".to_string())?
+                .get(id)
+                .map(|(_, ws)| vec![ws.clone()])
+                .unwrap_or_default()),
+            Directory::Postgres(pool) => sqlx::query_as::<_, (String,)>(
+                "SELECT workspace_id FROM memberships WHERE person_id = $1 ORDER BY workspace_id",
+            )
+            .bind(id)
+            .fetch_all(pool)
+            .await
+            .map(|rows| rows.into_iter().map(|(w,)| w).collect())
+            .map_err(|e| e.to_string()),
+        }
+    }
+
     /// Look a person up.
     pub async fn get(&self, id: &str) -> Option<Person> {
         match self {
@@ -215,7 +235,8 @@ impl Directory {
     }
 }
 
-/// Sign `person` in to `workspace`: record them, emit their `put` op on first sign-in, issue a session.
+/// Sign `person` in to `workspace`: record them, emit their `put` op on first sign-in (and their plan, when
+/// they ever subscribed), issue a session.
 pub async fn sign_in(
     state: &AppState,
     person: Person,
@@ -239,6 +260,16 @@ pub async fn sign_in(
             .append_server_ops(workspace, &[op])
             .await
             .map_err(|e| e.to_string())?;
+    }
+    // Astra Pro: put the person's plan into this workspace, so a workspace they just joined has it too.
+    match state.billing.get(&person.id).await {
+        Ok(Some(sub)) => {
+            if let Err(e) = crate::billing::publish_plan(state, &sub, Some(workspace)).await {
+                tracing::warn!(error = %e, "could not publish the plan at sign-in");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "billing lookup failed at sign-in"),
     }
     let (token, claims) = state
         .jwt
@@ -667,7 +698,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-fn is_pkce_value(s: &str, min: usize) -> bool {
+pub(crate) fn is_pkce_value(s: &str, min: usize) -> bool {
     (min..=128).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~'))
@@ -737,6 +768,16 @@ impl PendingCodes {
     }
 }
 
+/// A loopback `http` address (RFC 8252), where the desktop app listens for its sign-in to finish.
+pub fn is_loopback(redirect: &str) -> bool {
+    url::Url::parse(redirect).is_ok_and(|u| {
+        u.scheme() == "http"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    })
+}
+
 /// Where the relay may send a browser back to: the web app's origins (`ASTRA_ALLOWED_ORIGINS`; any origin in dev
 /// auth mode when that is unset), or a loopback address, where the desktop app listens for its sign-in to finish
 /// (RFC 8252). Anything else is refused: an open redirect would hand someone else's code to an attacker's page.
@@ -748,9 +789,7 @@ pub fn redirect_allowed(config: &crate::ServerConfig, redirect: &str) -> bool {
     {
         return false;
     }
-    let loopback =
-        u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-    if loopback {
+    if is_loopback(redirect) {
         return true;
     }
     let origin = u.origin().ascii_serialization();

@@ -56,6 +56,10 @@ string_enum!(
     TaskColumn { Queued, Working, NeedsYou, Done }
 );
 string_enum!(
+    /// A person's Astra plan: `pro` is the paid Astra Pro membership.
+    PlanTier { Free, Pro }
+);
+string_enum!(
     /// Approval decision state.
     ApprovalState { Pending, Approved, Denied }
 );
@@ -266,6 +270,20 @@ pub struct RunnerNode {
     pub started_at: String,
 }
 
+/// A person's Astra plan. Only the relay writes it (from Stripe, on a subscription change or sign-in); it
+/// rejects pushed ops that touch a plan. The id is the person's id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub id: String,
+    pub person_id: String,
+    pub tier: PlanTier,
+    /// When the paid period ends (it renews then unless `cancel_at_period_end`); null on the free tier.
+    pub renews_at: Option<String>,
+    /// The subscription ends at `renews_at` instead of renewing.
+    pub cancel_at_period_end: bool,
+}
+
 /// A board task.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,12 +393,12 @@ pub struct Presence {
 
 string_enum!(
     /// Discriminant of [`Entity`] (the `kind` field / `entityKind` in ops).
-    EntityKind { Person, Repository, Agent, Mission, MissionAgent, Task, Message, Approval, Result, Merge, Membership, AgentType, Node }
+    EntityKind { Person, Repository, Agent, Mission, MissionAgent, Task, Message, Approval, Result, Merge, Membership, AgentType, Node, Plan }
 );
 
 impl EntityKind {
     /// All kinds.
-    pub const ALL: [EntityKind; 13] = [
+    pub const ALL: [EntityKind; 14] = [
         EntityKind::Person,
         EntityKind::Repository,
         EntityKind::Agent,
@@ -394,6 +412,7 @@ impl EntityKind {
         EntityKind::Membership,
         EntityKind::AgentType,
         EntityKind::Node,
+        EntityKind::Plan,
     ];
 
     /// The wire string (`"missionAgent"`).
@@ -412,6 +431,7 @@ impl EntityKind {
             EntityKind::Membership => "membership",
             EntityKind::AgentType => "agentType",
             EntityKind::Node => "node",
+            EntityKind::Plan => "plan",
         }
     }
 
@@ -444,6 +464,7 @@ pub enum Entity {
     Membership(Membership),
     AgentType(AgentType),
     Node(RunnerNode),
+    Plan(Plan),
 }
 
 impl Entity {
@@ -463,6 +484,7 @@ impl Entity {
             Entity::Membership(_) => EntityKind::Membership,
             Entity::AgentType(_) => EntityKind::AgentType,
             Entity::Node(_) => EntityKind::Node,
+            Entity::Plan(_) => EntityKind::Plan,
         }
     }
 
@@ -482,6 +504,7 @@ impl Entity {
             Entity::Membership(e) => &e.id,
             Entity::AgentType(e) => &e.id,
             Entity::Node(e) => &e.id,
+            Entity::Plan(e) => &e.id,
         }
     }
 
@@ -529,4 +552,5 @@ entity_from!(
     Membership => Membership,
     AgentType => AgentType,
     RunnerNode => Node,
+    Plan => Plan,
 );

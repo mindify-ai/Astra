@@ -8,21 +8,22 @@ unions use a `type` field (entities use `kind`). Optional values are `null`, nev
 
 Every entity has `kind` and `id`. Clients hold a normalized `State` with one map per kind.
 
-| kind           | fields                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `person`       | `id, name, initials`                                                                                                                                                                                                                                                                                                                                                     |
-| `repository`   | `id, name, source: github\|gitlab\|local, defaultBranch, path: string\|null, remoteUrl: string\|null`                                                                                                                                                                                                                                                                    |
-| `agent`        | `id, name, vendor, category: codingAgent\|harness\|protocol\|local, transport, adapter: Adapter\|null, runsOn: local\|server, nodeId: string\|null, commandPolicy: askMe\|askSteerers\|auto, status: connected\|settingUp\|notConnected\|offline, requiresNetwork: bool`                                                                                                 |
-| `mission`      | `id, number, title, shortName, goal, mode: split\|race, repoId, baseBranch, branch, status: draft\|working\|needsYou\|done\|merged, approvalPolicy: owner\|steerers, ownerId, nodeId: string\|null, stats: DiffStats\|null, createdAt, archivedAt: string\|null`                                                                                                         |
-| `missionAgent` | `id, missionId, agentId, role: planner\|builder\|tester\|reviewer\|writer, enabled: bool, status: idle\|queued\|working\|needsYou\|done\|offline, statusDetail: string\|null, steeredBy: string\|null, task: string\|null, startedAt: string\|null, branch: string\|null, latest: LogLine[], agentTypeId: string\|null` (the custom agent type it was added as)          |
-| `task`         | `id, missionId, title, role, missionAgentId: string\|null, column: queued\|working\|needsYou\|done, note: string\|null, mergedBy: string\|null, approvalId: string\|null, order: number`                                                                                                                                                                                 |
-| `message`      | `id, missionId, author: Author, steering: string\|null, to: string\|null, body, plan: PlanStep[], log: LogLine[], approvalId: string\|null, at, side: string\|null` (the side thread it belongs to, `side-<ulid>` chosen by the client; `null` is the main thread)                                                                                                       |
-| `approval`     | `id, missionId, missionAgentId, prompt, command: string\|null, state: pending\|approved\|denied, decidedBy: string\|null, decidedAt: string\|null`                                                                                                                                                                                                                       |
-| `result`       | `id, missionId, label, missionAgentId, branch, stats: DiffStats, checks: passed\|failed\|pending\|none, reviewerPick: bool, diff: DiffFile[]`                                                                                                                                                                                                                            |
-| `merge`        | `id, missionId, resultId: string\|null, into, stats: DiffStats, checks, approvedBy, note: string\|null, keptBranches: string[], at`                                                                                                                                                                                                                                      |
-| `membership`   | `id` (= `"<missionId>:<personId>"`), `missionId, personId, access: owner\|steer\|watch`                                                                                                                                                                                                                                                                                  |
-| `agentType`    | `id, name, role, agentId, instructions`: a custom agent type, a base role on a default agent (vendor or harness) with its own instructions. Clients put and delete them; a runner node adds `instructions` to the brief of every mission agent whose `agentTypeId` names it.                                                                                             |
-| `node`         | `id, name, ownerId, platform, startedAt`: a runner node (the desktop app or `astrad`). Each runner node puts its own entry, as its own actor, every time it starts with the runtime on. `name` is the host name unless the node was given one (`astrad --name`); `ownerId` is the person it runs as. Clients list these as the places an agent can run (`agent.nodeId`). |
+| kind           | fields                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `person`       | `id, name, initials`                                                                                                                                                                                                                                                                                                                                                                                           |
+| `repository`   | `id, name, source: github\|gitlab\|local, defaultBranch, path: string\|null, remoteUrl: string\|null`                                                                                                                                                                                                                                                                                                          |
+| `agent`        | `id, name, vendor, category: codingAgent\|harness\|protocol\|local, transport, adapter: Adapter\|null, runsOn: local\|server, nodeId: string\|null, commandPolicy: askMe\|askSteerers\|auto, status: connected\|settingUp\|notConnected\|offline, requiresNetwork: bool`                                                                                                                                       |
+| `mission`      | `id, number, title, shortName, goal, mode: split\|race, repoId, baseBranch, branch, status: draft\|working\|needsYou\|done\|merged, approvalPolicy: owner\|steerers, ownerId, nodeId: string\|null, stats: DiffStats\|null, createdAt, archivedAt: string\|null`                                                                                                                                               |
+| `missionAgent` | `id, missionId, agentId, role: planner\|builder\|tester\|reviewer\|writer, enabled: bool, status: idle\|queued\|working\|needsYou\|done\|offline, statusDetail: string\|null, steeredBy: string\|null, task: string\|null, startedAt: string\|null, branch: string\|null, latest: LogLine[], agentTypeId: string\|null` (the custom agent type it was added as)                                                |
+| `task`         | `id, missionId, title, role, missionAgentId: string\|null, column: queued\|working\|needsYou\|done, note: string\|null, mergedBy: string\|null, approvalId: string\|null, order: number`                                                                                                                                                                                                                       |
+| `message`      | `id, missionId, author: Author, steering: string\|null, to: string\|null, body, plan: PlanStep[], log: LogLine[], approvalId: string\|null, at, side: string\|null` (the side thread it belongs to, `side-<ulid>` chosen by the client; `null` is the main thread)                                                                                                                                             |
+| `approval`     | `id, missionId, missionAgentId, prompt, command: string\|null, state: pending\|approved\|denied, decidedBy: string\|null, decidedAt: string\|null`                                                                                                                                                                                                                                                             |
+| `result`       | `id, missionId, label, missionAgentId, branch, stats: DiffStats, checks: passed\|failed\|pending\|none, reviewerPick: bool, diff: DiffFile[]`                                                                                                                                                                                                                                                                  |
+| `merge`        | `id, missionId, resultId: string\|null, into, stats: DiffStats, checks, approvedBy, note: string\|null, keptBranches: string[], at`                                                                                                                                                                                                                                                                            |
+| `membership`   | `id` (= `"<missionId>:<personId>"`), `missionId, personId, access: owner\|steer\|watch`                                                                                                                                                                                                                                                                                                                        |
+| `agentType`    | `id, name, role, agentId, instructions`: a custom agent type, a base role on a default agent (vendor or harness) with its own instructions. Clients put and delete them; a runner node adds `instructions` to the brief of every mission agent whose `agentTypeId` names it.                                                                                                                                   |
+| `node`         | `id, name, ownerId, platform, startedAt`: a runner node (the desktop app or `astrad`). Each runner node puts its own entry, as its own actor, every time it starts with the runtime on. `name` is the host name unless the node was given one (`astrad --name`); `ownerId` is the person it runs as. Clients list these as the places an agent can run (`agent.nodeId`).                                       |
+| `plan`         | `id` (= the person's id), `personId, tier: free\|pro, renewsAt: string\|null, cancelAtPeriodEnd: bool`: a person's Astra plan; `pro` is Astra Pro ($30 a month, through Stripe). **Only the relay writes it** (actor `server`, see "Billing"); it rejects a pushed op that puts, patches or deletes a plan. Clients turn the Astra agent on by default for a person whose plan is `pro`. No plan means `free`. |
 
 Value types:
 
@@ -39,7 +40,7 @@ Value types:
 - Timestamps are RFC 3339 UTC strings.
 
 `State` = `{ workspaceId, me, people, repositories, agents, missions, missionAgents, tasks, messages,
-approvals, results, merges, memberships, agentTypes, nodes, presence }`. Each entity map is `Record<id, Entity>`.
+approvals, results, merges, memberships, agentTypes, nodes, plans, presence }`. Each entity map is `Record<id, Entity>`.
 `presence` is `Presence[]`, where `Presence` = `{personId, missionId: string|null, activity, at}`. Presence is
 ephemeral: it's relayed but never stored in the op log.
 
@@ -179,6 +180,9 @@ access token is used once to read the profile and then discarded.
 | `GET /v1/auth/redirect/callback?code&state` (GitHub's redirect)          | `303` to `redirect` with `astraCode=<one-time code>`, or `authError=denied\|expired\|notConfigured\|badClientId\|network\|server`; `400` page for a missing, forged or expired `state` (never redirects)         |
 | `POST /v1/auth/redirect/exchange` `{code, verifier}`                     | `200 {session}`; `400 {error: "invalidCode"}` (unknown, used, expired, or the wrong verifier)                                                                                                                    |
 | `POST /v1/auth/dev-token` `{name}` (only with `ASTRA_DEV_AUTH=1`)        | `200 {session}`                                                                                                                                                                                                  |
+| `POST /v1/auth/clerk/exchange` `{token}` (a Clerk session token)         | `200 {session}`; `503 {error: "notConfigured"}`; `401 {error: "invalidToken"}`; `502 {error: "providerError"}` (Clerk's keys or Backend API unreachable)                                                         |
+| `GET /v1/auth/clerk/begin?redirect&challenge` (the desktop app opens it) | `303` to the web app (`ASTRA_WEB_URL`, else the first allowed origin) with `astraHandoff=<redirect>&astraChallenge=<challenge>`; `400`/`503` page when the link or the server isn't set up                       |
+| `POST /v1/auth/clerk/handoff` `{token, redirect, challenge}`             | `200 {url}` (`redirect` with a one-time `astraCode`); `400 {error: "badRedirect" \| "badChallenge"}`; and the exchange's errors                                                                                  |
 | `GET /v1/me` (bearer token)                                              | `200 {person, workspaceId}`; `401 {error: "unauthorized"}`                                                                                                                                                       |
 
 - `notConfigured`: no client id for that provider. `deviceFlowDisabled` and `badClientId` mean the OAuth app is set
@@ -196,6 +200,21 @@ access token is used once to read the profile and then discarded.
 - `redirectNotConfigured`: a client id but no `GITHUB_CLIENT_SECRET` (or GitLab, which has no redirect flow
   here); apps then use the device flow.
 - The web and desktop apps offer GitHub only for now; the relay still accepts `gitlab`.
+- **Astra accounts (Clerk).** The web app signs people up and in with Clerk and trades the Clerk session token
+  for an Astra session at `clerk/exchange`. The relay checks it against the instance's public keys
+  (`<issuer>/.well-known/jwks.json`, cached, refetched for an unknown `kid`): RS256, `iss` = the instance
+  (`ASTRA_CLERK_ISSUER`, or the Frontend API host inside `CLERK_PUBLISHABLE_KEY`), `exp`/`nbf`, `sts` (when
+  present) `active`, and `azp` (when present) one of `ASTRA_ALLOWED_ORIGINS` (any origin in dev auth mode when
+  that is unset). With `CLERK_SECRET_KEY` (server-side only) the relay reads the user once from Clerk's Backend
+  API: their name, and a GitHub external account whose verification is `verified`. That person signs in as
+  `p-gh-<login>` in `ws-gh-<login>`, the same person and workspace GitHub sign-in gives them. Everyone else is
+  `p-ck-<clerk user id>` in `ws-ck-<clerk user id>`; without the secret key the name comes from optional `name` /
+  `username` claims (Clerk → Sessions → Customize session token), else "Astra member". No email is stored.
+- **Desktop sign-in with an Astra account.** The desktop app makes a PKCE pair, listens on loopback, and opens
+  `clerk/begin` in the system browser (its only opener permission besides `https://github.com/*`). The relay sends
+  the browser to the web app, which signs in with Clerk, asks the person to confirm, and calls `clerk/handoff`;
+  `redirect` must be loopback. The browser goes to `redirect` with a one-time `astraCode`, which the desktop app
+  trades in with its verifier at `redirect/exchange`, as in the GitHub redirect flow.
 - `Session` = `{token, workspaceId, person: Person, expiresAt}`.
 - `token` is an HS256 JWT (`sub` = personId, `ws` = workspaceId, 30-day expiry).
 - On first sign-in the relay writes the person entity into the workspace op log.
@@ -211,3 +230,32 @@ returns to the local-only store.
 **Sync authentication.** The sync `hello` frame carries the token. An invalid or expired token, or a
 `workspaceId` that doesn't match the token's `ws` claim, gets `{t: "error", message: "unauthorized"}` and the
 socket is closed with code 4401. Clients then sign in again.
+
+## Billing (Astra Pro, relay HTTP API)
+
+Astra Pro is $30 a month through Stripe. It turns the Astra agent (`a-astra`) on by default. The relay holds
+`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`; apps only ever get a Stripe page to open.
+
+| Request                                                  | Response                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/billing/checkout` `{returnUrl}` (bearer token) | `200 {url}` (Stripe Checkout for the `STRIPE_PRO_PRICE_ID` price); `401 {error: "unauthorized"}`; `400 {error: "badRedirect"}`; `409 {error: "alreadyPro"}`; `503 {error: "notConfigured"}`; `502 {error: "providerError"}` |
+| `POST /v1/billing/portal` `{returnUrl}` (bearer token)   | `200 {url}` (Stripe's billing portal); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                                          |
+| `GET /v1/billing/begin?action=upgrade\|manage`           | `303` to `<web app>/settings?astraBilling=<action>` (the desktop app opens it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                   |
+| `POST /v1/billing/webhook` (Stripe, `Stripe-Signature`)  | `200 {received: true}`; `400 {error: "badSignature" \| "badEvent"}`; `503 {error: "notConfigured"}`; `500` when applying the event failed (Stripe retries)                                                                  |
+
+- `returnUrl` follows the redirect flow's rule (an allowed origin, or loopback). Stripe comes back to it with
+  `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
+  person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
+- **Webhook.** `Stripe-Signature` must carry `t` within five minutes and a `v1` HMAC-SHA256 of `"<t>.<raw body>"`
+  with the signing secret. Handled events: `checkout.session.completed` (links the customer to the person, then
+  reads the subscription) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is
+  `metadata.astra_person`, else the person linked to the customer. The tier is `pro` while the status is
+  `active`, `trialing` or `past_due` and an item is the Pro price; otherwise `free`. `renewsAt` is the current
+  period's end. State is kept per person, and an event older than the stored one changes nothing.
+- **Plans in the op log.** When a person's plan changes, the relay puts their `plan` entity (actor `server`) into
+  every workspace they belong to, and puts it again into the workspace they sign in to. A pushed op that puts,
+  patches or deletes a `plan` is refused like an op with the wrong actor (`error` frame, socket closed).
+- **Turning the Astra agent on.** A client that sees the signed-in person on `pro` with `a-astra` never connected
+  (`notConnected`, or not in the workspace yet) runs the `connectAgent` action for it once per device, workspace
+  and person, so someone who turns it off later keeps it off. Connected, it is part of the default team of every
+  new mission. It still runs on the runner node, with that node's own keys or a local model.

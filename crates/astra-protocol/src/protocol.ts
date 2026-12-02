@@ -21,6 +21,7 @@ export type ApprovalState = 'pending' | 'approved' | 'denied'
 export type Checks = 'passed' | 'failed' | 'pending' | 'none'
 export type Access = 'owner' | 'steer' | 'watch'
 export type PlanState = 'done' | 'active' | 'pending'
+export type PlanTier = 'free' | 'pro'
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 export type ProviderPolicy = 'auto' | 'cloud' | 'local'
 export type RelayStatus = 'connected' | 'disconnected' | 'disabled'
@@ -230,6 +231,16 @@ export interface RunnerNode {
   startedAt: string
 }
 
+/** A person's Astra plan (`pro` = Astra Pro). Only the relay writes it, from Stripe; the id is the person's id. */
+export interface Plan {
+  kind: 'plan'
+  id: string
+  personId: string
+  tier: PlanTier
+  renewsAt: string | null
+  cancelAtPeriodEnd: boolean
+}
+
 export type Entity =
   | Person
   | Repository
@@ -244,6 +255,7 @@ export type Entity =
   | Membership
   | AgentType
   | RunnerNode
+  | Plan
 
 export type EntityKind = Entity['kind']
 
@@ -262,6 +274,7 @@ export interface EntityByKind {
   membership: Membership
   agentType: AgentType
   node: RunnerNode
+  plan: Plan
 }
 
 export interface Presence {
@@ -287,6 +300,7 @@ export interface State {
   memberships: Record<string, Membership>
   agentTypes: Record<string, AgentType>
   nodes: Record<string, RunnerNode>
+  plans: Record<string, Plan>
   presence: Presence[]
 }
 

@@ -31,7 +31,9 @@ describe("a mission's agents", () => {
     const s = client.getState()
     const mission = Object.values(s.missions).find((m) => m.goal === 'Harden the login endpoint.')
     const team = Object.values(s.missionAgents).filter((m) => m.missionId === mission?.id)
-    expect(team.map((m) => m.role).sort()).toEqual(['builder', 'reviewer', 'reviewer', 'tester'])
+    // The demo's Mark has Astra Pro, so the Astra agent is on by default and builds too.
+    expect(team.map((m) => m.role).sort()).toEqual(['builder', 'builder', 'reviewer', 'reviewer', 'tester'])
+    expect(team.find((m) => m.agentId === 'a-astra')?.role).toBe('builder')
     const onCodex = team.filter((m) => m.agentId === 'a-codex')
     expect(onCodex.map((m) => [m.role, m.agentTypeId]).sort()).toEqual([
       ['builder', null],
