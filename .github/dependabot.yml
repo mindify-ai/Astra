@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Keeps the action versions and commit pins in .github/workflows current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    # Wait a week before proposing a new release, so a compromised one is likely caught first.
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]

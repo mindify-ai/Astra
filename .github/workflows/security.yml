@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { persist-credentials: false }
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with: { tool: cargo-audit }
       # Fails on known vulnerabilities. Unmaintained or yanked crates are reported as warnings.
       - name: Workspace (relay, runner, core)
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       # Reads pnpm-lock.yaml only; nothing is installed or run.
@@ -55,7 +55,7 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       # Scans the commits in the push or pull request (the whole history on schedule or manual runs) and fails on
       # credentials TruffleHog verifies as live, so placeholder tokens in tests and docs don't trip it.
-      - uses: trufflesecurity/trufflehog@v3.100.1
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with: { extra_args: --results=verified }
 
   workflows:
