@@ -16,6 +16,10 @@ pub enum GitError {
     Git(#[from] git2::Error),
     #[error("merge conflict merging {branch} into {into}")]
     Conflict { branch: String, into: String },
+    /// The branch is checked out in another worktree (or the repository's own checkout) that is still there,
+    /// so git won't check it out a second time.
+    #[error("{branch} is already checked out at {}", path.display())]
+    CheckedOut { branch: String, path: PathBuf },
     #[error("{0}")]
     Other(String),
 }
@@ -74,6 +78,12 @@ pub fn create_worktree(repo_path: &Path, base: &str, branch: &str, dir: &Path) -
     // An empty directory left behind is not a worktree, and git won't create one over it.
     if dir.is_dir() && std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none()) {
         std::fs::remove_dir(dir).map_err(|e| GitError::Other(e.to_string()))?;
+    }
+    if let Some(path) = checked_out_at(&repo, branch) {
+        return Err(GitError::CheckedOut {
+            branch: branch.to_string(),
+            path,
+        });
     }
     let br = match repo.find_branch(branch, BranchType::Local) {
         Ok(b) => b,
@@ -139,6 +149,32 @@ fn forget_lost_worktrees(repo: &Repository, branch: &str, dir: &Path) -> Result<
         }
     }
     Ok(())
+}
+
+/// Where `branch` is checked out: the repository's own checkout, or a worktree that is still on disk.
+pub fn checked_out_at(repo: &Repository, branch: &str) -> Option<PathBuf> {
+    let full = format!("refs/heads/{branch}");
+    if !repo.is_bare()
+        && repo
+            .head()
+            .ok()
+            .is_some_and(|h| h.name().ok() == Some(full.as_str()))
+    {
+        return repo.workdir().map(Path::to_path_buf);
+    }
+    let head = format!("ref: {full}");
+    let names = repo.worktrees().ok()?;
+    names.iter().flatten().flatten().find_map(|name| {
+        let wt = repo.find_worktree(name).ok()?;
+        // An empty directory left where a worktree was is not one (and git doesn't count it either).
+        if wt.validate().is_err() || !wt.path().join(".git").exists() {
+            return None;
+        }
+        let on_branch =
+            std::fs::read_to_string(repo.commondir().join("worktrees").join(name).join("HEAD"))
+                .is_ok_and(|h| h.trim() == head);
+        on_branch.then(|| wt.path().to_path_buf())
+    })
 }
 
 /// Remove the worktree checked out at `dir` (its branch is kept).
@@ -514,7 +550,19 @@ mod tests {
         let moved = tmp.path().join("elsewhere/a");
         create_worktree(&repo, "main", "astra/x", &moved).expect("wt elsewhere");
         assert!(moved.join("a.txt").exists());
-        // A worktree that is still there keeps its branch.
-        assert!(create_worktree(&repo, "main", "astra/x", &dir).is_err());
+        // A worktree that is still there keeps its branch, and the error says where.
+        match create_worktree(&repo, "main", "astra/x", &dir) {
+            Err(GitError::CheckedOut { branch, path }) => {
+                assert_eq!(branch, "astra/x");
+                assert_eq!(resolved(&path), resolved(&moved));
+            }
+            other => panic!("expected CheckedOut, got {other:?}"),
+        }
+        // So does the repository's own checkout.
+        let main = Repository::open(&repo).expect("open");
+        assert_eq!(
+            checked_out_at(&main, "main").map(|p| resolved(&p)),
+            Some(resolved(&repo))
+        );
     }
 }
