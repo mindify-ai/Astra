@@ -1,0 +1,726 @@
+//! Astra Pro ($30 a month) through Stripe.
+//!
+//! - `POST /v1/billing/checkout` starts a Stripe Checkout session for the signed-in person (subscription mode,
+//!   the Pro price), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
+//! - `POST /v1/billing/webhook` receives Stripe's events. Each one is checked against `STRIPE_WEBHOOK_SECRET`
+//!   (the `Stripe-Signature` HMAC, within five minutes), and the subscription's state is kept per person. Only
+//!   an event newer than the stored state changes it.
+//! - When a person's tier changes, the relay puts their `plan` entity (actor `server`) into every workspace they
+//!   belong to; clients turn the Astra agent on by default on `pro`. Signing in puts it again, into that
+//!   workspace. Pushed ops that write a plan are rejected by the hub, so the relay is the only writer.
+//!
+//! The relay never sees card details, and `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` stay server-side.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use astra_protocol::{Op, OpBody, Plan, PlanTier};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use hmac::{Hmac, KeyInit, Mac};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::Sha256;
+
+use crate::AppState;
+
+/// How far a webhook's signed timestamp may be from now (Stripe's default tolerance).
+pub const SIGNATURE_TOLERANCE_SECS: i64 = 300;
+
+/// Subscription statuses that keep Astra Pro on. `past_due` keeps it while Stripe retries the payment.
+const PRO_STATUSES: [&str; 3] = ["active", "trialing", "past_due"];
+
+/// Stripe settings, from the environment.
+#[derive(Clone)]
+pub struct StripeConfig {
+    /// `STRIPE_SECRET_KEY`: server-side only. Unset: checkout and the portal answer `notConfigured`.
+    pub secret_key: Option<String>,
+    /// `STRIPE_WEBHOOK_SECRET` (`whsec_…`): verifies webhook events. Unset: the webhook answers `notConfigured`.
+    pub webhook_secret: Option<String>,
+    /// `STRIPE_PRO_PRICE_ID`: the Astra Pro price ($30 a month, recurring).
+    pub pro_price_id: Option<String>,
+    /// `https://api.stripe.com` (override: `ASTRA_STRIPE_API_BASE`).
+    pub api_base: String,
+}
+
+impl Default for StripeConfig {
+    fn default() -> Self {
+        StripeConfig {
+            secret_key: None,
+            webhook_secret: None,
+            pro_price_id: None,
+            api_base: "https://api.stripe.com".into(),
+        }
+    }
+}
+
+impl std::fmt::Debug for StripeConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redacted = |s: &Option<String>| s.as_ref().map(|_| "<redacted>");
+        f.debug_struct("StripeConfig")
+            .field("secret_key", &redacted(&self.secret_key))
+            .field("webhook_secret", &redacted(&self.webhook_secret))
+            .field("pro_price_id", &self.pro_price_id)
+            .field("api_base", &self.api_base)
+            .finish()
+    }
+}
+
+fn set(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+impl StripeConfig {
+    fn secret(&self) -> Option<&str> {
+        set(&self.secret_key)
+    }
+    fn webhook(&self) -> Option<&str> {
+        set(&self.webhook_secret)
+    }
+    fn price(&self) -> Option<&str> {
+        set(&self.pro_price_id)
+    }
+    /// True when people can subscribe (a secret key and the Pro price).
+    pub fn checkout_ready(&self) -> bool {
+        self.secret().is_some() && self.price().is_some()
+    }
+}
+
+/// A person's subscription state as the relay last saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subscription {
+    pub person_id: String,
+    pub customer_id: Option<String>,
+    pub subscription_id: Option<String>,
+    pub tier: PlanTier,
+    pub renews_at: Option<String>,
+    pub cancel_at_period_end: bool,
+    /// The Stripe event time (unix seconds) this state came from.
+    pub event_at: i64,
+}
+
+impl Subscription {
+    fn free(person_id: &str) -> Self {
+        Subscription {
+            person_id: person_id.into(),
+            customer_id: None,
+            subscription_id: None,
+            tier: PlanTier::Free,
+            renews_at: None,
+            cancel_at_period_end: false,
+            event_at: 0,
+        }
+    }
+
+    /// The `plan` entity for this state.
+    pub fn plan(&self) -> Plan {
+        Plan {
+            id: self.person_id.clone(),
+            person_id: self.person_id.clone(),
+            tier: self.tier,
+            renews_at: self.renews_at.clone(),
+            cancel_at_period_end: self.cancel_at_period_end,
+        }
+    }
+}
+
+fn tier_str(t: PlanTier) -> &'static str {
+    match t {
+        PlanTier::Free => "free",
+        PlanTier::Pro => "pro",
+    }
+}
+
+/// Where subscription state is kept.
+pub enum BillingStore {
+    Memory(Mutex<HashMap<String, Subscription>>),
+    Postgres(sqlx::PgPool),
+}
+
+type Row = (
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    bool,
+    i64,
+);
+
+fn from_row(r: Row) -> Subscription {
+    Subscription {
+        person_id: r.0,
+        customer_id: r.1,
+        subscription_id: r.2,
+        tier: if r.3 == "pro" {
+            PlanTier::Pro
+        } else {
+            PlanTier::Free
+        },
+        renews_at: r.4,
+        cancel_at_period_end: r.5,
+        event_at: r.6,
+    }
+}
+
+impl BillingStore {
+    /// A person's subscription, if they ever started one.
+    pub async fn get(&self, person_id: &str) -> Result<Option<Subscription>, String> {
+        match self {
+            BillingStore::Memory(m) => Ok(m
+                .lock()
+                .map_err(|_| "poisoned".to_string())?
+                .get(person_id)
+                .cloned()),
+            BillingStore::Postgres(pool) => {
+                sqlx::query_as::<_, Row>(
+                    "SELECT person_id, customer_id, subscription_id, tier, renews_at, cancel_at_period_end,
+                         event_at
+                     FROM subscriptions WHERE person_id = $1",
+                )
+                .bind(person_id)
+                .fetch_optional(pool)
+                .await
+                .map(|r| r.map(from_row))
+                .map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    /// The person a Stripe customer belongs to.
+    pub async fn person_of(&self, customer_id: &str) -> Result<Option<String>, String> {
+        match self {
+            BillingStore::Memory(m) => Ok(m
+                .lock()
+                .map_err(|_| "poisoned".to_string())?
+                .values()
+                .find(|s| s.customer_id.as_deref() == Some(customer_id))
+                .map(|s| s.person_id.clone())),
+            BillingStore::Postgres(pool) => sqlx::query_as::<_, (String,)>(
+                "SELECT person_id FROM subscriptions WHERE customer_id = $1",
+            )
+            .bind(customer_id)
+            .fetch_optional(pool)
+            .await
+            .map(|r| r.map(|(p,)| p))
+            .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Remembers which Stripe customer a person is, without touching their tier.
+    pub async fn link_customer(&self, person_id: &str, customer_id: &str) -> Result<(), String> {
+        match self {
+            BillingStore::Memory(m) => {
+                let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
+                m.entry(person_id.to_string())
+                    .or_insert_with(|| Subscription::free(person_id))
+                    .customer_id = Some(customer_id.to_string());
+                Ok(())
+            }
+            BillingStore::Postgres(pool) => sqlx::query(
+                "INSERT INTO subscriptions (person_id, customer_id) VALUES ($1, $2)
+                 ON CONFLICT (person_id) DO UPDATE SET customer_id = excluded.customer_id, updated_at = now()",
+            )
+            .bind(person_id)
+            .bind(customer_id)
+            .execute(pool)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Stores `sub` unless a newer event already set this person's state; true when it was stored.
+    pub async fn record(&self, sub: &Subscription) -> Result<bool, String> {
+        match self {
+            BillingStore::Memory(m) => {
+                let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
+                let current = m.get(&sub.person_id);
+                if current.is_some_and(|c| c.event_at > sub.event_at) {
+                    return Ok(false);
+                }
+                let mut next = sub.clone();
+                if next.customer_id.is_none() {
+                    next.customer_id = current.and_then(|c| c.customer_id.clone());
+                }
+                m.insert(sub.person_id.clone(), next);
+                Ok(true)
+            }
+            BillingStore::Postgres(pool) => sqlx::query(
+                "INSERT INTO subscriptions (person_id, customer_id, subscription_id, tier, renews_at,
+                     cancel_at_period_end, event_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (person_id) DO UPDATE SET
+                     customer_id = COALESCE(excluded.customer_id, subscriptions.customer_id),
+                     subscription_id = excluded.subscription_id,
+                     tier = excluded.tier,
+                     renews_at = excluded.renews_at,
+                     cancel_at_period_end = excluded.cancel_at_period_end,
+                     event_at = excluded.event_at,
+                     updated_at = now()
+                 WHERE subscriptions.event_at <= excluded.event_at",
+            )
+            .bind(&sub.person_id)
+            .bind(&sub.customer_id)
+            .bind(&sub.subscription_id)
+            .bind(tier_str(sub.tier))
+            .bind(&sub.renews_at)
+            .bind(sub.cancel_at_period_end)
+            .bind(sub.event_at)
+            .execute(pool)
+            .await
+            .map(|r| r.rows_affected() == 1)
+            .map_err(|e| e.to_string()),
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ signatures
+
+/// Checks a `Stripe-Signature` header (`t=<unix>,v1=<hex hmac>[,v1=…]`) over the raw body: HMAC-SHA256 of
+/// `"<t>.<body>"` with the endpoint's signing secret, compared in constant time, with `t` within
+/// `tolerance` seconds of `now`.
+pub fn verify_signature(secret: &str, header: &str, body: &[u8], now: i64, tolerance: i64) -> bool {
+    let mut t: Option<i64> = None;
+    let mut sigs = Vec::new();
+    for part in header.split(',') {
+        match part.trim().split_once('=') {
+            Some(("t", v)) => t = v.parse().ok(),
+            Some(("v1", v)) => sigs.push(v),
+            _ => {}
+        }
+    }
+    let Some(t) = t else { return false };
+    if (now - t).abs() > tolerance {
+        return false;
+    }
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
+        return false;
+    };
+    mac.update(t.to_string().as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    sigs.iter()
+        .any(|s| hex::decode(s).is_ok_and(|bytes| mac.clone().verify_slice(&bytes).is_ok()))
+}
+
+/// A `Stripe-Signature` header for `body` (tests, and replaying events by hand).
+pub fn sign(secret: &str, body: &[u8], t: i64) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("any key length");
+    mac.update(t.to_string().as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    format!("t={t},v1={}", hex::encode(mac.finalize().into_bytes()))
+}
+
+// ------------------------------------------------------------------------------------------- handlers
+
+fn error(status: StatusCode, code: &str) -> Response {
+    (status, Json(json!({"error": code}))).into_response()
+}
+
+/// The signed-in person (the Astra session token in `Authorization: Bearer`).
+fn person(state: &AppState, headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .and_then(|t| state.jwt.verify(t).ok())
+        .map(|c| c.sub)
+}
+
+/// `url` with `astraBilling=<value>` added to its query.
+fn with_result(url: &str, value: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok()?;
+    u.query_pairs_mut().append_pair("astraBilling", value);
+    Some(u.into())
+}
+
+async fn stripe_post(
+    state: &AppState,
+    path: &str,
+    form: &[(&str, String)],
+) -> Result<Value, String> {
+    let secret = state.config.stripe.secret().ok_or("not configured")?;
+    let res = state
+        .http
+        .post(format!("{}{path}", state.config.stripe.api_base))
+        .bearer_auth(secret)
+        .form(form)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = res.status();
+    let body: Value = res.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "Stripe answered {status}: {}",
+            body["error"]["message"].as_str().unwrap_or("")
+        ));
+    }
+    Ok(body)
+}
+
+async fn stripe_get(state: &AppState, path: &str) -> Result<Value, String> {
+    let secret = state.config.stripe.secret().ok_or("not configured")?;
+    let res = state
+        .http
+        .get(format!("{}{path}", state.config.stripe.api_base))
+        .bearer_auth(secret)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = res.status();
+    let body: Value = res.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("Stripe answered {status}"));
+    }
+    Ok(body)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReturnRequest {
+    /// Where Stripe sends the browser afterwards: an allowed origin (or loopback).
+    pub return_url: String,
+}
+
+/// `POST /v1/billing/checkout` `{returnUrl}` → `{url}` (Stripe Checkout for Astra Pro).
+pub async fn checkout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ReturnRequest>,
+) -> Response {
+    let Some(me) = person(&state, &headers) else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let stripe = &state.config.stripe;
+    let Some(price) = stripe.price().filter(|_| stripe.checkout_ready()) else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    };
+    if !crate::auth::redirect_allowed(&state.config, &req.return_url) {
+        return error(StatusCode::BAD_REQUEST, "badRedirect");
+    }
+    let current = match state.billing.get(&me).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(error = %e, "billing lookup failed");
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+        }
+    };
+    if current.as_ref().is_some_and(|c| c.tier == PlanTier::Pro) {
+        return error(StatusCode::CONFLICT, "alreadyPro");
+    }
+    let (Some(success), Some(cancel)) = (
+        with_result(&req.return_url, "success"),
+        with_result(&req.return_url, "cancelled"),
+    ) else {
+        return error(StatusCode::BAD_REQUEST, "badRedirect");
+    };
+    let mut form: Vec<(&str, String)> = vec![
+        ("mode", "subscription".into()),
+        ("line_items[0][price]", price.into()),
+        ("line_items[0][quantity]", "1".into()),
+        ("client_reference_id", me.clone()),
+        ("metadata[astra_person]", me.clone()),
+        ("subscription_data[metadata][astra_person]", me.clone()),
+        ("success_url", success),
+        ("cancel_url", cancel),
+    ];
+    if let Some(customer) = current.and_then(|c| c.customer_id) {
+        form.push(("customer", customer));
+    }
+    match stripe_post(&state, "/v1/checkout/sessions", &form).await {
+        Ok(v) => match v["url"].as_str() {
+            Some(url) => Json(json!({"url": url})).into_response(),
+            None => error(StatusCode::BAD_GATEWAY, "providerError"),
+        },
+        Err(e) => {
+            tracing::warn!(error = %e, "Stripe checkout failed");
+            error(StatusCode::BAD_GATEWAY, "providerError")
+        }
+    }
+}
+
+/// `POST /v1/billing/portal` `{returnUrl}` → `{url}` (Stripe's billing portal: card, invoices, cancel).
+pub async fn portal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ReturnRequest>,
+) -> Response {
+    let Some(me) = person(&state, &headers) else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    if state.config.stripe.secret().is_none() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    }
+    if !crate::auth::redirect_allowed(&state.config, &req.return_url) {
+        return error(StatusCode::BAD_REQUEST, "badRedirect");
+    }
+    let customer = match state.billing.get(&me).await {
+        Ok(c) => c.and_then(|c| c.customer_id),
+        Err(e) => {
+            tracing::error!(error = %e, "billing lookup failed");
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+        }
+    };
+    let Some(customer) = customer else {
+        return error(StatusCode::NOT_FOUND, "noSubscription");
+    };
+    let form = [("customer", customer), ("return_url", req.return_url)];
+    match stripe_post(&state, "/v1/billing_portal/sessions", &form).await {
+        Ok(v) => match v["url"].as_str() {
+            Some(url) => Json(json!({"url": url})).into_response(),
+            None => error(StatusCode::BAD_GATEWAY, "providerError"),
+        },
+        Err(e) => {
+            tracing::warn!(error = %e, "Stripe portal failed");
+            error(StatusCode::BAD_GATEWAY, "providerError")
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct BeginQuery {
+    pub action: Option<String>,
+}
+
+/// `GET /v1/billing/begin?action=upgrade|manage`: the desktop app opens this in the system browser; it sends
+/// the browser to the web app's Settings, which signs in and continues to Stripe.
+pub async fn begin(State(state): State<AppState>, Query(q): Query<BeginQuery>) -> Response {
+    let action = match q.action.as_deref() {
+        Some(a @ ("upgrade" | "manage")) => a,
+        _ => return error(StatusCode::BAD_REQUEST, "badAction"),
+    };
+    if state.config.stripe.secret().is_none() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    }
+    let Some(web) = crate::clerk::web_url(&state.config) else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    };
+    let Some(target) = with_result(&format!("{web}/settings"), action) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+    };
+    let mut r = axum::response::Redirect::to(&target).into_response();
+    r.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    r
+}
+
+/// `POST /v1/billing/webhook`: Stripe events, signed with `STRIPE_WEBHOOK_SECRET`.
+pub async fn webhook(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(secret) = state.config.stripe.webhook() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    };
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let now = chrono::Utc::now().timestamp();
+    if !verify_signature(secret, signature, &body, now, SIGNATURE_TOLERANCE_SECS) {
+        return error(StatusCode::BAD_REQUEST, "badSignature");
+    }
+    let Ok(event) = serde_json::from_slice::<Value>(&body) else {
+        return error(StatusCode::BAD_REQUEST, "badEvent");
+    };
+    match handle_event(&state, &event).await {
+        Ok(()) => Json(json!({"received": true})).into_response(),
+        Err(e) => {
+            // A 5xx makes Stripe retry the event later.
+            tracing::error!(error = %e, event = %event["id"], "Stripe event failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+        }
+    }
+}
+
+async fn handle_event(state: &AppState, event: &Value) -> Result<(), String> {
+    let at = event["created"].as_i64().unwrap_or(0);
+    let object = &event["data"]["object"];
+    match event["type"].as_str().unwrap_or("") {
+        "checkout.session.completed" => {
+            let person = object["client_reference_id"]
+                .as_str()
+                .or_else(|| object["metadata"]["astra_person"].as_str());
+            let (Some(person), Some(customer)) = (person, object["customer"].as_str()) else {
+                return Ok(());
+            };
+            state.billing.link_customer(person, customer).await?;
+            // The subscription events may arrive first or not at all yet: read it now to be sure.
+            if let Some(sub) = object["subscription"].as_str() {
+                let sub = stripe_get(state, &format!("/v1/subscriptions/{sub}")).await?;
+                apply_subscription(state, &sub, at).await?;
+            }
+            Ok(())
+        }
+        "customer.subscription.created"
+        | "customer.subscription.updated"
+        | "customer.subscription.deleted"
+        | "customer.subscription.paused"
+        | "customer.subscription.resumed" => apply_subscription(state, object, at).await,
+        _ => Ok(()),
+    }
+}
+
+fn rfc3339(secs: i64) -> Option<String> {
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// True when the subscription is for the Astra Pro price (any price when none is configured).
+fn has_pro_price(sub: &Value, price: Option<&str>) -> bool {
+    let Some(price) = price else { return true };
+    sub["items"]["data"].as_array().is_some_and(|items| {
+        items
+            .iter()
+            .any(|i| i["price"]["id"].as_str() == Some(price))
+    })
+}
+
+/// The subscription's state for its person, from a Stripe subscription object.
+pub fn subscription_state(
+    person_id: &str,
+    sub: &Value,
+    price: Option<&str>,
+    at: i64,
+) -> Subscription {
+    let status = sub["status"].as_str().unwrap_or("");
+    let pro = PRO_STATUSES.contains(&status) && has_pro_price(sub, price);
+    // Newer Stripe API versions keep the period on each item.
+    let period_end = sub["current_period_end"]
+        .as_i64()
+        .or_else(|| sub["items"]["data"][0]["current_period_end"].as_i64());
+    Subscription {
+        person_id: person_id.into(),
+        customer_id: sub["customer"].as_str().map(str::to_string),
+        subscription_id: sub["id"].as_str().map(str::to_string),
+        tier: if pro { PlanTier::Pro } else { PlanTier::Free },
+        renews_at: if pro {
+            period_end.and_then(rfc3339)
+        } else {
+            None
+        },
+        cancel_at_period_end: pro
+            && (sub["cancel_at_period_end"].as_bool().unwrap_or(false)
+                || sub["cancel_at"].as_i64().is_some()),
+        event_at: at,
+    }
+}
+
+async fn apply_subscription(state: &AppState, sub: &Value, at: i64) -> Result<(), String> {
+    let person = match sub["metadata"]["astra_person"].as_str() {
+        Some(p) => Some(p.to_string()),
+        None => match sub["customer"].as_str() {
+            Some(c) => state.billing.person_of(c).await?,
+            None => None,
+        },
+    };
+    let Some(person) = person else {
+        tracing::warn!(subscription = %sub["id"], "Stripe subscription for no known person");
+        return Ok(());
+    };
+    let next = subscription_state(&person, sub, state.config.stripe.price(), at);
+    let current = state.billing.get(&person).await?;
+    // Someone with two subscriptions: one ending doesn't end Pro while the other is still on.
+    if let Some(c) = &current
+        && c.tier == PlanTier::Pro
+        && next.tier == PlanTier::Free
+        && c.subscription_id.is_some()
+        && c.subscription_id != next.subscription_id
+    {
+        return Ok(());
+    }
+    if !state.billing.record(&next).await? {
+        return Ok(());
+    }
+    let changed = current.is_none_or(|c| c.plan() != next.plan());
+    if changed {
+        publish_plan(state, &next, None).await?;
+    }
+    Ok(())
+}
+
+/// Puts the person's plan into `workspace`, or into every workspace they belong to.
+pub async fn publish_plan(
+    state: &AppState,
+    sub: &Subscription,
+    workspace: Option<&str>,
+) -> Result<(), String> {
+    let workspaces = match workspace {
+        Some(w) => vec![w.to_string()],
+        None => state.directory.workspaces(&sub.person_id).await?,
+    };
+    for ws in workspaces {
+        let hlc = state
+            .clock
+            .lock()
+            .map_err(|_| "poisoned".to_string())?
+            .tick();
+        let op = Op::new(hlc, "server", OpBody::put(sub.plan()));
+        state
+            .hub
+            .append_server_ops(&ws, &[op])
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signatures() {
+        let body = br#"{"id":"evt_1"}"#;
+        let header = sign("whsec_test", body, 1_000);
+        assert!(verify_signature("whsec_test", &header, body, 1_100, 300));
+        // Wrong secret, changed body, too old, or no timestamp.
+        assert!(!verify_signature("whsec_other", &header, body, 1_100, 300));
+        assert!(!verify_signature("whsec_test", &header, b"{}", 1_100, 300));
+        assert!(!verify_signature("whsec_test", &header, body, 1_400, 300));
+        let v1 = header.split(',').nth(1).expect("v1");
+        assert!(!verify_signature("whsec_test", v1, body, 1_000, 300));
+        // Several v1 signatures (a rolled secret): any one matching is enough.
+        let rolled = format!("t=1000,v1=00ff,{v1}");
+        assert!(verify_signature("whsec_test", &rolled, body, 1_000, 300));
+    }
+
+    #[test]
+    fn subscription_states() {
+        let sub = json!({
+            "id": "sub_1", "customer": "cus_1", "status": "active", "cancel_at_period_end": false,
+            "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_767_225_600}]}
+        });
+        let s = subscription_state("p-1", &sub, Some("price_pro"), 5);
+        assert_eq!(s.tier, PlanTier::Pro);
+        assert_eq!(s.renews_at.as_deref(), Some("2026-01-01T00:00:00Z"));
+        assert!(!s.cancel_at_period_end);
+        // Another product's subscription is not Astra Pro.
+        assert_eq!(
+            subscription_state("p-1", &sub, Some("price_other"), 5).tier,
+            PlanTier::Free
+        );
+        // Ended, or never paid: free, with no renewal date.
+        for status in [
+            "canceled",
+            "incomplete",
+            "incomplete_expired",
+            "unpaid",
+            "paused",
+        ] {
+            let mut s2 = sub.clone();
+            s2["status"] = json!(status);
+            let st = subscription_state("p-1", &s2, Some("price_pro"), 5);
+            assert_eq!(st.tier, PlanTier::Free, "{status}");
+            assert_eq!(st.renews_at, None);
+        }
+        let mut cancelling = sub.clone();
+        cancelling["cancel_at_period_end"] = json!(true);
+        assert!(subscription_state("p-1", &cancelling, Some("price_pro"), 5).cancel_at_period_end);
+    }
+}

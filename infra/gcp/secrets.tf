@@ -85,3 +85,31 @@ resource "google_secret_manager_secret_version" "clerk_secret_key" {
   secret      = google_secret_manager_secret.clerk_secret_key[0].id
   secret_data = var.clerk_secret_key
 }
+
+# Astra Pro through Stripe, only when keys are given: the relay starts Checkout and the billing portal with the
+# secret key, and checks Stripe's webhook events with the endpoint's signing secret. Both stay in Secret Manager.
+locals {
+  stripe_values = {
+    STRIPE_SECRET_KEY     = var.stripe_secret_key
+    STRIPE_WEBHOOK_SECRET = var.stripe_webhook_secret
+  }
+  stripe_secrets = toset([for k in keys(local.stripe_values) : k if nonsensitive(local.stripe_values[k] != "")])
+}
+
+resource "google_secret_manager_secret" "stripe" {
+  for_each  = local.stripe_secrets
+  secret_id = "${var.name}-${lower(replace(each.key, "_", "-"))}"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+resource "google_secret_manager_secret_version" "stripe" {
+  for_each    = local.stripe_secrets
+  secret      = google_secret_manager_secret.stripe[each.key].id
+  secret_data = local.stripe_values[each.key]
+}

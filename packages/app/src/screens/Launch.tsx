@@ -14,7 +14,7 @@ import {
   TextInput,
 } from '@astra/ui'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { connectedAgents, missionAgentName, orderedMissions } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
@@ -47,7 +47,21 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   const [goal, setGoal] = useState(initialGoal)
   const [mode, setMode] = useState<MissionMode>('split')
   const [branch, setBranch] = useState('')
-  const [team, setTeam] = useState<TeamRow[]>(() => teamRows(s, 'split'))
+  const [team, setTeamRows] = useState<TeamRow[]>(() => teamRows(s, 'split'))
+  // Until you change the team, it follows the agents that connect meanwhile (Astra Pro's Astra agent connects
+  // itself when the app opens).
+  const [edited, setEdited] = useState(false)
+  const setTeam = (rows: TeamRow[]) => {
+    setEdited(true)
+    setTeamRows(rows)
+  }
+  const connected = connectedAgents(s)
+    .map((a) => a.id)
+    .join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the connected agents change
+  useEffect(() => {
+    if (!edited) setTeamRows(teamRows(s, mode))
+  }, [connected])
   const [managing, setManaging] = useState(false)
   const repo = s.repositories[ui.repoId]
 
@@ -66,7 +80,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
 
   const pickMode = (m: MissionMode) => {
     setMode(m)
-    setTeam(teamRows(s, m))
+    setTeamRows(teamRows(s, m))
   }
 
   const branchPlaceholder = `astra/${slugify(titleFromGoal(goal || 'new mission'))}`

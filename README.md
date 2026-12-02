@@ -94,6 +94,12 @@ now.
   an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
   Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
   through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
+- **Astra Pro (Stripe, $30 a month).** In Stripe, create a recurring $30/month price and a webhook endpoint at
+  `https://<relay>/v1/billing/webhook` for `checkout.session.completed` and `customer.subscription.*`. Start the
+  relay with `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID`.
+  Settings then offers UPGRADE TO PRO and MANAGE BILLING, and a Pro member's Astra agent is turned on by default
+  (it still uses the runner node's own Anthropic key or a local model). For local testing, `stripe listen
+  --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
   - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to

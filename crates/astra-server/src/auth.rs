@@ -194,6 +194,26 @@ impl Directory {
         }
     }
 
+    /// The workspaces a person belongs to.
+    pub async fn workspaces(&self, id: &str) -> Result<Vec<String>, String> {
+        match self {
+            Directory::Memory(m) => Ok(m
+                .lock()
+                .map_err(|_| "poisoned".to_string())?
+                .get(id)
+                .map(|(_, ws)| vec![ws.clone()])
+                .unwrap_or_default()),
+            Directory::Postgres(pool) => sqlx::query_as::<_, (String,)>(
+                "SELECT workspace_id FROM memberships WHERE person_id = $1 ORDER BY workspace_id",
+            )
+            .bind(id)
+            .fetch_all(pool)
+            .await
+            .map(|rows| rows.into_iter().map(|(w,)| w).collect())
+            .map_err(|e| e.to_string()),
+        }
+    }
+
     /// Look a person up.
     pub async fn get(&self, id: &str) -> Option<Person> {
         match self {
@@ -215,7 +235,8 @@ impl Directory {
     }
 }
 
-/// Sign `person` in to `workspace`: record them, emit their `put` op on first sign-in, issue a session.
+/// Sign `person` in to `workspace`: record them, emit their `put` op on first sign-in (and their plan, when
+/// they ever subscribed), issue a session.
 pub async fn sign_in(
     state: &AppState,
     person: Person,
@@ -239,6 +260,16 @@ pub async fn sign_in(
             .append_server_ops(workspace, &[op])
             .await
             .map_err(|e| e.to_string())?;
+    }
+    // Astra Pro: put the person's plan into this workspace, so a workspace they just joined has it too.
+    match state.billing.get(&person.id).await {
+        Ok(Some(sub)) => {
+            if let Err(e) = crate::billing::publish_plan(state, &sub, Some(workspace)).await {
+                tracing::warn!(error = %e, "could not publish the plan at sign-in");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "billing lookup failed at sign-in"),
     }
     let (token, claims) = state
         .jwt

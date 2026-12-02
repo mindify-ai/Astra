@@ -1,6 +1,14 @@
-import { AstraApp, explainSignInError, type HostCapabilities, type Platform, SignIn } from '@astra/app'
+import {
+  AstraApp,
+  explainSignInError,
+  type HostBilling,
+  type HostCapabilities,
+  type Platform,
+  SignIn,
+} from '@astra/app'
 import {
   type AstraClient,
+  billingReturn,
   browserRedirect,
   clearSession,
   demoSeed,
@@ -11,6 +19,7 @@ import {
   noTelemetry,
   PostHogTelemetry,
   RelayAuth,
+  RelayBilling,
   RemoteClient,
   type Session,
   type SshHost,
@@ -32,6 +41,17 @@ const clerkKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 const handoff = params.get('astraHandoff')
   ? { redirect: params.get('astraHandoff') ?? '', challenge: params.get('astraChallenge') ?? '' }
   : null
+
+/**
+ * Back from Stripe (`success`, `cancelled`), or sent by the desktop app's UPGRADE / MANAGE link (`upgrade`,
+ * `manage`). Taken out of the address bar so a reload doesn't repeat it.
+ */
+const billingReturned = billingReturn(location.search)
+if (billingReturned) {
+  const clean = new URL(location.href)
+  clean.searchParams.delete('astraBilling')
+  history.replaceState(history.state, '', clean.toString())
+}
 
 /** `?platform=mac|windows|linux|ios|android` previews another platform's chrome (design review, screenshots). */
 function platformFromUrl(): Platform {
@@ -63,6 +83,7 @@ function Workspace({
   ssh,
   syncServer,
   membership,
+  billing,
 }: {
   client: AstraClient
   onSignOut?: () => void
@@ -72,11 +93,13 @@ function Workspace({
   syncServer?: string
   /** The Astra account signed in with, if any (shown in Settings). */
   membership?: HostCapabilities['membership']
+  /** Astra Pro through the relay's Stripe billing. */
+  billing?: HostBilling
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
   const host = useMemo(
-    () => ({ signOut: onSignOut, ssh, syncServer, membership, appVersion: __ASTRA_VERSION__ }),
-    [onSignOut, ssh, syncServer, membership],
+    () => ({ signOut: onSignOut, ssh, syncServer, membership, billing, appVersion: __ASTRA_VERSION__ }),
+    [onSignOut, ssh, syncServer, membership, billing],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -138,6 +161,17 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
         : null,
     [session, relay],
   )
+  // Stripe's pages, in this tab; they come back to where you were (Settings).
+  const billing = useMemo<HostBilling | undefined>(() => {
+    if (!session) return undefined
+    const relayBilling = new RelayBilling(relay, session.token)
+    const back = () => `${location.origin}${location.pathname}`
+    return {
+      upgrade: async () => location.assign(await relayBilling.checkout(back())),
+      manage: async () => location.assign(await relayBilling.portal(back())),
+      returned: billingReturned,
+    }
+  }, [session, relay])
   const hostMembership = useMemo(
     () => (membership?.signedIn ? { email: membership.email, manage: membership.manage } : undefined),
     [membership?.signedIn, membership?.email, membership?.manage],
@@ -180,6 +214,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       client={client}
       syncServer={relay}
       membership={hostMembership}
+      billing={billing}
       onSignOut={() => {
         if (client instanceof RemoteClient) {
           client.close()

@@ -260,12 +260,16 @@ async fn memory_backend_sync_converges_routes_and_replays() {
     sync_scenario(dev_config(), "n-desk").await;
 }
 
+/// The Postgres tests share one database and truncate it: one at a time.
+static POSTGRES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_backend_sync_converges_routes_and_replays() {
     let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
         eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
         return;
     };
+    let _db = POSTGRES.lock().await;
     let pool = sqlx::PgPool::connect(&url).await.expect("connect");
     astra_server::pg::migrate(&pool).await.expect("migrate");
     sqlx::query("TRUNCATE ops, nodes, memberships, people, workspaces CASCADE")
@@ -1216,4 +1220,321 @@ async fn clerk_tokens_become_astra_sessions() {
     .await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["session"]["person"]["id"], "p-ck-user_mail");
+}
+
+/// The `plan` entities in a workspace's log, oldest first.
+async fn plans_in(s: &Server, workspace: &str) -> Vec<Plan> {
+    s.state
+        .hub
+        .log()
+        .since(workspace, 0, 10_000)
+        .await
+        .expect("log")
+        .into_iter()
+        .filter_map(|(_, op)| match op.body {
+            OpBody::Put {
+                entity: Entity::Plan(p),
+            } => Some(p),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn memory_backend_stripe_billing_turns_astra_pro_on_and_off() {
+    billing_scenario(dev_config()).await;
+}
+
+#[tokio::test]
+async fn postgres_backend_stripe_billing_turns_astra_pro_on_and_off() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query("TRUNCATE subscriptions, ops, nodes, memberships, people, workspaces CASCADE")
+        .execute(&pool)
+        .await
+        .expect("truncate");
+    billing_scenario(ServerConfig {
+        database_url: Some(url),
+        ..dev_config()
+    })
+    .await;
+    let row: (String, Option<String>, String) =
+        sqlx::query_as("SELECT person_id, customer_id, tier FROM subscriptions")
+            .fetch_one(&pool)
+            .await
+            .expect("row");
+    assert_eq!(
+        row,
+        ("p-dev-mark".into(), Some("cus_1".into()), "free".into())
+    );
+}
+
+/// Checkout, signed webhooks, the portal, the server-only plan, and the desktop's upgrade link.
+async fn billing_scenario(base: ServerConfig) {
+    use wiremock::matchers::{body_string_contains, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let stripe = MockServer::start().await;
+    let s = start(ServerConfig {
+        allowed_origins: Some(vec!["https://app.example.com".into()]),
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            api_base: stripe.uri(),
+        },
+        ..base
+    })
+    .await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let post = |path: &str, body: Value, auth: bool| {
+        let mut r = http.post(format!("{}{path}", s.http)).json(&body);
+        if auth {
+            r = r.bearer_auth(&token);
+        }
+        r.send()
+    };
+    let back = json!({"returnUrl": "https://app.example.com/settings"});
+
+    // Checkout needs a session and a return address on an allowed origin.
+    let r = post("/v1/billing/checkout", back.clone(), false)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 401);
+    let r = post(
+        "/v1/billing/checkout",
+        json!({"returnUrl": "https://evil.example.com/"}),
+        true,
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 400);
+
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(header("authorization", "Bearer sk_test_relay"))
+        .and(body_string_contains("mode=subscription"))
+        .and(body_string_contains(
+            "line_items%5B0%5D%5Bprice%5D=price_pro",
+        ))
+        .and(body_string_contains("client_reference_id=p-dev-mark"))
+        .and(body_string_contains(
+            "subscription_data%5Bmetadata%5D%5Bastra_person%5D=p-dev-mark",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"}),
+            ),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = post("/v1/billing/checkout", back.clone(), true)
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_1");
+
+    // No customer yet: nothing to manage.
+    let r = post("/v1/billing/portal", back.clone(), true)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 404);
+
+    let webhook = |event: Value, secret: &str| {
+        let body = event.to_string();
+        let sig =
+            astra_server::billing::sign(secret, body.as_bytes(), chrono::Utc::now().timestamp());
+        http.post(format!("{}/v1/billing/webhook", s.http))
+            .header("stripe-signature", sig)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    let subscription = |status: &str, created: i64, kind: &str| {
+        json!({
+            "id": format!("evt_{created}"), "type": kind, "created": created,
+            "data": {"object": {
+                "id": "sub_1", "object": "subscription", "customer": "cus_1", "status": status,
+                "cancel_at_period_end": false, "cancel_at": null,
+                "metadata": {"astra_person": "p-dev-mark"},
+                "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_798_761_600}]}
+            }}
+        })
+    };
+
+    // A forged event (wrong secret) changes nothing.
+    let r = webhook(
+        subscription("active", 100, "customer.subscription.created"),
+        "whsec_wrong",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 400);
+    assert!(plans_in(&s, "ws-dev").await.is_empty());
+
+    // Subscribed: Astra Pro, put into the person's workspace by the server.
+    let r = webhook(
+        subscription("active", 100, "customer.subscription.created"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    let plans = plans_in(&s, "ws-dev").await;
+    assert_eq!(
+        plans.last(),
+        Some(&Plan {
+            id: "p-dev-mark".into(),
+            person_id: "p-dev-mark".into(),
+            tier: PlanTier::Pro,
+            renews_at: Some("2027-01-01T00:00:00Z".into()),
+            cancel_at_period_end: false,
+        })
+    );
+    let ops = s
+        .state
+        .hub
+        .log()
+        .since("ws-dev", 0, 10_000)
+        .await
+        .expect("log");
+    assert!(ops.iter().any(|(_, op)| matches!(
+        &op.body,
+        OpBody::Put {
+            entity: Entity::Plan(_)
+        }
+    ) && op.actor == "server"));
+
+    // Already Pro: no second checkout; the portal opens for the linked customer.
+    let r = post("/v1/billing/checkout", back.clone(), true)
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 409);
+    Mock::given(method("POST"))
+        .and(path("/v1/billing_portal/sessions"))
+        .and(body_string_contains("customer=cus_1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"url": "https://billing.stripe.com/p/session/1"})),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = post("/v1/billing/portal", back.clone(), true)
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://billing.stripe.com/p/session/1");
+
+    // An older event delivered late does not undo the newer state.
+    let r = webhook(
+        subscription("incomplete", 50, "customer.subscription.updated"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    assert_eq!(plans_in(&s, "ws-dev").await.len(), 1);
+
+    // A client can never write a plan through the relay, not even its own.
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello =
+        json!({"t":"hello","workspaceId":"ws-dev","nodeId":"n-web","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    assert!(next_frame(&mut sock, "welcome").await.is_some());
+    let forged = json!({"id":"01JPLANFORGED0000000000000","hlc":"0001900000000000:000000:n-web",
+        "actor":"p-dev-mark","body":{"type":"patch","entityKind":"plan","id":"p-dev-mark",
+        "fields":{"tier":"pro"}}});
+    sock.send(Message::Text(
+        json!({"t":"push","ops":[forged]}).to_string().into(),
+    ))
+    .await
+    .expect("push");
+    let err = next_frame(&mut sock, "error").await.expect("error frame");
+    assert!(
+        err["message"]
+            .as_str()
+            .expect("message")
+            .contains("only the server writes plans")
+    );
+
+    // Signing in again puts the plan into the workspace again.
+    dev_session(&s, "Mark").await;
+    assert_eq!(plans_in(&s, "ws-dev").await.len(), 2);
+
+    // Cancelled: back to free.
+    let r = webhook(
+        subscription("canceled", 200, "customer.subscription.deleted"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    let last = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(last.tier, PlanTier::Free);
+    assert_eq!(last.renews_at, None);
+
+    // The desktop app's upgrade link goes to the web app.
+    let r = http
+        .get(format!("{}/v1/billing/begin?action=upgrade", s.http))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 303);
+    assert_eq!(
+        r.headers()["location"],
+        "https://app.example.com/settings?astraBilling=upgrade"
+    );
+    let r = http
+        .get(format!("{}/v1/billing/begin?action=steal", s.http))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 400);
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn billing_without_stripe_is_not_configured() {
+    let s = start(dev_config()).await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token");
+    let http = reqwest::Client::new();
+    let r = http
+        .post(format!("{}/v1/billing/checkout", s.http))
+        .bearer_auth(token)
+        .json(&json!({"returnUrl": "http://127.0.0.1:5173/"}))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 503);
+    let body: Value = r.json().await.expect("json");
+    assert_eq!(body["error"], "notConfigured");
+    let r = http
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .body("{}")
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 503);
+    let _ = s.shutdown.send(true);
 }

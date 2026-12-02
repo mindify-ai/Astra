@@ -107,6 +107,26 @@ variable "clerk_secret_key" {
   sensitive   = true
 }
 
+variable "stripe_secret_key" {
+  description = "Stripe secret key (sk_live_… or sk_test_…, or a restricted key with Checkout, billing portal and subscription read access): turns on Astra Pro ($30 a month). Kept in Secret Manager. Empty: no billing."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  description = "Signing secret (whsec_…) of the Stripe webhook endpoint https://<sync_domain>/v1/billing/webhook, sending checkout.session.completed and customer.subscription.*. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "stripe_pro_price_id" {
+  description = "The Astra Pro price in Stripe (price_…): $30 a month, recurring."
+  type        = string
+  default     = ""
+}
+
 variable "gitlab_oauth_client_id" {
   description = "GitLab OAuth app client id for device-flow sign-in (empty disables GitLab sign-in)."
   type        = string
