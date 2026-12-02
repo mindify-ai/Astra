@@ -21,6 +21,20 @@ resource "google_secret_manager_secret_iam_member" "relay_github" {
   member    = google_service_account.relay.member
 }
 
+resource "google_secret_manager_secret_iam_member" "relay_clerk" {
+  count     = local.clerk_backend_api ? 1 : 0
+  secret_id = google_secret_manager_secret.clerk_secret_key[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.relay.member
+}
+
+resource "google_secret_manager_secret_iam_member" "relay_stripe" {
+  for_each  = local.stripe_secrets
+  secret_id = google_secret_manager_secret.stripe[each.key].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.relay.member
+}
+
 resource "google_project_iam_member" "relay" {
   for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent"])
   project  = var.project_id
@@ -101,6 +115,33 @@ resource "google_cloud_run_v2_service" "relay" {
       }
 
       dynamic "env" {
+        for_each = local.clerk_backend_api ? ["CLERK_SECRET_KEY"] : []
+        content {
+          name = env.value
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.clerk_secret_key[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      # Astra Pro: Stripe's keys, from Secret Manager.
+      dynamic "env" {
+        for_each = local.stripe_secrets
+        content {
+          name = env.value
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.stripe[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
         for_each = local.github_redirect_flow ? ["GITHUB_CLIENT_SECRET"] : []
         content {
           name = env.value
@@ -125,8 +166,10 @@ resource "google_cloud_run_v2_service" "relay" {
 
       dynamic "env" {
         for_each = { for k, v in {
-          GITHUB_CLIENT_ID = var.github_oauth_client_id
-          GITLAB_CLIENT_ID = var.gitlab_oauth_client_id
+          GITHUB_CLIENT_ID      = var.github_oauth_client_id
+          GITLAB_CLIENT_ID      = var.gitlab_oauth_client_id
+          CLERK_PUBLISHABLE_KEY = var.clerk_publishable_key
+          STRIPE_PRO_PRICE_ID   = var.stripe_pro_price_id
         } : k => v if v != "" }
         content {
           name  = env.key

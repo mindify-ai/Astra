@@ -75,6 +75,14 @@ run "secure_defaults" {
     error_message = "No GitHub client secret unless one is given (the device flow only)."
   }
   assert {
+    condition     = length(google_secret_manager_secret.clerk_secret_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "CLERK_")]) == 0
+    error_message = "No Clerk settings unless they are given (GitHub sign-in only)."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret.stripe) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "STRIPE_")]) == 0
+    error_message = "No Stripe settings unless they are given (no Astra Pro billing)."
+  }
+  assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
     error_message = "The relay must know its public URL for the GitHub callback."
   }
@@ -115,6 +123,59 @@ run "github_one_click_sign_in" {
   assert {
     condition     = length(google_secret_manager_secret_iam_member.relay_github) == 1
     error_message = "The relay's service account can read the client secret."
+  }
+}
+
+run "clerk_accounts" {
+  command = plan
+
+  variables {
+    clerk_publishable_key = "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k"
+    clerk_secret_key      = "not-a-real-secret"
+  }
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "CLERK_PUBLISHABLE_KEY" && e.value == "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k"]) == 1
+    error_message = "The relay gets the publishable key, to find the Clerk instance."
+  }
+  assert {
+    condition     = google_secret_manager_secret.clerk_secret_key[0].secret_id == "astra-clerk-secret-key"
+    error_message = "The Clerk secret key is kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "CLERK_SECRET_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the Clerk secret key from Secret Manager, never from a plain env value."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_clerk) == 1
+    error_message = "The relay's service account can read the Clerk secret key."
+  }
+}
+
+run "astra_pro_billing" {
+  command = plan
+
+  variables {
+    stripe_secret_key     = "not-a-real-secret"
+    stripe_webhook_secret = "not-a-real-secret-either"
+    stripe_pro_price_id   = "price_example"
+  }
+
+  assert {
+    condition     = toset([for s in google_secret_manager_secret.stripe : s.secret_id]) == toset(["astra-stripe-secret-key", "astra-stripe-webhook-secret"])
+    error_message = "Both Stripe secrets are kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "STRIPE_") && e.name != "STRIPE_PRO_PRICE_ID" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 2
+    error_message = "The relay reads the Stripe keys from Secret Manager, never from plain env values."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_PRO_PRICE_ID" && e.value == "price_example"]) == 1
+    error_message = "The relay gets the Astra Pro price."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_stripe) == 2
+    error_message = "The relay's service account can read both Stripe secrets."
   }
 }
 

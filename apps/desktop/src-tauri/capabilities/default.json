@@ -20,6 +20,15 @@
       "allow": [
         {
           "url": "https://github.com/*"
+        },
+        {
+          "url": "https://*/v1/auth/clerk/begin*"
+        },
+        {
+          "url": "http://127.0.0.1:*/v1/auth/clerk/begin*"
+        },
+        {
+          "url": "http://localhost:*/v1/auth/clerk/begin*"
         }
       ]
     }

@@ -273,6 +273,8 @@ dependencies = [
  "clap",
  "futures",
  "getrandom 0.4.3",
+ "hex",
+ "hmac",
  "jsonwebtoken",
  "reqwest",
  "serde",

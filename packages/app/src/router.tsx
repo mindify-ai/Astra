@@ -6,7 +6,9 @@ import {
   createRouter,
   Outlet,
   type RouterHistory,
+  useNavigate,
 } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { useAstraState, usePlatform } from './context'
 import {
   MobileAgents,
@@ -31,10 +33,12 @@ import { PeopleDialog } from './screens/People'
 import { Remotes } from './screens/Remotes'
 import { Repo } from './screens/Repo'
 import { Review } from './screens/Review'
+import { MobileSettings, Settings } from './screens/Settings'
 import { Thread } from './screens/Thread'
 import { Welcome } from './screens/Welcome'
 import { CommandPalette } from './shell/CommandPalette'
 import { MiniBrowser } from './shell/MiniBrowser'
+import { TelemetryBridge } from './shell/TelemetryBridge'
 import { WithTerminal } from './shell/Terminal'
 
 const rootRoute = createRootRoute({
@@ -46,9 +50,28 @@ const rootRoute = createRootRoute({
       <MiniBrowser />
       <PeopleDialog />
       <CommandPalette />
+      <TelemetryBridge />
+      <SettingsShortcut />
     </>
   ),
 })
+
+/** ⌘, (macOS) or Ctrl+, (elsewhere) opens Settings from any screen, as in other desktop apps. */
+function SettingsShortcut() {
+  const { platform } = usePlatform()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const mac = platform === 'mac' || platform === 'ios'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ',' || e.altKey || e.shiftKey || !(mac ? e.metaKey : e.ctrlKey)) return
+      e.preventDefault()
+      void navigate({ to: '/settings' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [platform, navigate])
+  return null
+}
 
 /** Renders the phone screen on phones (and narrow web), the desktop screen otherwise. */
 function Adaptive({ desktop, mobile }: { desktop: React.ReactNode; mobile: React.ReactNode }) {
@@ -174,6 +197,12 @@ const remotesRoute = createRoute({
   },
 })
 
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: () => <Adaptive desktop={<Settings />} mobile={<MobileSettings />} />,
+})
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   welcomeRoute,
@@ -192,6 +221,7 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   peopleRoute,
   remotesRoute,
+  settingsRoute,
 ])
 
 export type HistoryKind = 'browser' | 'hash' | { memory: string }

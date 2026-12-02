@@ -18,7 +18,7 @@ exclude = ["apps/desktop/src-tauri"]
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
-license = "UNLICENSED"
+license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/mindify-ai/Astra"
 rust-version = "1.88"
 
@@ -78,6 +78,7 @@ mdns-sd = "0.22"
 snow = "0.10"
 keyring = "4"
 sha2 = "0.11"
+hmac = "0.13"
 hex = "0.4"
 base64 = "0.23"
 getrandom = "0.4"

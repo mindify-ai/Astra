@@ -34,7 +34,7 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 | `main.tf`     | Required Google APIs                                                                                                                  |
 | `network.tf`  | VPC, Cloud Run subnet, private services access for Cloud SQL                                                                          |
 | `database.tf` | Cloud SQL Postgres 17: private IP, `ENCRYPTED_ONLY`, point-in-time recovery, 14 backups, optional HA                                  |
-| `secrets.tf`  | Secret Manager: database URL and JWT signing secret (generated)                                                                       |
+| `secrets.tf`  | Secret Manager: database URL and JWT signing secret (generated); GitHub, Clerk and Stripe secrets when given                          |
 | `registry.tf` | Artifact Registry for images, with a cleanup policy                                                                                   |
 | `relay.tf`    | Cloud Run v2 service, its least-privilege service account, and health probes (`/readyz` startup, `/healthz` liveness)                 |
 | `web.tf`      | Website bucket (SPA fallback to `index.html`), CDN backend bucket, security headers (HSTS, no framing)                                |

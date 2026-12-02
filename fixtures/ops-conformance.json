@@ -790,6 +790,68 @@
           }
         }
       ]
+    },
+    {
+      "name": "plan: the relay's latest subscription state wins (Astra Pro, then cancelled at period end, then ended)",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000PL01",
+          "hlc": "0001732180000100:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "plan",
+              "id": "p-mark",
+              "personId": "p-mark",
+              "tier": "pro",
+              "renewsAt": "2026-12-21T08:30:00Z",
+              "cancelAtPeriodEnd": false
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000PL02",
+          "hlc": "0001732180000200:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "patch",
+            "entityKind": "plan",
+            "id": "p-mark",
+            "fields": {
+              "cancelAtPeriodEnd": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000PL03",
+          "hlc": "0001732180000300:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "plan",
+              "id": "p-mark",
+              "personId": "p-mark",
+              "tier": "free",
+              "renewsAt": null,
+              "cancelAtPeriodEnd": false
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "plan",
+          "id": "p-mark",
+          "fields": {
+            "tier": "free",
+            "renewsAt": null,
+            "cancelAtPeriodEnd": false
+          }
+        }
+      ]
     }
   ],
   "rules": [

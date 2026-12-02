@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use astra_protocol::{ClientFrame, Op, OpBody, Presence, ServerFrame};
+use astra_protocol::{ClientFrame, EntityKind, Op, OpBody, Presence, ServerFrame};
 use futures::{Sink, SinkExt, Stream, StreamExt};
 use tokio::sync::mpsc;
 
@@ -309,7 +309,8 @@ impl Hub {
         }
     }
 
-    /// Rejects ops whose `actor` the connection may not claim (see [`Principal::person`]).
+    /// Rejects ops whose `actor` the connection may not claim (see [`Principal::person`]), and any op that
+    /// writes a `plan`: plans come from billing, through [`Hub::append_server_ops`] only.
     fn check_actors(&self, conn: ConnId, ops: &[Op]) -> Result<()> {
         let (person, node) = {
             let inner = self.lock()?;
@@ -323,6 +324,12 @@ impl Hub {
             return Ok(());
         };
         for op in ops {
+            if writes_plan(&op.body) {
+                return Err(SyncError::Protocol(format!(
+                    "op {} writes a plan; only the server writes plans",
+                    op.id
+                )));
+            }
             let allowed = match op.body {
                 OpBody::Command { .. } => op.actor == person,
                 _ => op.actor == person || node.as_deref() == Some(op.actor.as_str()),
@@ -530,5 +537,16 @@ impl Connector for HubConnector {
             sink: Box::pin(c_tx.sink_map_err(|_| SyncError::Closed)),
             stream: Box::pin(s_rx.map(Ok)),
         })
+    }
+}
+
+/// True when `body` puts, patches or deletes a `plan` (a person's paid plan, which only the server writes).
+fn writes_plan(body: &OpBody) -> bool {
+    match body {
+        OpBody::Put { entity } => entity.kind() == EntityKind::Plan,
+        OpBody::Patch { entity_kind, .. } | OpBody::Delete { entity_kind, .. } => {
+            *entity_kind == EntityKind::Plan
+        }
+        OpBody::Command { .. } | OpBody::CommandResult { .. } => false,
     }
 }

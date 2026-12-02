@@ -212,6 +212,22 @@ export interface RunnerNode {
   startedAt: Timestamp
 }
 
+export type PlanTier = 'free' | 'pro'
+
+/**
+ * A person's Astra plan; `pro` is Astra Pro (the paid membership, $30 a month), which turns the Astra agent on by
+ * default. Only the relay writes it, from Stripe; the id is the person's id.
+ */
+export interface Plan {
+  kind: 'plan'
+  id: Id
+  personId: Id
+  tier: PlanTier
+  /** When the paid period ends: it renews then, unless `cancelAtPeriodEnd`. Null on the free tier. */
+  renewsAt: Timestamp | null
+  cancelAtPeriodEnd: boolean
+}
+
 export type Entity =
   | Person
   | Repository
@@ -226,6 +242,7 @@ export type Entity =
   | Membership
   | AgentType
   | RunnerNode
+  | Plan
 
 export type EntityKind = Entity['kind']
 export type EntityOf<K extends EntityKind> = Extract<Entity, { kind: K }>
@@ -253,6 +270,7 @@ export interface State {
   memberships: Record<Id, Membership>
   agentTypes: Record<Id, AgentType>
   nodes: Record<Id, RunnerNode>
+  plans: Record<Id, Plan>
   presence: Presence[]
 }
 
@@ -313,4 +331,5 @@ export const collectionOf = {
   membership: 'memberships',
   agentType: 'agentTypes',
   node: 'nodes',
+  plan: 'plans',
 } as const satisfies Record<EntityKind, keyof State>

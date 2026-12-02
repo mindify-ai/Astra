@@ -45,6 +45,8 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
         return account.signIn(local ? '' : (base ?? ''), session)
       }}
       header={<AppHeader border={false} byline="BY MINDIFY AI" />}
+      // With a sync server: an Astra account (sign up or log in in the browser), or GitHub through the server.
+      member={typed && auth?.memberSignIn ? { kind: 'browser' } : undefined}
       localAction={
         <Link to="/setup/repo" search={{ source: 'local' }} className={buttonClass('outline', 'lg')}>
           Open a local folder

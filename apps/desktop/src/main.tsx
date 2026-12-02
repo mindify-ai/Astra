@@ -1,10 +1,14 @@
 import { AstraApp, type HostAccount, type Platform } from '@astra/app'
 import {
+  billingBeginUrl,
   isTauri,
   MockClient,
+  noTelemetry,
+  PostHogTelemetry,
   RelayAuth,
   starterSeed,
   TauriClient,
+  type Telemetry,
   tauriAgentSecrets,
   tauriFiles,
   tauriGit,
@@ -38,6 +42,17 @@ function detectPlatform(): Platform {
   return 'linux'
 }
 
+/** Usage data goes to PostHog when the build has a key; the person can turn it off in Settings. */
+function createTelemetry(platform: Platform): Telemetry {
+  const key = import.meta.env.VITE_POSTHOG_KEY
+  if (!key) return noTelemetry
+  return new PostHogTelemetry({
+    key,
+    host: import.meta.env.VITE_POSTHOG_HOST,
+    superProperties: { app: isTauri() ? 'desktop' : 'desktop-browser', platform, version: __ASTRA_VERSION__ },
+  })
+}
+
 const root = createRoot(document.getElementById('root')!)
 
 // The Vite dev server (:1420) can also be opened in a plain browser, where there is no Tauri bridge
@@ -46,7 +61,13 @@ if (!isTauri()) {
   console.info('Astra: not running inside the Tauri shell; using an in-browser workspace.')
   root.render(
     <StrictMode>
-      <AstraApp client={new MockClient({ seed: starterSeed })} platform={detectPlatform()} history="hash" />
+      <AstraApp
+        client={new MockClient({ seed: starterSeed })}
+        platform={detectPlatform()}
+        history="hash"
+        host={{ appVersion: __ASTRA_VERSION__ }}
+        telemetry={createTelemetry(detectPlatform())}
+      />
     </StrictMode>,
   )
 } else {
@@ -57,6 +78,7 @@ function startNode() {
   const client = new TauriClient()
   const platform = detectPlatform()
   const desktop = platform !== 'ios' && platform !== 'android'
+  const telemetry = createTelemetry(platform)
   client.ready
     .then(() => {
       const signedIn = client.info?.account ?? null
@@ -73,6 +95,7 @@ function startNode() {
             tauriLoopback((url) => void openUrl(url)),
           ),
         signIn: async (server, session) => {
+          telemetry.capture('signed_in', { app: 'desktop', sync: !!server })
           if (server) return TauriClient.signIn(server, session)
           // Signed in with GitHub on this machine: reopen on your repositories, with the account loaded.
           location.hash = '#/setup/repo?source=github'
@@ -87,6 +110,7 @@ function startNode() {
             client={client}
             platform={platform}
             history="hash"
+            telemetry={telemetry}
             windowActions={{
               onClose: () => void TauriClient.windowAction('close'),
               onMinimize: () => void TauriClient.windowAction('minimize'),
@@ -108,6 +132,13 @@ function startNode() {
                   .catch(() => {})
               },
               account,
+              // Astra Pro: Stripe's pages open in the browser, through the web app (signed in to a sync server).
+              billing: signedIn
+                ? {
+                    upgrade: async () => void openUrl(billingBeginUrl(signedIn.server, 'upgrade')),
+                    manage: async () => void openUrl(billingBeginUrl(signedIn.server, 'manage')),
+                  }
+                : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               terminal: desktop ? tauriTerminal : undefined,
@@ -117,6 +148,7 @@ function startNode() {
               agentSecrets: desktop ? tauriAgentSecrets : undefined,
               // A local-only workspace syncs through the one host it is connected to: one SSH host at a time.
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
+              appVersion: __ASTRA_VERSION__,
             }}
           />
         </StrictMode>,
