@@ -304,6 +304,14 @@
       "startedAt": "2026-11-20T19:04:00Z"
     },
     {
+      "kind": "plan",
+      "id": "p-mark",
+      "personId": "p-mark",
+      "tier": "pro",
+      "renewsAt": "2026-12-21T08:30:00Z",
+      "cancelAtPeriodEnd": false
+    },
+    {
       "kind": "mission",
       "id": "m-014",
       "number": 14,

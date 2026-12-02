@@ -1,11 +1,15 @@
 import {
+  ASTRA_AGENT_ID,
   type AstraClient,
   type Auth,
+  type BillingReturn,
   type Connectivity,
+  enableAstraAgent,
   type FilesHost,
   type GitHost,
   type GithubHost,
   instrumentClient,
+  isPro,
   noTelemetry,
   type Person,
   type Session,
@@ -154,6 +158,18 @@ export interface HostCapabilities {
     /** Opens the account's own page: profile, email, password, connected accounts, sessions. */
     manage: () => void
   }
+  /** Astra Pro through the sync server's Stripe billing (signed in to a sync server). */
+  billing?: HostBilling
+}
+
+/** Subscribing to Astra Pro and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
+export interface HostBilling {
+  /** Goes to Stripe Checkout for Astra Pro; rejects with a `BillingError` when it can't. */
+  upgrade: () => Promise<void>
+  /** Goes to Stripe's billing portal (card, invoices, cancel); rejects with a `BillingError` when it can't. */
+  manage: () => Promise<void>
+  /** What this page load came back from (Stripe's checkout, or the desktop app's link), if anything. */
+  returned?: BillingReturn | null
 }
 
 const noHost: HostCapabilities = {}
@@ -241,6 +257,27 @@ function useDocumentTheme(theme: Theme) {
   }, [theme])
 }
 
+/**
+ * Astra Pro turns the Astra agent on by default: the first time this device sees the signed-in person on Pro
+ * with the agent never connected, it connects it. Once per workspace and person on each device, so someone who
+ * later leaves it off keeps it off.
+ */
+function useAstraAgentForPro(client: AstraClient) {
+  // A string, so the snapshot stays stable between unrelated changes.
+  const due = useSyncExternalStore(client.subscribe, () => {
+    const s = client.getState()
+    if (!isPro(s) || s.agents[ASTRA_AGENT_ID]?.status === 'connected') return ''
+    return `astra.proAgent:${s.workspaceId}:${s.me}`
+  })
+  useEffect(() => {
+    if (!due || readStored(due)) return
+    writeStored(due, 'on')
+    void enableAstraAgent(client).catch(() => {
+      /* the Connect screen shows the agent's state and lets the person try again */
+    })
+  }, [due, client])
+}
+
 export function AstraProvider({
   client: rawClient,
   platform,
@@ -272,6 +309,7 @@ export function AstraProvider({
       },
     }
   }, [rawHost, telemetry])
+  useAstraAgentForPro(client)
   const narrow = useNarrow()
   const info = useMemo<PlatformInfo>(() => {
     const mobile = platform === 'ios' || platform === 'android'

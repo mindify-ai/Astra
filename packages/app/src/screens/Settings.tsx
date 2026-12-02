@@ -1,3 +1,4 @@
+import { ASTRA_AGENT_ID, ASTRA_PRO, explainBillingError } from '@astra/client'
 import {
   Avatar,
   Button,
@@ -15,7 +16,7 @@ import {
   TextArea,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   useAstraState,
   useClient,
@@ -172,6 +173,107 @@ function AccountSection({ mobile }: { mobile?: boolean }) {
             Sign out
           </Button>
         ) : null}
+      </div>
+    </Section>
+  )
+}
+
+// ── Astra Pro ──────────────────────────────────────────────────────────────
+
+const agentState = {
+  connected: { tone: 'success', label: 'Connected' },
+  settingUp: { tone: 'working', label: 'Setting up' },
+  notConnected: { tone: 'idle', label: 'Not connected' },
+  offline: { tone: 'idle', label: 'Offline' },
+} as const
+
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+
+type PlanNote = { tone: 'success' | 'idle' | 'danger'; text: string }
+
+/** The desktop app's UPGRADE or MANAGE link continues here once per page load. */
+let continued = false
+
+function PlanSection({ mobile }: { mobile?: boolean }) {
+  const s = useAstraState()
+  const host = useHost()
+  const telemetry = useTelemetry()
+  const plan = s.plans[s.me]
+  const pro = plan?.tier === 'pro'
+  const agent = s.agents[ASTRA_AGENT_ID]
+  const billing = host.billing
+  const size = mobile ? 'touch' : 'sm'
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<PlanNote | null>(() =>
+    billing?.returned === 'success'
+      ? { tone: 'success', text: 'Thanks! Astra Pro turns on as soon as Stripe confirms the payment.' }
+      : billing?.returned === 'cancelled'
+        ? { tone: 'idle', text: 'Checkout cancelled. Nothing was charged.' }
+        : null,
+  )
+  const go = (action: 'upgrade' | 'manage') => {
+    if (!billing) return
+    setBusy(true)
+    setNote(null)
+    telemetry.capture('billing_opened', { action })
+    billing[action]().then(
+      () => setBusy(false),
+      (e: unknown) => {
+        setBusy(false)
+        setNote({ tone: 'danger', text: explainBillingError(e) })
+      },
+    )
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the link this page was opened with
+  useEffect(() => {
+    const action = billing?.returned
+    if (continued || (action !== 'upgrade' && action !== 'manage')) return
+    continued = true
+    go(action)
+  }, [])
+  const status = agentState[agent?.status ?? 'notConnected']
+
+  return (
+    <Section id="plan" title={ASTRA_PRO.name}>
+      <p className="m-0 text-ink-muted">
+        {pro
+          ? 'Your Astra agent is on by default and joins new missions. It runs on your runner node, with its own keys or a local model.'
+          : `${ASTRA_PRO.name} is ${ASTRA_PRO.price} a ${ASTRA_PRO.interval}. It turns the Astra agent on by default, so it joins every new mission.`}
+      </p>
+      <KVList
+        dense
+        items={[
+          {
+            k: 'Plan',
+            v: pro ? <Status tone="success">{ASTRA_PRO.name}</Status> : <Status tone="idle">Free</Status>,
+          },
+          { k: 'Price', v: `${ASTRA_PRO.price} a ${ASTRA_PRO.interval}` },
+          ...(pro && plan?.renewsAt
+            ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]
+            : []),
+          { k: 'Astra agent', v: <Status tone={status.tone}>{status.label}</Status> },
+        ]}
+      />
+      <div className="flex flex-wrap gap-3">
+        {billing && !pro ? (
+          <Button size={size} disabled={busy} onClick={() => go('upgrade')}>
+            Upgrade to Pro
+          </Button>
+        ) : null}
+        {billing && plan ? (
+          <Button variant="outline" size={size} disabled={busy} onClick={() => go('manage')}>
+            Manage billing
+          </Button>
+        ) : null}
+        {agent?.status !== 'connected' ? (
+          <Link to="/agents" className={buttonClass('text', size)}>
+            Set up the Astra agent
+          </Link>
+        ) : null}
+      </div>
+      <div role="status" className="min-h-5 text-[13px]">
+        {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
     </Section>
   )
@@ -478,6 +580,7 @@ function AboutSection() {
 
 const SECTIONS = [
   { id: 'account', label: 'Account' },
+  { id: 'plan', label: ASTRA_PRO.name },
   { id: 'appearance', label: 'Appearance' },
   { id: 'workbench', label: 'Workbench' },
   { id: 'privacy', label: 'Usage data' },
@@ -518,6 +621,7 @@ export function Settings() {
             </p>
           </div>
           <AccountSection />
+          <PlanSection />
           <AppearanceSection />
           <WorkbenchSection />
           <PrivacySection />
@@ -546,6 +650,7 @@ export function MobileSettings() {
       className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <AccountSection mobile />
+      <PlanSection mobile />
       <AppearanceSection />
       <PrivacySection mobile />
       <AboutSection />

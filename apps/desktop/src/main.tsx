@@ -1,5 +1,6 @@
 import { AstraApp, type HostAccount, type Platform } from '@astra/app'
 import {
+  billingBeginUrl,
   isTauri,
   MockClient,
   noTelemetry,
@@ -130,6 +131,13 @@ function startNode() {
                   .catch(() => {})
               },
               account,
+              // Astra Pro: Stripe's pages open in the browser, through the web app (signed in to a sync server).
+              billing: signedIn
+                ? {
+                    upgrade: async () => void openUrl(billingBeginUrl(signedIn.server, 'upgrade')),
+                    manage: async () => void openUrl(billingBeginUrl(signedIn.server, 'manage')),
+                  }
+                : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               terminal: desktop ? tauriTerminal : undefined,

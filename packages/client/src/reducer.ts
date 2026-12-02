@@ -42,6 +42,7 @@ export function emptyState(workspaceId = '', me = ''): State {
     memberships: {},
     agentTypes: {},
     nodes: {},
+    plans: {},
     presence: [],
   }
 }

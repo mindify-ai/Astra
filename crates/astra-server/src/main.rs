@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::Context;
 use astra_server::ServerConfig;
 use astra_server::auth::Providers;
+use astra_server::billing::StripeConfig;
 use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
 use clap::{ArgAction, Parser};
 use tracing_subscriber::EnvFilter;
@@ -72,6 +73,21 @@ struct Cli {
         default_value = "https://api.clerk.com"
     )]
     clerk_api_base: String,
+    /// Astra Pro: the Stripe secret key (server-side only). Unset: `/v1/billing/*` answers `notConfigured`.
+    #[arg(long, env = "STRIPE_SECRET_KEY", hide_env_values = true)]
+    stripe_secret_key: Option<String>,
+    /// The Stripe webhook endpoint's signing secret (`whsec_…`) for `/v1/billing/webhook`.
+    #[arg(long, env = "STRIPE_WEBHOOK_SECRET", hide_env_values = true)]
+    stripe_webhook_secret: Option<String>,
+    /// The Astra Pro price (`price_…`, $30 a month, recurring).
+    #[arg(long, env = "STRIPE_PRO_PRICE_ID")]
+    stripe_pro_price_id: Option<String>,
+    #[arg(
+        long,
+        env = "ASTRA_STRIPE_API_BASE",
+        default_value = "https://api.stripe.com"
+    )]
+    stripe_api_base: String,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -129,6 +145,12 @@ async fn main() -> anyhow::Result<()> {
             }),
             secret_key: cli.clerk_secret_key,
             api_base: cli.clerk_api_base.trim_end_matches('/').into(),
+        },
+        stripe: StripeConfig {
+            secret_key: cli.stripe_secret_key,
+            webhook_secret: cli.stripe_webhook_secret,
+            pro_price_id: cli.stripe_pro_price_id,
+            api_base: cli.stripe_api_base.trim_end_matches('/').into(),
         },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')

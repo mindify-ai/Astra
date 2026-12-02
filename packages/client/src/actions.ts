@@ -1,5 +1,6 @@
 import { ulid } from './hlc'
 import { DEFAULT_NODE, defaultRunner, nodeForAgent } from './nodes'
+import { starterSeed } from './seed'
 import type { AstraClient, CommandOutcome } from './store'
 import type {
   Access,
@@ -349,6 +350,29 @@ export async function connectAgent(
     command(nodeId, { type: 'connectAgent', agentId }),
   ])
   return outcomeOf(client, ops)
+}
+
+/** The built-in Astra agent (Mindify AI): Claude online, a local model offline. */
+export const ASTRA_AGENT_ID = 'a-astra'
+
+/** True when `personId` (by default whoever is signed in) has Astra Pro. */
+export const isPro = (state: State, personId: Id = state.me): boolean => state.plans[personId]?.tier === 'pro'
+
+const astraAgent = starterSeed.entities.find(
+  (e): e is AgentConnection => e.kind === 'agent' && e.id === ASTRA_AGENT_ID,
+)
+
+/**
+ * Astra Pro turns the Astra agent on by default: when the signed-in person has Pro and the agent has never been
+ * connected (`notConnected`), puts it and asks its runner node to connect it, as CONNECT on the Connect screen
+ * does. It still runs on that node with the node's own keys or local model. Resolves null when nothing was needed.
+ */
+export async function enableAstraAgent(client: AstraClient): Promise<CommandOutcome | null> {
+  const state = client.getState()
+  if (!isPro(state)) return null
+  const agent = state.agents[ASTRA_AGENT_ID] ?? astraAgent
+  if (agent?.status !== 'notConnected') return null
+  return connectAgent(client, ASTRA_AGENT_ID, {}, agent)
 }
 
 /** Asks the agent's node whether it can reach the agent as set up now; resolves with the node's answer. */

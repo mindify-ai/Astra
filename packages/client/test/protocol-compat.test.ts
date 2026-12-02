@@ -18,6 +18,8 @@ const checks: {
   result: Same<G.MissionResult, H.RaceResult>
   merge: Same<G.Merge, H.MergeRecord>
   membership: Same<G.Membership, H.Membership>
+  plan: Same<G.Plan, H.Plan>
+  state: Same<G.State, H.State>
   presence: Same<G.Presence, H.Presence>
   command: Same<G.Command, H.Command>
   op: Same<G.Op, H.Op>
@@ -34,6 +36,8 @@ const checks: {
   result: true,
   merge: true,
   membership: true,
+  plan: true,
+  state: true,
   presence: true,
   command: true,
   op: true,

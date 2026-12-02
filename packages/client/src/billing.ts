@@ -1,0 +1,122 @@
+// Astra Pro through the relay's Stripe endpoints (docs/PROTOCOL.md "Billing"). The relay keeps the Stripe keys;
+// this only asks it for a Checkout or billing-portal page and sends the browser there.
+
+/** Astra Pro, as shown in the apps. Stripe's price (`STRIPE_PRO_PRICE_ID` on the relay) is what is charged. */
+export const ASTRA_PRO = { name: 'Astra Pro', price: '$30', interval: 'month' } as const
+
+export type BillingErrorCode =
+  /** The sync server has no Stripe keys. */
+  | 'notConfigured'
+  /** The Astra session is missing or expired: sign in again. */
+  | 'unauthorized'
+  /** The server refused to send the browser back to this app's address (not an allowed origin). */
+  | 'badRedirect'
+  /** Already on Astra Pro: manage the subscription instead. */
+  | 'alreadyPro'
+  /** Never subscribed: nothing to manage yet. */
+  | 'noSubscription'
+  | 'network'
+  | 'server'
+
+export class BillingError extends Error {
+  constructor(
+    readonly code: BillingErrorCode,
+    message?: string,
+  ) {
+    super(message ?? code)
+    this.name = 'BillingError'
+  }
+}
+
+/** Starts Stripe pages for the signed-in person; each resolves with the page to send the browser to. */
+export interface Billing {
+  /** Stripe Checkout for Astra Pro; Stripe comes back to `returnUrl` with `astraBilling=success|cancelled`. */
+  checkout(returnUrl: string): Promise<string>
+  /** Stripe's billing portal (card, invoices, cancel); it comes back to `returnUrl`. */
+  portal(returnUrl: string): Promise<string>
+}
+
+type Fetch = typeof fetch
+
+const KNOWN: BillingErrorCode[] = [
+  'notConfigured',
+  'unauthorized',
+  'badRedirect',
+  'alreadyPro',
+  'noSubscription',
+]
+
+export class RelayBilling implements Billing {
+  constructor(
+    private readonly relayUrl: string,
+    private readonly token: string,
+    private readonly fetchImpl: Fetch = (...args) => fetch(...args),
+  ) {}
+
+  private async post(path: string, returnUrl: string): Promise<string> {
+    let res: Response
+    try {
+      res = await this.fetchImpl(new URL(path, this.relayUrl), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ returnUrl }),
+      })
+    } catch (e) {
+      throw new BillingError('network', `Could not reach the sync server (${String(e)}).`)
+    }
+    const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
+    if (!res.ok) {
+      const code = KNOWN.find((c) => c === json.error)
+      throw code
+        ? new BillingError(code)
+        : new BillingError('server', `The sync server answered ${res.status}.`)
+    }
+    if (typeof json.url !== 'string' || !/^https:\/\//.test(json.url)) throw new BillingError('server')
+    return json.url
+  }
+
+  checkout(returnUrl: string) {
+    return this.post('/v1/billing/checkout', returnUrl)
+  }
+
+  portal(returnUrl: string) {
+    return this.post('/v1/billing/portal', returnUrl)
+  }
+}
+
+/** What a page load came back from: the desktop's upgrade link (`upgrade`, `manage`) or Stripe (`success`, `cancelled`). */
+export type BillingReturn = 'upgrade' | 'manage' | 'success' | 'cancelled'
+
+/** Reads `astraBilling` from a query string; null when absent or unknown. */
+export function billingReturn(search: string): BillingReturn | null {
+  const v = new URLSearchParams(search).get('astraBilling')
+  return v === 'upgrade' || v === 'manage' || v === 'success' || v === 'cancelled' ? v : null
+}
+
+/** The address for the desktop app to open: the relay sends the browser to the web app, which continues to Stripe. */
+export function billingBeginUrl(relayUrl: string, action: 'upgrade' | 'manage'): string {
+  const u = new URL('/v1/billing/begin', relayUrl)
+  u.searchParams.set('action', action)
+  return u.toString()
+}
+
+/** A plain-language reason for a failed billing step. */
+export function explainBillingError(e: unknown): string {
+  const code = e instanceof BillingError ? e.code : 'server'
+  switch (code) {
+    case 'notConfigured':
+      return 'Astra Pro is not available on this sync server.'
+    case 'unauthorized':
+      return 'Your session has ended. Sign in again, then try again.'
+    case 'badRedirect':
+      return 'This sync server does not allow this app’s address. Ask its admin to add it.'
+    case 'alreadyPro':
+      return 'You already have Astra Pro.'
+    case 'noSubscription':
+      return 'There is no Astra Pro subscription to manage yet.'
+    case 'network':
+      return 'Could not reach the sync server. Check your connection and try again.'
+    default:
+      return 'Something went wrong with billing. Try again in a moment.'
+  }
+}

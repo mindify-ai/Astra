@@ -2,6 +2,7 @@ export { AstraApp, type AstraAppProps } from './App'
 export {
   AstraProvider,
   type HostAccount,
+  type HostBilling,
   type HostCapabilities,
   type Platform,
   useAstraState,
