@@ -667,7 +667,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-fn is_pkce_value(s: &str, min: usize) -> bool {
+pub(crate) fn is_pkce_value(s: &str, min: usize) -> bool {
     (min..=128).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~'))
@@ -737,6 +737,16 @@ impl PendingCodes {
     }
 }
 
+/// A loopback `http` address (RFC 8252), where the desktop app listens for its sign-in to finish.
+pub fn is_loopback(redirect: &str) -> bool {
+    url::Url::parse(redirect).is_ok_and(|u| {
+        u.scheme() == "http"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    })
+}
+
 /// Where the relay may send a browser back to: the web app's origins (`ASTRA_ALLOWED_ORIGINS`; any origin in dev
 /// auth mode when that is unset), or a loopback address, where the desktop app listens for its sign-in to finish
 /// (RFC 8252). Anything else is refused: an open redirect would hand someone else's code to an attacker's page.
@@ -748,9 +758,7 @@ pub fn redirect_allowed(config: &crate::ServerConfig, redirect: &str) -> bool {
     {
         return false;
     }
-    let loopback =
-        u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-    if loopback {
+    if is_loopback(redirect) {
         return true;
     }
     let origin = u.origin().ascii_serialization();

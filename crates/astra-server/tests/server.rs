@@ -952,3 +952,268 @@ async fn github_redirect_flow_round_trip() {
         "a forged state never redirects"
     );
 }
+
+// ------------------------------------------------------------------------------------------------- Clerk
+
+fn begin_url(http: &str, redirect: &str, challenge: &str) -> String {
+    let mut u = url::Url::parse(&format!("{http}/v1/auth/clerk/begin")).expect("url");
+    u.query_pairs_mut()
+        .append_pair("redirect", redirect)
+        .append_pair("challenge", challenge);
+    u.into()
+}
+
+/// A Clerk-style session token signed with the test-only key the mock instance publishes.
+fn clerk_token(issuer: &str, kid: &str, claims: Value) -> String {
+    use jsonwebtoken::{Algorithm, EncodingKey, Header};
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(kid.into());
+    let now = chrono::Utc::now().timestamp();
+    let mut body = json!({"iss": issuer, "iat": now, "nbf": now - 5, "exp": now + 60, "v": 2});
+    for (k, v) in claims.as_object().expect("object") {
+        body[k] = v.clone();
+    }
+    // PKCS#1 DER; the matching public key is in clerk-test-only-jwks.json. Test-only, never used elsewhere.
+    let key = EncodingKey::from_rsa_der(include_bytes!("fixtures/clerk-test-only-rsa.der"));
+    jsonwebtoken::encode(&header, &body, &key).expect("sign")
+}
+
+#[tokio::test]
+async fn clerk_tokens_become_astra_sessions() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let clerk = MockServer::start().await;
+    let jwks: Value =
+        serde_json::from_str(include_str!("fixtures/clerk-test-only-jwks.json")).expect("jwks");
+    Mock::given(method("GET"))
+        .and(path("/.well-known/jwks.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jwks))
+        .mount(&clerk)
+        .await;
+    // Backend API: one user signed in with GitHub, one with email only.
+    Mock::given(method("GET"))
+        .and(path("/v1/users/user_gh"))
+        .and(header("authorization", "Bearer sk_test_relay"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "user_gh", "first_name": "Hu", "last_name": "Bot",
+            "external_accounts": [{"provider": "oauth_github", "username": "Hubot", "verification": {"status": "verified"}}]
+        })))
+        .mount(&clerk)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/users/user_mail"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "user_mail", "first_name": "Lin", "last_name": "Park", "external_accounts": []
+        })))
+        .mount(&clerk)
+        .await;
+
+    let http = reqwest::Client::new();
+    let post = |base: String, path: &'static str, body: Value| {
+        let http = http.clone();
+        async move {
+            let r = http
+                .post(format!("{base}{path}"))
+                .json(&body)
+                .send()
+                .await
+                .expect("send");
+            let status = r.status().as_u16();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let iss = clerk.uri();
+
+    // Not configured: the relay says so.
+    let s = start(dev_config()).await;
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/exchange",
+        json!({"token": "x"}),
+    )
+    .await;
+    assert_eq!((status, v["error"].as_str()), (503, Some("notConfigured")));
+    drop(s);
+
+    let mut config = dev_config();
+    config.dev_auth = false;
+    config.allowed_origins = Some(vec!["https://app.example.com".into()]);
+    config.clerk.issuer = Some(iss.clone());
+    config.clerk.api_base = clerk.uri();
+    config.clerk.secret_key = Some("sk_test_relay".into());
+    let s = start(config).await;
+    let exchange = |token: String| {
+        post(
+            s.http.clone(),
+            "/v1/auth/clerk/exchange",
+            json!({"token": token}),
+        )
+    };
+
+    // A verified GitHub account keeps the person and workspace that GitHub sign-in made.
+    let good = clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_gh", "azp": "https://app.example.com", "sts": "active"}),
+    );
+    let (status, v) = exchange(good).await;
+    assert_eq!(status, 200, "{v}");
+    let session = &v["session"];
+    assert_eq!(session["person"]["id"], "p-gh-hubot");
+    assert_eq!(session["person"]["name"], "Hu Bot");
+    assert_eq!(session["workspaceId"], "ws-gh-hubot");
+    // The Astra session works like any other.
+    let me: Value = http
+        .get(format!("{}/v1/me", s.http))
+        .bearer_auth(session["token"].as_str().expect("token"))
+        .send()
+        .await
+        .expect("me")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(me["person"]["id"], "p-gh-hubot");
+
+    // Email-only members get a person keyed by their Clerk id.
+    let (status, v) = exchange(clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_mail", "azp": "https://app.example.com"}),
+    ))
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["session"]["person"]["id"], "p-ck-user_mail");
+    assert_eq!(v["session"]["person"]["initials"], "LP");
+    assert_eq!(v["session"]["workspaceId"], "ws-ck-user_mail");
+
+    // Refused: another origin, another issuer, expired, pending session, unknown key, garbage.
+    let now = chrono::Utc::now().timestamp();
+    for (why, token) in [
+        (
+            "azp",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "azp": "https://evil.example.com"}),
+            ),
+        ),
+        (
+            "iss",
+            clerk_token(
+                "https://other.clerk.dev",
+                "ins_test",
+                json!({"sub": "user_mail"}),
+            ),
+        ),
+        (
+            "exp",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "exp": now - 120}),
+            ),
+        ),
+        (
+            "sts",
+            clerk_token(
+                &iss,
+                "ins_test",
+                json!({"sub": "user_mail", "sts": "pending"}),
+            ),
+        ),
+        (
+            "kid",
+            clerk_token(&iss, "ins_other", json!({"sub": "user_mail"})),
+        ),
+        (
+            "sub",
+            clerk_token(&iss, "ins_test", json!({"sub": "../p-gh-someone"})),
+        ),
+        ("garbage", "not.a.token".to_string()),
+    ] {
+        let (status, v) = exchange(token).await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (401, Some("invalidToken")),
+            "{why}"
+        );
+    }
+    // An HS256 token signed with the relay's own secret is not a Clerk token.
+    let (own, _) = s
+        .state
+        .jwt
+        .issue("p-gh-hubot", "ws-gh-hubot")
+        .expect("issue");
+    assert_eq!(exchange(own).await.0, 401);
+
+    // The desktop opens the relay's begin page, which sends the browser on to the web app.
+    let no_follow = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let verifier = astra_server::auth::random_token(32);
+    let challenge = astra_server::auth::pkce_challenge(&verifier);
+    let r = no_follow
+        .get(begin_url(
+            &s.http,
+            "http://127.0.0.1:53111/callback",
+            &challenge,
+        ))
+        .send()
+        .await
+        .expect("begin");
+    assert_eq!(r.status(), 303);
+    let to = url::Url::parse(r.headers()["location"].to_str().expect("location")).expect("url");
+    assert_eq!(to.origin().ascii_serialization(), "https://app.example.com");
+    let q: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
+    assert_eq!(q["astraHandoff"], "http://127.0.0.1:53111/callback");
+    assert_eq!(q["astraChallenge"], challenge);
+    let r = no_follow
+        .get(begin_url(
+            &s.http,
+            "https://evil.example.com/cb",
+            &challenge,
+        ))
+        .send()
+        .await
+        .expect("begin");
+    assert_eq!(r.status(), 400);
+
+    // The handoff: a one-time code for a loopback address only, traded in with the PKCE verifier.
+    let verifier = astra_server::auth::random_token(32);
+    let challenge = astra_server::auth::pkce_challenge(&verifier);
+    let token = clerk_token(
+        &iss,
+        "ins_test",
+        json!({"sub": "user_mail", "azp": "https://app.example.com"}),
+    );
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": "https://evil.example.com/cb", "challenge": challenge}),
+    )
+    .await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("badRedirect")));
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": "http://127.0.0.1:53111/callback", "challenge": challenge}),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let url = url::Url::parse(v["url"].as_str().expect("url")).expect("parse");
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    let code = url
+        .query_pairs()
+        .find(|(k, _)| k == "astraCode")
+        .map(|(_, v)| v.into_owned())
+        .expect("code");
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/redirect/exchange",
+        json!({"code": code, "verifier": verifier}),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["session"]["person"]["id"], "p-ck-user_mail");
+}

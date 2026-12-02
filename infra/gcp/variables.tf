@@ -94,6 +94,19 @@ variable "github_oauth_client_secret" {
   sensitive   = true
 }
 
+variable "clerk_publishable_key" {
+  description = "Clerk publishable key (public, pk_live_… or pk_test_…): turns on Astra accounts (sign up and log in). The relay derives the Clerk instance from it. Build the web app with the same key as VITE_CLERK_PUBLISHABLE_KEY. Empty: GitHub sign-in only."
+  type        = string
+  default     = ""
+}
+
+variable "clerk_secret_key" {
+  description = "Clerk secret key (sk_…), optional: the relay reads each account's name and verified GitHub account, so people who signed in with GitHub before keep their workspace. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "gitlab_oauth_client_id" {
   description = "GitLab OAuth app client id for device-flow sign-in (empty disables GitLab sign-in)."
   type        = string

@@ -1,0 +1,554 @@
+import {
+  Avatar,
+  Button,
+  buttonClass,
+  cx,
+  Data,
+  Eyebrow,
+  Field,
+  Fieldset,
+  KVList,
+  MobileTopBar,
+  Radio,
+  Spec,
+  Status,
+  TextArea,
+} from '@astra/ui'
+import { Link } from '@tanstack/react-router'
+import { type ReactNode, useRef, useState } from 'react'
+import {
+  useAstraState,
+  useClient,
+  useConnectivity,
+  useHost,
+  usePlatform,
+  useTelemetry,
+  useTelemetryEnabled,
+  useUi,
+} from '../context'
+import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
+import {
+  defaultPreferences,
+  exportPreferences,
+  importPreferences,
+  type Side,
+  type Theme,
+} from '../preferences'
+import { AppHeader, Page } from '../shell/AppHeader'
+
+/** A native checkbox on the design's 32px row (the design system has no checkbox primitive). */
+function Check({
+  checked,
+  onChange,
+  children,
+  touch,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children: ReactNode
+  touch?: boolean
+}) {
+  return (
+    <label className={cx('flex cursor-pointer items-center gap-2', touch ? 'min-h-12' : 'min-h-8')}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  )
+}
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`settings-${id}`} className="flex scroll-mt-6 flex-col gap-4" id={id}>
+      <Eyebrow as="h2" id={`settings-${id}`}>
+        {title}
+      </Eyebrow>
+      {children}
+    </section>
+  )
+}
+
+const relayStatus = {
+  connected: { tone: 'success', label: 'Connected' },
+  disconnected: { tone: 'needsYou', label: 'Reconnecting' },
+  disabled: { tone: 'idle', label: 'Not syncing' },
+} as const
+
+const platformNames = {
+  web: 'Web',
+  mac: 'macOS',
+  windows: 'Windows',
+  linux: 'Linux',
+  ios: 'iOS',
+  android: 'Android',
+} as const
+
+const clientLabel = { mock: 'Demo workspace', tauri: 'This machine', remote: 'Hosted' } as const
+
+// ── Account ────────────────────────────────────────────────────────────────
+
+function AccountSection({ mobile }: { mobile?: boolean }) {
+  const s = useAstraState()
+  const client = useClient()
+  const host = useHost()
+  const telemetry = useTelemetry()
+  const connectivity = useConnectivity()
+  const me = s.people[s.me]
+  const server = host.account?.person ? host.account.server : (host.syncServer ?? '')
+  const signedIn = !!server || client.kind === 'remote'
+  const relay = relayStatus[connectivity.relay]
+  const github = host.github
+  const [githubLogin, setGithubLogin] = useState(github?.login ?? null)
+  const [githubBusy, setGithubBusy] = useState(false)
+  const size = mobile ? 'touch' : 'sm'
+
+  return (
+    <Section id="account" title="Account">
+      <div className="flex items-center gap-3">
+        {me ? <Avatar initials={me.initials} name={me.name} /> : null}
+        <span className="flex flex-col">
+          <span className="text-heading">{me ? me.name : 'No one signed in'}</span>
+          <Spec>{signedIn ? 'SIGNED IN TO SYNC' : 'LOCAL ONLY'}</Spec>
+        </span>
+      </div>
+      <KVList
+        dense
+        items={[
+          ...(host.membership ? [{ k: 'Astra account', v: host.membership.email ?? 'Signed in' }] : []),
+          {
+            k: 'Sync server',
+            v: server ? <Data className="break-all">{server}</Data> : signedIn ? 'Signed in' : 'None',
+          },
+          { k: 'Sync', v: <Status tone={relay.tone}>{relay.label}</Status> },
+          { k: 'Workspace', v: <Data className="break-all">{s.workspaceId || '—'}</Data> },
+          { k: 'This device', v: <Data className="break-all">{client.nodeId}</Data> },
+          ...(github
+            ? [
+                {
+                  k: 'GitHub on this machine',
+                  v: githubLogin ? <Data>@{githubLogin}</Data> : 'Not signed in',
+                },
+              ]
+            : []),
+        ]}
+      />
+      <div className="flex flex-wrap gap-3">
+        {host.account && !host.account.person ? (
+          <Link to="/signin" search={{ provider: 'github' }} className={buttonClass('primary', size)}>
+            Sign in to sync
+          </Link>
+        ) : null}
+        {github && !githubLogin ? (
+          <Link to="/setup/repo" search={{ source: 'github' }} className={buttonClass('outline', size)}>
+            Sign in to GitHub
+          </Link>
+        ) : null}
+        {github && githubLogin ? (
+          <Button
+            variant="outline"
+            size={size}
+            disabled={githubBusy}
+            onClick={() => {
+              setGithubBusy(true)
+              github.signOut().then(
+                () => {
+                  telemetry.capture('github_signed_out')
+                  setGithubLogin(null)
+                  setGithubBusy(false)
+                },
+                () => setGithubBusy(false),
+              )
+            }}
+          >
+            Sign out of GitHub
+          </Button>
+        ) : null}
+        {host.membership ? (
+          <Button variant="outline" size={size} onClick={host.membership.manage}>
+            Manage account
+          </Button>
+        ) : null}
+        {host.signOut ? (
+          <Button variant="outline" size={size} onClick={host.signOut}>
+            Sign out
+          </Button>
+        ) : null}
+      </div>
+    </Section>
+  )
+}
+
+// ── Appearance and workbench ───────────────────────────────────────────────
+
+const themes: { value: Theme; label: string }[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'Match the system' },
+]
+
+function AppearanceSection() {
+  const ui = useUi()
+  const telemetry = useTelemetry()
+  return (
+    <Section id="appearance" title="Appearance">
+      <Fieldset legend="Theme">
+        <div className="flex flex-wrap gap-x-6">
+          {themes.map((t) => (
+            <Radio
+              key={t.value}
+              name="theme"
+              checked={ui.theme === t.value}
+              onChange={() => {
+                ui.setTheme(t.value)
+                telemetry.capture('setting_changed', { setting: 'theme', value: t.value })
+              }}
+            >
+              {t.label}
+            </Radio>
+          ))}
+        </div>
+      </Fieldset>
+    </Section>
+  )
+}
+
+function SidePicker({
+  legend,
+  name,
+  value,
+  onChange,
+}: {
+  legend: string
+  name: string
+  value: Side
+  onChange: (side: Side) => void
+}) {
+  return (
+    <Fieldset legend={legend}>
+      <div className="flex gap-x-6">
+        <Radio name={name} checked={value === 'left'} onChange={() => onChange('left')}>
+          Left
+        </Radio>
+        <Radio name={name} checked={value === 'right'} onChange={() => onChange('right')}>
+          Right
+        </Radio>
+      </div>
+    </Fieldset>
+  )
+}
+
+function WorkbenchSection() {
+  const ui = useUi()
+  const host = useHost()
+  const { layout, setLayout } = ui
+  return (
+    <Section id="workbench" title="Workbench">
+      <p className="m-0 max-w-[640px] text-ink-muted">
+        Where the panes sit around the code editor. You can also drag them there from the editor.
+      </p>
+      <div className="flex flex-wrap gap-x-12 gap-y-4">
+        <SidePicker
+          legend="Chat"
+          name="chat-side"
+          value={layout.chat.side}
+          onChange={(side) => setLayout((l) => ({ ...l, chat: { ...l.chat, side } }))}
+        />
+        <SidePicker
+          legend="Browser"
+          name="browser-side"
+          value={layout.browser.side}
+          onChange={(side) => setLayout((l) => ({ ...l, browser: { ...l.browser, side } }))}
+        />
+        {host.terminal ? (
+          <Fieldset legend="Terminal">
+            <div className="flex gap-x-6">
+              <Radio
+                name="terminal-edge"
+                checked={layout.terminal === 'bottom'}
+                onChange={() => setLayout((l) => ({ ...l, terminal: 'bottom' }))}
+              >
+                Bottom
+              </Radio>
+              <Radio
+                name="terminal-edge"
+                checked={layout.terminal === 'right'}
+                onChange={() => setLayout((l) => ({ ...l, terminal: 'right' }))}
+              >
+                Right
+              </Radio>
+            </div>
+          </Fieldset>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1">
+        <Check checked={ui.browserIsolated} onChange={ui.setBrowserIsolated}>
+          Open pages in the isolated sandbox
+        </Check>
+        <p className="m-0 max-w-[640px] text-[13px] leading-5 text-ink-muted">
+          Pages in the in-app browser run without their own origin: no cookies, storage or sign-ins.
+        </p>
+      </div>
+    </Section>
+  )
+}
+
+// ── Privacy ────────────────────────────────────────────────────────────────
+
+function PrivacySection({ mobile }: { mobile?: boolean }) {
+  const telemetry = useTelemetry()
+  const enabled = useTelemetryEnabled()
+  return (
+    <Section id="privacy" title="Usage data">
+      {telemetry.available ? (
+        <>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <Check checked={enabled} onChange={(on) => telemetry.setEnabled(on)} touch={mobile}>
+              Share usage data to help improve Astra
+            </Check>
+            <Status tone={enabled ? 'success' : 'idle'}>{enabled ? 'Sharing' : 'Off'}</Status>
+          </div>
+          <KVList
+            dense
+            items={[
+              {
+                k: 'Sent',
+                v: 'Screens opened, actions taken (mission created, command sent), platform and version',
+              },
+              {
+                k: 'Never sent',
+                v: 'Code, diffs, goals, messages, file or repository names, URLs, names, emails or keys',
+              },
+              { k: 'Who you are', v: 'A one-way hash of your Astra id, only once you sign in to sync' },
+            ]}
+          />
+          <Spec as="p" className="m-0">
+            Sent to PostHog. This choice is kept on this device.
+          </Spec>
+        </>
+      ) : (
+        <p className="m-0 text-ink-muted">This build of Astra does not send usage data.</p>
+      )}
+    </Section>
+  )
+}
+
+// ── Configuration (export, import, reset) ──────────────────────────────────
+
+function ConfigurationSection() {
+  const ui = useUi()
+  const host = useHost()
+  const telemetry = useTelemetry()
+  const [text, setText] = useState('')
+  const [note, setNote] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const exported = exportPreferences(ui.preferences)
+
+  const download = () => {
+    try {
+      const url = URL.createObjectURL(new Blob([exported], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'astra-preferences.json'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+      setNote({ tone: 'success', text: 'Preferences downloaded.' })
+    } catch {
+      setNote({ tone: 'danger', text: 'This app could not save a file. Copy the preferences instead.' })
+    }
+  }
+
+  const apply = (raw: string) => {
+    try {
+      ui.setPreferences(importPreferences(raw))
+      telemetry.capture('preferences_imported')
+      setText('')
+      setNote({ tone: 'success', text: 'Preferences imported.' })
+    } catch (e) {
+      setNote({
+        tone: 'danger',
+        text: e instanceof Error ? e.message : 'Could not import these preferences.',
+      })
+    }
+  }
+
+  return (
+    <Section id="configuration" title="Configuration">
+      <p className="m-0 max-w-[640px] text-ink-muted">
+        Move this device's preferences to another one: theme, workbench layout and the browser sandbox. Your
+        account, keys and workspace are not included.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        {host.copy ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              void host.copy?.(exported).then(
+                () => setNote({ tone: 'success', text: 'Preferences copied.' }),
+                () => setNote({ tone: 'danger', text: 'Could not copy the preferences.' }),
+              )
+            }
+          >
+            Copy preferences
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" onClick={download}>
+            Export preferences
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
+          Import from file
+        </Button>
+        <input
+          ref={file}
+          type="file"
+          accept="application/json,.json"
+          aria-label="Preferences file"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (!f) return
+            f.text().then(apply, () => setNote({ tone: 'danger', text: 'Could not read that file.' }))
+          }}
+        />
+        <Button
+          variant="text"
+          size="sm"
+          onClick={() => {
+            ui.setPreferences(defaultPreferences)
+            telemetry.capture('preferences_reset')
+            setNote({ tone: 'success', text: 'Preferences reset to the defaults.' })
+          }}
+        >
+          Reset to defaults
+        </Button>
+      </div>
+      <form
+        className="flex max-w-[640px] flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          apply(text)
+        }}
+      >
+        <Field label="Or paste exported preferences">
+          {(id) => (
+            <TextArea
+              id={id}
+              value={text}
+              spellCheck={false}
+              className="font-mono text-code"
+              placeholder={'{ "format": "astra.preferences", … }'}
+              onChange={(e) => {
+                setText(e.target.value)
+                setNote(null)
+              }}
+            />
+          )}
+        </Field>
+        <Button type="submit" variant="outline" size="sm" className="self-start" disabled={!text.trim()}>
+          Import
+        </Button>
+      </form>
+      <div role="status" className="min-h-5 text-[13px]">
+        {note ? <Status tone={note.tone}>{note.text}</Status> : null}
+      </div>
+    </Section>
+  )
+}
+
+// ── About ──────────────────────────────────────────────────────────────────
+
+function AboutSection() {
+  const host = useHost()
+  const client = useClient()
+  const { platform } = usePlatform()
+  return (
+    <Section id="about" title="About">
+      <KVList
+        dense
+        items={[
+          { k: 'Version', v: <Data>{host.appVersion ?? '—'}</Data> },
+          { k: 'Platform', v: platformNames[platform] },
+          { k: 'Runs on', v: clientLabel[client.kind] },
+        ]}
+      />
+    </Section>
+  )
+}
+
+const SECTIONS = [
+  { id: 'account', label: 'Account' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'workbench', label: 'Workbench' },
+  { id: 'privacy', label: 'Usage data' },
+  { id: 'configuration', label: 'Configuration' },
+  { id: 'about', label: 'About' },
+]
+
+/** Settings: your account, this device's preferences, usage data, and moving preferences between devices. */
+export function Settings() {
+  return (
+    <Page header={<AppHeader nav={null} />}>
+      <div className="flex min-w-0 grow gap-12 p-8">
+        <nav aria-label="Settings sections" className="sticky top-8 hidden w-44 shrink-0 self-start md:block">
+          <ul className="m-0 flex list-none flex-col border-l border-line p-0">
+            {SECTIONS.map((sec) => (
+              <li key={sec.id}>
+                <a
+                  href={`#${sec.id}`}
+                  onClick={(e) => {
+                    // Hash routing owns the address bar on the desktop app: scroll instead of navigating.
+                    e.preventDefault()
+                    document.getElementById(sec.id)?.scrollIntoView?.({ block: 'start' })
+                  }}
+                  className="flex h-8 items-center pl-4 text-ink-muted no-underline hover:text-ink"
+                >
+                  {sec.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <main className="flex min-w-0 max-w-[720px] grow flex-col gap-12">
+          <div className="flex flex-col gap-2">
+            <Eyebrow>Settings</Eyebrow>
+            <h1 className="m-0 text-title">Your account and this device</h1>
+            <p className="m-0 text-ink-muted">
+              Preferences are kept on this device. Workspace data syncs as before.
+            </p>
+          </div>
+          <AccountSection />
+          <AppearanceSection />
+          <WorkbenchSection />
+          <PrivacySection />
+          <ConfigurationSection />
+          <AboutSection />
+        </main>
+      </div>
+    </Page>
+  )
+}
+
+/** Settings on phones: account, theme and usage data. */
+export function MobileSettings() {
+  const { mobileVariant } = usePlatform()
+  const render = useLinkRenderer()
+  return (
+    <MobileFrame
+      top={
+        <MobileTopBar
+          variant={mobileVariant}
+          title="Settings"
+          back={{ to: '/', label: 'Home' }}
+          renderLink={render}
+        />
+      }
+      className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
+    >
+      <AccountSection mobile />
+      <AppearanceSection />
+      <PrivacySection mobile />
+      <AboutSection />
+    </MobileFrame>
+  )
+}

@@ -61,3 +61,27 @@ resource "google_secret_manager_secret_version" "github_client_secret" {
   secret      = google_secret_manager_secret.github_client_secret[0].id
   secret_data = var.github_oauth_client_secret
 }
+
+# The Clerk secret key, only when one is given: the relay then reads each Astra account's name and verified GitHub
+# account (linking it to an earlier GitHub sign-in). Clerk sign-in itself needs only the publishable key.
+locals {
+  clerk_backend_api = nonsensitive(var.clerk_secret_key != "")
+}
+
+resource "google_secret_manager_secret" "clerk_secret_key" {
+  count     = local.clerk_backend_api ? 1 : 0
+  secret_id = "${var.name}-clerk-secret-key"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+resource "google_secret_manager_secret_version" "clerk_secret_key" {
+  count       = local.clerk_backend_api ? 1 : 0
+  secret      = google_secret_manager_secret.clerk_secret_key[0].id
+  secret_data = var.clerk_secret_key
+}

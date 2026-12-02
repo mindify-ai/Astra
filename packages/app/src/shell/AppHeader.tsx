@@ -110,6 +110,14 @@ function AppMenu() {
               Terminal
             </button>
           ) : null}
+          <Link
+            role="menuitem"
+            to="/settings"
+            className={`${item} border-t border-line`}
+            onClick={() => setOpen(false)}
+          >
+            Settings
+          </Link>
           {host.account && !host.account.person ? (
             <Link
               role="menuitem"
