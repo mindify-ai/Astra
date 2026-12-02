@@ -72,18 +72,18 @@ terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
-The first apply runs the relay with a placeholder image. The first CI deploy replaces it.
+The first apply runs the relay with a placeholder image. The first deploy (step 5) replaces it.
 
 **4. DNS.**
 
 - If you didn't set `dns_zone_name`, point `web_domain` and `sync_domain` A records at `terraform output load_balancer_ip`.
 - The managed certificate becomes active once DNS resolves. That usually takes 15–60 minutes.
 
-**5. GitHub variables.**
+**5. Deploy.**
 
-- Copy each entry of `terraform output github_actions_variables` into the repository's Actions **variables**.
-- None of them are secrets, and no keys are involved.
-- Pushing to `main` then runs `.github/workflows/deploy-gcp.yml`, which builds and rolls out the relay and the web app.
+- `terraform output github_actions_variables` lists the values a deploy needs. None of them are secrets.
+- There is no deploy workflow; build and roll out the relay and the web app by hand, as in
+  [`docs/DEPLOY-GCP.md`](../../docs/DEPLOY-GCP.md) step 6.
 
 ## Operating
 

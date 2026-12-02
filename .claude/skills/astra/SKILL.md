@@ -42,6 +42,7 @@ pnpm lint                         # biome (format + lint); `pnpm format` / `npx 
 pnpm tokens                       # regenerate token CSS/TS after editing tokens.json
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo run -p astra-protocol --bin export-ts   # after changing Rust protocol types
+# Rust is pinned in rust-toolchain.toml; bump it together with RUST_TOOLCHAIN in .github/workflows/{ci,release}.yml
 pnpm e2e                          # whole stack, no mocks: browser → relay → astrad → git worktrees → merge
 pnpm --filter @astra/desktop app:dev          # desktop app (needs the platform webview)
 ```

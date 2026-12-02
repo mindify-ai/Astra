@@ -133,16 +133,16 @@ now.
 
 ## Layout
 
-| Path                                        | What                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                             |
-| `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                          |
-| `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                             |
-| `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`       |
-| `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless CI deploys |
-| `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                    |
-| `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                                  |
-| `fixtures/`                                 | Demo workspace and reducer conformance cases shared by Rust and TypeScript                     |
+| Path                                        | What                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                          |
+| `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                       |
+| `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                          |
+| `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`    |
+| `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless deploys |
+| `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                 |
+| `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                               |
+| `fixtures/`                                 | Demo workspace and reducer conformance cases shared by Rust and TypeScript                  |
 
 ## Phones
 
@@ -156,7 +156,9 @@ pnpm --filter @astra/desktop ios:init
 pnpm --filter @astra/desktop android:init
 ```
 
-Release builds for every platform run in `.github/workflows/release.yml`.
+Release builds for every platform run in `.github/workflows/release.yml`. Every pull request runs
+`.github/workflows/ci.yml` (lint, types, tests, Terraform, end to end) and `.github/workflows/security.yml`
+(cargo audit, pnpm audit, TruffleHog, zizmor, CodeQL, dependency review). Rust is pinned in `rust-toolchain.toml`.
 
 ### macOS: "Astra.app is damaged and can't be opened"
 

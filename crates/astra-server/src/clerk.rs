@@ -332,15 +332,17 @@ pub fn person_for(
     (person, format!("ws-ck-{id}"), "clerk", id.clone())
 }
 
-async fn session_for_clerk_token(state: &AppState, token: &str) -> Result<Session, Response> {
-    let claims = verify(state, token).await.map_err(refusal)?;
-    let profile = fetch_profile(state, &claims.sub).await.map_err(refusal)?;
+/// The error is a ready-made HTTP refusal, boxed because a `Response` is large.
+async fn session_for_clerk_token(state: &AppState, token: &str) -> Result<Session, Box<Response>> {
+    let refuse = |e| Box::new(refusal(e));
+    let claims = verify(state, token).await.map_err(refuse)?;
+    let profile = fetch_profile(state, &claims.sub).await.map_err(refuse)?;
     let (person, workspace, provider, login) = person_for(&claims, &profile);
     sign_in(state, person, provider, &login, &workspace)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "Clerk sign-in failed");
-            error(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+            Box::new(error(StatusCode::INTERNAL_SERVER_ERROR, "internal"))
         })
 }
 
@@ -371,7 +373,7 @@ pub struct ExchangeRequest {
 pub async fn exchange(State(state): State<AppState>, Json(req): Json<ExchangeRequest>) -> Response {
     match session_for_clerk_token(&state, &req.token).await {
         Ok(session) => Json(json!({"session": session})).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -395,7 +397,7 @@ pub async fn handoff(State(state): State<AppState>, Json(req): Json<HandoffReque
     }
     let session = match session_for_clerk_token(&state, &req.token).await {
         Ok(s) => s,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let code = state.oauth.insert(session, req.challenge);
     let Ok(mut u) = url::Url::parse(&req.redirect) else {
