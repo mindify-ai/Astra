@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import seed from '../../../fixtures/seed.json'
-import { archiveMission, deleteMission, sendMessage } from '../src/actions'
+import { archiveMission, createMission, deleteMission, sendMessage } from '../src/actions'
 import { MockClient } from '../src/mock'
 import type { SeedFile } from '../src/store'
 
@@ -39,5 +39,28 @@ describe('archiving and deleting missions', () => {
     expect((await deleteMission(c, 'm-014'))?.error).toMatch(/only the owner/)
     // Messages still work: sending isn't blocked by a failed archive.
     expect(await sendMessage(c, 'm-014', null, 'still here')).toEqual({ ok: true, error: null })
+  })
+})
+
+describe('mission branches', () => {
+  it('gives a mission with the same title as another its own branch', async () => {
+    const c = client()
+    const draft = {
+      goal: 'Read the literature on rare variants.',
+      mode: 'split' as const,
+      repoId: 'r-gateway',
+      baseBranch: 'main',
+      agents: [{ agentId: 'a-claude-code', role: 'builder' as const, enabled: true }],
+    }
+    const first = await createMission(c, draft)
+    const second = await createMission(c, draft)
+    const third = await createMission(c, draft)
+    const s = c.getState()
+    expect(s.missions[first]?.branch).toBe('astra/read-the-literature-on-rare-vari')
+    expect(s.missions[second]?.branch).toBe('astra/read-the-literature-on-rare-vari-2')
+    expect(s.missions[third]?.branch).toBe('astra/read-the-literature-on-rare-vari-3')
+    // A branch named in the draft is kept as it is.
+    const named = await createMission(c, { ...draft, branch: 'astra/read-the-literature-on-rare-vari' })
+    expect(c.getState().missions[named]?.branch).toBe('astra/read-the-literature-on-rare-vari')
   })
 })

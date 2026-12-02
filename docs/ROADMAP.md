@@ -24,7 +24,7 @@
    into snapshots.
 5. **End-to-end encryption (optional).** Encrypt op bodies per workspace so the relay only routes ciphertext;
    server-side search then moves to clients.
-6. **More adapters.** A2A agent cards, CrewAI, OpenAI Agents SDK, Cursor CLI, OpenCode.
+6. **More adapters.** A2A agent cards, CrewAI, OpenAI Agents SDK, Cursor CLI. (OpenCode connects over ACP with `opencode acp`.)
 7. **Bundled local models (optional).** A llama.cpp sidecar with in-app model download, for machines with no
    local server.
 8. **Thread virtualization.** Windowed rendering for missions with thousands of events.
