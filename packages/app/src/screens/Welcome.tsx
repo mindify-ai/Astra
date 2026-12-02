@@ -1,4 +1,4 @@
-import { buttonClass, Eyebrow, Spec, Status } from '@astra/ui'
+import { buttonClass, Eyebrow, inlineLinkClass, Spec, Status } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useAstraState, useHost } from '../context'
 import { AppHeader, Page } from '../shell/AppHeader'
@@ -51,6 +51,11 @@ export function Welcome() {
               Open a local folder
             </Link>
           </div>
+          <p className="m-0 mt-6">
+            <Link to="/guide" className={inlineLinkClass}>
+              New to Astra? See how it works, step by step →
+            </Link>
+          </p>
           <Spec as="p" className="m-0 mt-12">
             Your code stays in your repository. Agents run where you put them.
           </Spec>

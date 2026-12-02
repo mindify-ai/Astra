@@ -10,7 +10,8 @@ them with your team, approve what they run, and merge the result.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
+New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
+to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
 contract and [docs/ROADMAP.md](docs/ROADMAP.md) for what's next. To host the relay and web app yourself, follow
 [docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md); the latest security review is [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 

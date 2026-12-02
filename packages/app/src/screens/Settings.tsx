@@ -8,6 +8,7 @@ import {
   Eyebrow,
   Field,
   Fieldset,
+  inlineLinkClass,
   KVList,
   MobileTopBar,
   Radio,
@@ -572,6 +573,14 @@ function AboutSection() {
           { k: 'Version', v: <Data>{host.appVersion ?? '—'}</Data> },
           { k: 'Platform', v: platformNames[platform] },
           { k: 'Runs on', v: clientLabel[client.kind] },
+          {
+            k: 'New to Astra',
+            v: (
+              <Link to="/guide" className={inlineLinkClass}>
+                Getting started guide →
+              </Link>
+            ),
+          },
         ]}
       />
     </Section>
