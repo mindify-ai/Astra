@@ -99,11 +99,16 @@ Terraform (in `infra/gcp`): `terraform fmt -check -recursive && terraform init -
    provider OAuth tokens: it uses them once to read the profile, and the browser only ever holds Astra's JWT.
    The one stored provider token is the desktop app's own GitHub sign-in (`apps/desktop/src-tauri/src/github.rs`),
    kept in the OS keychain only, to list and clone repositories. Never ship an OAuth client secret in an app.
+   Agent entities are ops any workspace member can write, so a runner never sends a secret to an address taken
+   from one without an allowlist (see `check_endpoint` in `adapters/viorant.rs`), and never follows redirects
+   with it.
 10. **Relay limits.** Fan-out is in-process, so `relay_max_instances` stays at 1 until NATS lands. The relay
     must keep the runtime contract the Terraform expects:
     - `PORT`, `DATABASE_URL`, `ASTRA_JWT_SECRET`, `ASTRA_ALLOWED_ORIGINS`, `ASTRA_LOG_FORMAT=json`;
     - `/healthz` and `/readyz`;
-    - a WebSocket ping every 25 s, and a graceful `SIGTERM`.
+    - a WebSocket ping every 25 s, and a graceful `SIGTERM`;
+    - never `ASTRA_DEV_AUTH` (the binary refuses it with `DATABASE_URL` or `K_SERVICE`, and `terraform test`
+      asserts Terraform doesn't set it).
 11. **Never put model identifiers in commits, PR text or code comments.** A config default in code is fine.
 
 ## Recipes

@@ -80,6 +80,9 @@ pub struct OrchestratorConfig {
     pub side_provider: SideProviderFactory,
     /// How long a side question may take, for each way of answering it.
     pub side_timeout: Duration,
+    /// Which endpoints the Viorant agent check may call. Tests that swap in a Viorant adapter for a mock
+    /// server set this too.
+    pub viorant_hosts: adapters::viorant::ViorantHosts,
 }
 
 impl OrchestratorConfig {
@@ -91,6 +94,7 @@ impl OrchestratorConfig {
             adapters: Arc::new(adapters::for_config),
             side_provider: default_side_provider(),
             side_timeout: SIDE_TIMEOUT,
+            viorant_hosts: adapters::viorant::ViorantHosts::Viorant,
         }
     }
 }
@@ -1120,6 +1124,42 @@ impl Orchestrator {
                         .map(|_| ())
                         .map_err(|_| format!("{endpoint} is not reachable")),
                     Err(e) => Err(e.to_string()),
+                }
+            }
+            Some(Adapter::Viorant { endpoint }) => {
+                let has_key = self
+                    .inner
+                    .config
+                    .secrets
+                    .get(crate::secrets::names::VIORANT_RUN_KEY)
+                    .is_some_and(|k| !k.trim().is_empty());
+                if !has_key {
+                    let id = self.host().node_id();
+                    let name = read(self.host(), |s| s.nodes.get(&id).map(|n| n.name.clone()))
+                        .unwrap_or(id);
+                    Err(format!("No Viorant run key on {name}. Add it in Connect."))
+                } else {
+                    // The same allowlist as a run: the endpoint is editable by any member, so never let it
+                    // point this node's requests elsewhere. Any HTTP answer from the endpoint's origin means it
+                    // is reachable. Never call `/run` here: that would start (and bill) a run.
+                    let hosts = self.inner.config.viorant_hosts;
+                    match adapters::viorant::check_endpoint(endpoint, hosts) {
+                        Err(e) => Err(e),
+                        Ok(url) => {
+                            match adapters::viorant::http_client(
+                                hosts,
+                                Some(Duration::from_secs(3)),
+                            ) {
+                                Ok(http) => http
+                                    .get(url.as_str().trim_end_matches('/'))
+                                    .send()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|_| format!("{endpoint} is not reachable")),
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
+                    }
                 }
             }
             Some(Adapter::Builtin { provider, model }) => {

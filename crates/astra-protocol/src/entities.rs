@@ -100,6 +100,8 @@ pub enum Adapter {
     Acp { command: String, args: Vec<String> },
     /// LangGraph Server HTTP API.
     Langgraph { endpoint: String, graph: String },
+    /// A hosted Viorant agent: `POST {endpoint}/run` with `{"task"}`, bearer run key from the runner node.
+    Viorant { endpoint: String },
     /// Any command: prompt on stdin, text on stdout.
     Command { command: String, args: Vec<String> },
     /// The built-in Astra agent.

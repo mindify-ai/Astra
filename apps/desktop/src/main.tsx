@@ -8,6 +8,7 @@ import {
   RelayAuth,
   starterSeed,
   TauriClient,
+  tauriAgentSecrets,
   type Telemetry,
   tauriFiles,
   tauriGit,
@@ -143,6 +144,8 @@ function startNode() {
               terminal: desktop ? tauriTerminal : undefined,
               files: desktop ? tauriFiles : undefined,
               git: desktop ? tauriGit : undefined,
+              // Agent keys (a Viorant run key) go to this machine's keychain; phones run no agents.
+              agentSecrets: desktop ? tauriAgentSecrets : undefined,
               // A local-only workspace syncs through the one host it is connected to: one SSH host at a time.
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
               appVersion: __ASTRA_VERSION__,

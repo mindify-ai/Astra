@@ -25,6 +25,7 @@ export interface Repository {
 export type Adapter =
   | { type: 'acp'; command: string; args: string[] }
   | { type: 'langgraph'; endpoint: string; graph: string }
+  | { type: 'viorant'; endpoint: string }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: 'auto' | 'cloud' | 'local'; model: string | null }
 

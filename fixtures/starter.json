@@ -111,6 +111,23 @@
     },
     {
       "kind": "agent",
+      "id": "a-astra-viorant",
+      "name": "Astra",
+      "vendor": "VIORANT",
+      "category": "harness",
+      "transport": "Endpoint",
+      "adapter": {
+        "type": "viorant",
+        "endpoint": "https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io"
+      },
+      "runsOn": "local",
+      "nodeId": null,
+      "commandPolicy": "askMe",
+      "status": "notConnected",
+      "requiresNetwork": true
+    },
+    {
+      "kind": "agent",
       "id": "a-claude-agent-sdk",
       "name": "Claude Agent SDK",
       "vendor": "ANTHROPIC",

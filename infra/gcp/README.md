@@ -5,6 +5,10 @@ This module deploys the hosted parts of Astra:
 - the **sync relay** (`crates/astra-server`);
 - the **web app** (`apps/web`).
 
+New here? [`docs/DEPLOY-GCP.md`](../../docs/DEPLOY-GCP.md) is the one-page version of the deploy below, with checks,
+rollback and a security checklist. Open security items are tracked in
+[`docs/SECURITY-REVIEW.md`](../../docs/SECURITY-REVIEW.md).
+
 Desktop and phone apps ship through the release workflow. Agents never run here: they run on desktops or on
 `astrad` hosts, and their keys stay there.
 
@@ -33,7 +37,7 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 | `secrets.tf`  | Secret Manager: database URL and JWT signing secret (generated); GitHub, Clerk and Stripe secrets when given                          |
 | `registry.tf` | Artifact Registry for images, with a cleanup policy                                                                                   |
 | `relay.tf`    | Cloud Run v2 service, its least-privilege service account, and health probes (`/readyz` startup, `/healthz` liveness)                 |
-| `web.tf`      | Website bucket (SPA fallback to `index.html`), CDN backend bucket, security headers                                                   |
+| `web.tf`      | Website bucket (SPA fallback to `index.html`), CDN backend bucket, security headers (HSTS, no framing)                                |
 | `lb.tf`       | Global IP, managed certificate for both domains, URL map, Cloud Armor throttle, HTTP redirect                                         |
 | `dns.tf`      | A records, only when `dns_zone_name` is set                                                                                           |
 | `ci.tf`       | Workload Identity pool for this repo and a deployer account scoped to the registry, this service, the web bucket and CDN invalidation |

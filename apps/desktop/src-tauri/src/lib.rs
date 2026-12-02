@@ -16,6 +16,7 @@ mod files;
 mod git;
 mod github;
 mod loopback;
+mod secrets;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod ssh;
 mod terminal;
@@ -761,6 +762,8 @@ pub fn run() {
             ssh::ssh_disconnect,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::ssh_statuses,
+            secrets::agent_secret_set,
+            secrets::agent_secret_has,
             files::files_base
         ])
         .run(tauri::generate_context!())
