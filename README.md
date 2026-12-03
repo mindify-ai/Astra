@@ -9,6 +9,11 @@ them with your team, approve what they run, and merge the result.
 - **Platforms:** desktop (macOS, Windows, Linux), web, iOS and Android, from one React UI.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
+- **Simulations:** agents can model a question as a reaction network (biochemistry, gene circuits, epidemics), run
+  it on the runner node with nothing to install, and show the run as a chart on Review. See
+  [docs/SIMULATION.md](docs/SIMULATION.md).
+- **Robotics and GPUs:** read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
+  simulation and training missions; rent a GPU from Lambda, Google Cloud or Glows.AI and attach it as a runner node.
 - **Thermal design:** a small fluid and heat solver for lightweight parts, for people (a screen) and for agents
   (a tool). See [docs/THERMAL.md](docs/THERMAL.md).
 
@@ -147,7 +152,7 @@ now.
 | `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless deploys |
 | `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                 |
 | `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                               |
-| `fixtures/`                                 | Demo workspace, and reducer and solver conformance cases shared by Rust and TypeScript      |
+| `fixtures/`                                 | Demo workspace, conformance cases (reducer, thermal solver) and example models, Rust and TS |
 
 ## Phones
 

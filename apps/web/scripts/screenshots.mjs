@@ -35,7 +35,9 @@ const desktop = [
   ['13-remotes', '/remotes'],
   ['14-settings', '/settings'],
   ['15-guide', '/guide'],
-  ['16-thermal', '/thermal'],
+  ['16-robotics', '/robotics'],
+  ['17-gpu', '/gpu'],
+  ['18-thermal', '/thermal'],
 ]
 const phone = [
   ['home', '/'],
@@ -45,6 +47,8 @@ const phone = [
   ['remotes', '/remotes'],
   ['settings', '/settings'],
   ['guide', '/guide'],
+  ['robotics', '/robotics'],
+  ['gpu', '/gpu'],
   ['thermal', '/thermal'],
 ]
 

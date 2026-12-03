@@ -63,6 +63,43 @@ commands.
 - **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
   through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
 
+**Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
+Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
+
+- **Rent.** `crates/astra-gpu` lists what each provider rents (GPU, memory, regions with capacity, price an hour
+  where the provider gives one) and launches a machine with your SSH public key on it (`~/.ssh/id_ed25519.pub`,
+  then `id_ecdsa.pub`, `id_rsa.pub`). Lambda and Glows.AI are their REST APIs. Google Cloud is your own `gcloud`
+  command with its sign-in and project: Astra makes a Deep Learning VM from a short table of one-GPU shapes and
+  labels it `astra=gpu`; the list shows only machines with that label and Astra deletes no other.
+- **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
+  _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
+  key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
+  saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+- **Train.** A mission runs on the node of its first enabled agent, so a training mission is an ordinary mission
+  whose first agent runs on the GPU machine.
+- **Terminate.** A rented machine is billed by its provider until it is terminated, here or on the provider's
+  site; closing Astra does not stop it. Terminating asks you to confirm, disconnects the host, and deletes the machine's disk.
+- **Keys.** A Lambda API key and a Glows.AI SDK token are typed once and kept in this machine's keychain. The
+  webview can save or forget one and learn whether one is saved; no command returns a key, a key is sent only to
+  its provider's fixed HTTPS address with redirects off, and nothing about GPUs is an op, so none of it reaches
+  the relay or another device. There is no Google credential in Astra at all. Glows.AI also sets a password on
+  each machine; Astra never reads it, so add your SSH public key to your Glows.AI account.
+
+**Robotics.** The _Robotics_ screen (`/robotics`) is a workbench for robot code in the selected repository.
+
+- It finds robot descriptions (URDF and xacro, MuJoCo MJCF, SDF, USD) and reads URDF and MJCF into a kinematic
+  tree: links, joints, axes and limits (`packages/app/src/robotics/model.ts`). The preview draws that tree as a
+  skeleton you can turn and pose with a slider per joint. It is kinematics only: masses, contacts and meshes need a
+  simulator. SDF files list their joints; USD files are found but not read.
+- _Simulate_ writes the command that opens the file in the simulator's own viewer (MuJoCo, Gazebo) and runs it in
+  the terminal dock on this machine. A file name with a control character is refused, since the command is typed
+  into a terminal.
+- _Missions_ are goals written for you: build a simulation, train a control policy, train from demonstrations,
+  check sim-to-real robustness, convert the description, bring it up in ROS 2. Each opens _New mission_ with the
+  robot and simulator filled in; the agents do the work on their runner node. The ones marked GPU are worth
+  running on a rented machine.
+- The web app and phones show a sample robot (they cannot read your folder), and phones start the same missions.
+
 **Desktop sign-in.** _Continue with GitHub_ on Welcome (or _Sign in to sync_) has two routes:
 
 - **No sync server** (the default): the app runs GitHub's device flow itself, with its built-in OAuth client id
@@ -91,10 +128,12 @@ commands.
 | `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
 | `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
+| `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
+| `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda, Glows.AI, Google Cloud through `gcloud` (desktop app).    |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing.                                                  |
 | `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
 | `fixtures/`             | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
@@ -135,6 +174,11 @@ commands.
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
   - **Built-in Astra agent.**
+- **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
+  protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
+  engine (`crates/astra-biosim`, pure Rust) is reached by the built-in agent's `simulate` tool and, for every
+  other agent, by `astrad simulate`; any other tool that writes the same CSV is charted too. A _Simulation
+  scientist_ agent type carries the model format. See [SIMULATION.md](SIMULATION.md).
 - **Isolation.**
   - Each mission agent works in its own git worktree on `astra/<slug>`. A mission whose slug another mission
     on the repository already uses gets `astra/<slug>-2`, `-3`, and so on: git checks a branch out only once.
@@ -163,6 +207,48 @@ commands.
     `main`; `astrad` and the desktop app do.
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
+
+## Hardware previews (CAD and EDA)
+
+The code editor draws hardware files as well as showing their text. A file whose extension
+`packages/app/src/preview/formats.ts` recognises opens as its drawing (`opensAsPreview`; XML only when it is a
+netlist), with PREVIEW / CODE in the status bar to switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
+works offline and on every platform, and nothing is sent anywhere.
+
+| Files                                      | Preview                                                                                                                                         | Simulation                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `.stl`, `.obj`                             | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass                                                         | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
+| `.dxf` (ASCII)                             | 2D drawing: lines, polylines with bulges, circles, arcs, ellipses, splines, text and block references, with layers switchable; units and extent |                                                                                               |
+| `.kicad_pcb`                               | Board: copper, silkscreen and outline layers (switchable), pads, vias, zones; board statistics                                                  |                                                                                               |
+| `.kicad_sch`                               | Schematic: symbols from the embedded library, wires, junctions, labels; component list                                                          |                                                                                               |
+| `.gbr` `.gtl` `.gbl` `.gto` `.gts` `.gko`… | Gerber RS-274X layer: traces, flashes, arcs, regions                                                                                            |                                                                                               |
+| `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                                                                        | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
+| `.edf` `.edif` `.edn`                      | EDIF 2 0 0 netlist as a block diagram: ports, instances with their pins, nets you can select to trace; cell use                                 |                                                                                               |
+| `.xml`                                     | A KiCad netlist export draws as the same block diagram. Any other XML shows its structure as a tree, and opens as code first                    |                                                                                               |
+
+- **Physics.** `preview/physics.ts` builds the part's convex hull, gives it mass from the mesh volume and a
+  material density, and steps cannon-es at a fixed 1/600 s. It has no renderer, so tests step it directly.
+- **Circuits.** `preview/spice.ts` is a small modified-nodal-analysis solver: R, C, L, V and I sources (DC,
+  PULSE, SIN, PWL), diodes with `.model`, `.tran`, `.op` and `.ic`. Transient analysis uses the trapezoidal
+  rule with breakpoints at source edges; diodes converge by Newton–Raphson with junction limiting. Anything
+  else in the netlist is listed as not simulated rather than silently ignored.
+- **Netlists.** EDIF and KiCad XML both read into one `Design` (`preview/design.ts`), which lays the blocks out
+  left to right by signal flow: feedback loops are cut where they close, each net turns in a lane of its own,
+  and a wire that would cross a block goes around the diagram instead of behind it. Parts without pin
+  directions face each pin towards what it connects to. A diagram too wide for the pane opens at a readable
+  zoom on its inputs; FIT shows all of it.
+- **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
+  the circuit solver are plain SVG and TypeScript in the app bundle.
+- **Binary files.** The editor reads files as UTF-8 text (`FilesHost.read`, up to 2 MB). A format with a
+  binary form (STL) opens from its bytes instead (`FilesHost.readBytes`, up to 32 MB): text opens as text to
+  edit, and a binary file is drawn read only, with no CODE view and nothing to save.
+- **Limits.** STEP and other binary CAD formats are not drawn.
+  Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
+  Binary DXF is not read; DXF hatches, 3D solids and images are skipped and counted. Netlist diagrams draw
+  up to 400 instances (larger designs list their cells and nets), and show one level of an EDIF hierarchy:
+  the top cell. Among XML netlists only KiCad's export is drawn.
+
+The web demo carries sample files under `hardware/` (`preview/samples.ts`).
 
 ## Performance
 

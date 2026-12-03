@@ -215,6 +215,20 @@ export function CommandPalette() {
       },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
       {
+        id: 'robotics',
+        group: 'Go to',
+        label: 'Robotics',
+        keywords: 'robot simulation simulator urdf mjcf mujoco isaac gazebo train policy',
+        run: go('/robotics'),
+      },
+      {
+        id: 'gpu',
+        group: 'Go to',
+        label: 'GPU compute',
+        keywords: 'rent cloud machine lambda google gcp glows train attach instance',
+        run: go('/gpu'),
+      },
+      {
         id: 'settings',
         group: 'Go to',
         label: 'Settings',

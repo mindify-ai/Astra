@@ -181,6 +181,12 @@ export const tauriFiles: FilesHost = {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<string>('files_read', { root, path })
   },
+  async readBytes(root, path) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    // The shell answers with a raw payload; older builds of it would send a JSON array of numbers.
+    const data = await invoke<ArrayBuffer | number[]>('files_read_bytes', { root, path })
+    return data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data)
+  },
   async write(root, path, text) {
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke('files_write', { root, path, text })

@@ -1,4 +1,4 @@
-import { createMission, type MissionMode, runnerNodes, sendMessage } from '@astra/client'
+import { createMission, type MissionMode, runnerNodes, sendMessage, splitSimulations } from '@astra/client'
 import {
   ArrowUpIcon,
   Avatar,
@@ -18,7 +18,7 @@ import {
   UnderlineTabs,
 } from '@astra/ui'
 import { useRouter } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
@@ -39,6 +39,7 @@ import {
   roleName,
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
+import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
 import { defaultTeam } from '../team'
 import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } from './MobileShell'
@@ -46,13 +47,13 @@ import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } fro
 const rowLink =
   'flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1 text-ink no-underline'
 
-export function MobileHome() {
+export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) {
   const s = useAstraState()
   const client = useClient()
   const ui = useUi()
   const router = useRouter()
   const render = useLinkRenderer()
-  const [goal, setGoal] = useState('')
+  const [goal, setGoal] = useState(initialGoal)
   const [mode, setMode] = useState<MissionMode>('split')
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
@@ -240,6 +241,8 @@ export function MobileReview({ missionId }: { missionId: string }) {
   useMissionPresence(missionId, 'Comparing results')
   const current = results.find((r) => r.id === pick) ?? results.find((r) => r.reviewerPick) ?? results[0]
   const mergeAction = useResultMerge(current)
+  const diff = current?.diff
+  const { simulations, files } = useMemo(() => splitSimulations(diff ?? []), [diff])
   if (!mission) return <MobileMissing />
   const ma = current ? s.missionAgents[current.missionAgentId] : undefined
   const ios = mobileVariant === 'ios'
@@ -320,7 +323,10 @@ export function MobileReview({ missionId }: { missionId: string }) {
               <Data className="text-ink-muted">{formatDiffStats(current.stats)}</Data>
               {checksStatus(current)}
             </div>
-            <DiffView files={current.diff} compact />
+            {simulations.map((sim) => (
+              <SimulationPanel key={sim.path} sim={sim} compact />
+            ))}
+            {files.length > 0 || simulations.length === 0 ? <DiffView files={files} compact /> : null}
           </div>
         </>
       ) : (
@@ -332,6 +338,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
 
 export function MobileAgents() {
   const s = useAstraState()
+  const render = useLinkRenderer()
   return (
     <MobileFrame
       top={<BrandBar />}
@@ -357,6 +364,28 @@ export function MobileAgents() {
         ))}
       </ul>
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
+      <div className="border-t border-line">
+        {render({
+          to: '/robotics',
+          className: rowLink,
+          children: (
+            <>
+              <span>Robotics</span>
+              <Spec>ROBOT DESCRIPTIONS · SIMULATION · TRAINING</Spec>
+            </>
+          ),
+        })}
+        {render({
+          to: '/gpu',
+          className: rowLink,
+          children: (
+            <>
+              <span>GPU compute</span>
+              <Spec>RUNNER NODES</Spec>
+            </>
+          ),
+        })}
+      </div>
     </MobileFrame>
   )
 }

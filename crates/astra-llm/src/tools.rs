@@ -207,6 +207,22 @@ impl Toolset {
                 input_schema: schema(json!({"command": s("Shell command line.")}), &["command"]),
             },
             ToolSpec {
+                name: "simulate".into(),
+                description: format!(
+                    "Run a reaction-network simulation (biochemistry, gene circuits, epidemics, populations) from \
+                     a model file in the workspace, write its time series as CSV, and return a summary of each \
+                     species. It needs no approval and no installed software.\n{}",
+                    astra_biosim::GUIDE
+                ),
+                input_schema: schema(
+                    json!({
+                        "model": s("Path of the model file (<name>.sim.json), relative to the workspace root."),
+                        "output": s("Where to write the CSV; default <name>.sim.csv beside the model.")
+                    }),
+                    &["model"],
+                ),
+            },
+            ToolSpec {
                 name: "simulate_thermal".into(),
                 description: format!(
                     "{} Set lighten to true to also lighten the part: {}",
@@ -385,6 +401,40 @@ impl Toolset {
                     }
                 }
             }
+            "simulate" => {
+                let Some(model) = str_arg("model") else {
+                    return ToolOutcome::err("missing model");
+                };
+                let model_path = match self.workspace.resolve(model) {
+                    Ok(p) => p,
+                    Err(e) => return ToolOutcome::err(e),
+                };
+                let output = match str_arg("output") {
+                    Some(o) => o.to_string(),
+                    None => astra_biosim::output_path(&model_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                };
+                let output_path = match self.workspace.resolve(&output) {
+                    Ok(p) => p,
+                    Err(e) => return ToolOutcome::err(e),
+                };
+                // Pure computation with a step limit, off the async threads.
+                let (m, o) = (model_path.clone(), output_path.clone());
+                match tokio::task::spawn_blocking(move || astra_biosim::run_file(&m, &o)).await {
+                    Ok(Ok(run)) => ToolOutcome::ok(
+                        format!(
+                            "{}wrote {}",
+                            run.summary(),
+                            self.workspace.display(&output_path)
+                        ),
+                        "run",
+                        format!("simulate {}", self.workspace.display(&model_path)),
+                    ),
+                    Ok(Err(e)) => ToolOutcome::err(e.to_string()),
+                    Err(e) => ToolOutcome::err(format!("the simulation stopped: {e}")),
+                }
+            }
             "simulate_thermal" => {
                 let Some(path) = str_arg("path") else {
                     return ToolOutcome::err("missing path");
@@ -511,7 +561,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn simulates_a_case_file_in_the_workspace() {
+    async fn simulates_a_model_inside_the_workspace() {
+        let dir = tempfile::tempdir().expect("tmp");
+        // No approver is asked: a simulation only computes and writes inside the workspace.
+        let tools = Toolset::new(
+            Workspace::new(dir.path()).expect("ws"),
+            Arc::new(DenyAllCommands),
+        );
+        let model = r#"{"name": "Decay", "duration": 2, "points": 3, "species": {"A": 8, "B": 0},
+            "reactions": [{"reactants": {"A": 1}, "products": {"B": 1}, "rate": 0}]}"#;
+        let w = tools
+            .execute(
+                "write_file",
+                &json!({"path": "models/decay.sim.json", "content": model}),
+            )
+            .await;
+        assert!(!w.is_error, "{w:?}");
+        let r = tools
+            .execute("simulate", &json!({"model": "models/decay.sim.json"}))
+            .await;
+        assert!(!r.is_error, "{r:?}");
+        assert!(r.content.starts_with("Decay: ode, 3 points"), "{r:?}");
+        assert!(r.content.ends_with("wrote models/decay.sim.csv"), "{r:?}");
+        assert_eq!(
+            r.log,
+            Some(("run".into(), "simulate models/decay.sim.json".into()))
+        );
+        let csv = tools
+            .execute("read_file", &json!({"path": "models/decay.sim.csv"}))
+            .await;
+        assert_eq!(csv.content, "time,A,B\n0,8,0\n1,8,0\n2,8,0\n");
+
+        let outside = tools
+            .execute(
+                "simulate",
+                &json!({"model": "models/decay.sim.json", "output": "../decay.sim.csv"}),
+            )
+            .await;
+        assert!(
+            outside.is_error && outside.content.contains("escapes"),
+            "{outside:?}"
+        );
+        let _ = tools
+            .execute(
+                "write_file",
+                &json!({"path": "bad.sim.json", "content": r#"{"duration": 1, "species": {"A": 1},
+                    "reactions": [{"reactants": {"X": 1}, "rate": 1}]}"#}),
+            )
+            .await;
+        let bad = tools
+            .execute("simulate", &json!({"model": "bad.sim.json"}))
+            .await;
+        assert!(
+            bad.is_error && bad.content.contains("unknown species X"),
+            "{bad:?}"
+        );
+        assert!(!dir.path().join("bad.sim.csv").exists());
+        // Every tool the loop offers has a schema it can validate against.
+        assert!(Toolset::specs().iter().any(|t| t.name == "simulate"));
+    }
+
+    #[tokio::test]
+    async fn simulates_a_thermal_case_in_the_workspace() {
         let dir = tempfile::tempdir().expect("tmp");
         let tools = Toolset::new(
             Workspace::new(dir.path()).expect("ws"),

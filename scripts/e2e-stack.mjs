@@ -1,12 +1,14 @@
 // End-to-end test of the whole stack, with no mocks:
 //   browser (hosted web build) → astra-server relay → astrad runner → real git worktrees → merge.
 // Signs in with a dev token, adds a repository and three command-line agents, starts a race from Home,
-// merges the reviewer's pick on the Review screen, then checks the git repository.
+// merges the reviewer's pick on the Review screen, then checks the git repository. Builder A also runs a
+// simulation with `astrad simulate`; its time series must reach the Review screen as a chart.
 //
 // Prereqs: `cargo build -p astra-server -p astrad` and `pnpm install`. Playwright (project or global).
 // Usage: node scripts/e2e-stack.mjs [--keep]   (--keep leaves the temp dir for inspection)
+//        --shots <dir> saves screenshots of the Review screen there (desktop and phone).
 import { execFileSync, execSync, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,6 +19,8 @@ const RELAY = 'http://127.0.0.1:8787'
 const WEB = 'http://127.0.0.1:4174'
 const children = []
 const keep = process.argv.includes('--keep')
+const shotsAt = process.argv.indexOf('--shots')
+const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : undefined
 
 async function loadPlaywright() {
   try {
@@ -134,7 +138,11 @@ async function main() {
   const { chromium } = await loadPlaywright()
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: shots ? 2 : 1,
+    })
+    const page = await context.newPage()
     await page.addInitScript(() => localStorage.setItem('astra.repo', 'r-e2e'))
     await page.goto(`${WEB}/?platform=mac`)
     await page.getByLabel('Developer name').fill('Mark')
@@ -179,7 +187,13 @@ async function main() {
         agent(
           'a-one',
           'Codex',
-          'printf "export const ttl = 60\\n" > cache.ts; echo "Cached the endpoint with a 60s TTL."',
+          [
+            'printf "export const ttl = 60\\n" > cache.ts',
+            // A simulation run from the agent's shell, the way an agent of any vendor does it.
+            `mkdir -p models && cp "${join(root, 'fixtures/sim/sir.sim.json')}" models/sir.sim.json`,
+            `"${join(root, 'target/debug/astrad')}" simulate models/sir.sim.json >/dev/null`,
+            'echo "Cached the endpoint with a 60s TTL, and modelled the load as an SIR run."',
+          ].join('; '),
         ),
         agent(
           'a-two',
@@ -209,8 +223,30 @@ async function main() {
     }
     check(results.length === 2, 'the runner raced two builders in separate worktrees')
     check(results.find((r) => r.label === 'A')?.reviewerPick === true, 'the reviewer picked A')
+    const run = results.find((r) => r.label === 'A')?.diff.find((f) => f.path === 'models/sir.sim.csv')
+    check(
+      run?.lines[0]?.text === 'time,S,I,R' && run.lines.length === 122,
+      "A's simulation run is in its result",
+    )
 
     await page.goto(`${WEB}/missions/${missionId}/review?platform=mac`)
+    const chart = page.getByRole('figure', { name: 'Simulation models/sir.sim.csv' })
+    await chart.getByText('121 points · 3 series').waitFor()
+    check((await chart.locator('svg[role="img"] path').count()) === 3, 'the Review screen charts the run')
+    if (shots) {
+      mkdirSync(shots, { recursive: true })
+      await page.screenshot({ path: join(shots, 'review-simulation.png'), fullPage: true })
+      // The readout follows the pointer.
+      await chart.locator('svg[role="img"]').hover({ position: { x: 240, y: 60 } })
+      await page.screenshot({ path: join(shots, 'review-simulation-hover.png'), fullPage: true })
+      // The same session (one browser context), at phone size.
+      const phone = await context.newPage()
+      await phone.setViewportSize({ width: 390, height: 844 })
+      await phone.goto(`${WEB}/missions/${missionId}/review?platform=ios`)
+      await phone.getByRole('figure', { name: 'Simulation models/sir.sim.csv' }).waitFor()
+      await phone.screenshot({ path: join(shots, 'review-simulation-phone.png'), fullPage: true })
+      await phone.close()
+    }
     await page.getByRole('button', { name: 'Merge A' }).click()
     await page.getByRole('heading', { name: 'Mission complete.' }).waitFor({ timeout: 30000 })
     const merge = await page.evaluate((id) => window.astra.getState().merges[id], missionId)
@@ -218,6 +254,7 @@ async function main() {
 
     const files = execFileSync('git', ['-C', repo, 'ls-files'], { encoding: 'utf8' }).split('\n')
     check(files.includes('cache.ts') && !files.includes('lib/cached.ts'), "A's change is on main, B's is not")
+    check(files.includes('models/sir.sim.csv'), 'the model and its run were merged with it')
     const branches = execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], {
       encoding: 'utf8',
     })

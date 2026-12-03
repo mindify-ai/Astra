@@ -159,9 +159,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "astra-llm"
-version = "0.1.2"
+name = "astra-biosim"
+version = "0.2.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "astra-gpu"
+version = "0.2.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "which",
+ "wiremock",
+]
+
+[[package]]
+name = "astra-llm"
+version = "0.2.0"
+dependencies = [
+ "astra-biosim",
  "astra-thermal",
  "async-trait",
  "bytes",
@@ -180,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "astra-node"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "astra-runtime",
@@ -202,7 +229,7 @@ dependencies = [
 
 [[package]]
 name = "astra-protocol"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rmp-serde",
@@ -214,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "astra-remote"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-node",
  "async-trait",
@@ -230,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "astra-runtime"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-llm",
  "astra-protocol",
@@ -256,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "astra-server"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "astra-node",
@@ -293,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "astra-store"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "rusqlite",
@@ -305,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "astra-sync"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "astra-store",
@@ -322,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "astra-thermal"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -331,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "astra-thermal-wasm"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-thermal",
  "serde_json",
@@ -339,9 +366,10 @@ dependencies = [
 
 [[package]]
 name = "astrad"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
+ "astra-biosim",
  "astra-node",
  "astra-protocol",
  "astra-remote",

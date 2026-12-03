@@ -12,9 +12,11 @@ import {
   browserRedirect,
   clearSession,
   demoSeed,
+  type GpuHost,
   loadSession,
   MockAuth,
   MockClient,
+  MockGpuHost,
   MockSshHost,
   noTelemetry,
   PostHogTelemetry,
@@ -81,6 +83,7 @@ function Workspace({
   client,
   onSignOut,
   ssh,
+  gpu,
   syncServer,
   membership,
   billing,
@@ -89,6 +92,8 @@ function Workspace({
   onSignOut?: () => void
   /** The demo's mock SSH hosts; the hosted web app has none. */
   ssh?: SshHost
+  /** The demo's mock GPU providers; the hosted web app rents nothing. */
+  gpu?: GpuHost
   /** The relay this workspace syncs through (shown in Settings). */
   syncServer?: string
   /** The Astra account signed in with, if any (shown in Settings). */
@@ -98,8 +103,8 @@ function Workspace({
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
   const host = useMemo(
-    () => ({ signOut: onSignOut, ssh, syncServer, membership, billing, appVersion: __ASTRA_VERSION__ }),
-    [onSignOut, ssh, syncServer, membership, billing],
+    () => ({ signOut: onSignOut, ssh, gpu, syncServer, membership, billing, appVersion: __ASTRA_VERSION__ }),
+    [onSignOut, ssh, gpu, syncServer, membership, billing],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -246,6 +251,8 @@ function Demo() {
       ),
     [],
   )
+  // Demo GPU providers, so the GPU compute screen shows offers, a rental and an attach without a real account.
+  const gpu = useMemo(() => new MockGpuHost(), [])
   if (!signedIn)
     return (
       <SignIn
@@ -258,6 +265,7 @@ function Demo() {
     )
   return (
     <Workspace
+      gpu={gpu}
       client={client}
       ssh={ssh}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}

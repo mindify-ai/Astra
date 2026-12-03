@@ -15,6 +15,8 @@ mod files;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod git;
 mod github;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod gpu;
 mod loopback;
 mod secrets;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -705,6 +707,7 @@ pub fn run() {
                     &info.me,
                     relay,
                 ));
+                app.manage(gpu::Gpu::default());
             }
             app.manage(AppState { node, info, root });
             Ok(())
@@ -729,6 +732,7 @@ pub fn run() {
             terminal::terminal_close,
             files::files_list,
             files::files_read,
+            files::files_read_bytes,
             files::files_write,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             git::git_status,
@@ -764,6 +768,18 @@ pub fn run() {
             ssh::ssh_disconnect,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::ssh_statuses,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_providers,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_key_set,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_offers,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_instances,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_launch,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_terminate,
             secrets::agent_secret_set,
             secrets::agent_secret_has,
             files::files_base

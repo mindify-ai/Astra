@@ -33,6 +33,16 @@ export interface SshStatus {
   missing: SshMissing | null
 }
 
+/** How a host you add is treated. */
+export interface SshAddOptions {
+  /**
+   * Accept the host's key the first time Astra connects, instead of failing until you have run `ssh` by hand.
+   * For a machine Astra has just rented, whose address came from the provider's API. A key that later changes
+   * is still refused.
+   */
+  acceptNewHostKey?: boolean
+}
+
 export interface SshHost {
   /**
    * True in a local-only workspace: the desktop syncs through the one host it is connected to, so only one
@@ -42,7 +52,7 @@ export interface SshHost {
   /** Hosts from `~/.ssh/config` and the ones you added, by alias. */
   hosts(): Promise<SshHostEntry[]>
   /** Saves `user@host[:port]` (or an alias). Rejects with a message when it is not a valid destination. */
-  add(destination: string): Promise<SshHostEntry>
+  add(destination: string, options?: SshAddOptions): Promise<SshHostEntry>
   /** Forgets a host you added (disconnecting it first). Hosts from `~/.ssh/config` stay. */
   remove(alias: string): Promise<void>
   /** Starts connecting; progress arrives through `subscribe`. */
@@ -94,7 +104,11 @@ export function tauriSsh(single: boolean): SshHost {
   return {
     single,
     hosts: () => invoke<SshHostEntry[]>('ssh_hosts'),
-    add: (destination) => invoke<SshHostEntry>('ssh_host_add', { destination }),
+    add: (destination, options) =>
+      invoke<SshHostEntry>('ssh_host_add', {
+        destination,
+        acceptNewHostKey: options?.acceptNewHostKey ?? false,
+      }),
     remove: (alias) => invoke<void>('ssh_host_remove', { alias }),
     connect: (alias) => invoke<void>('ssh_connect', { alias }),
     disconnect: (alias, stopRemote) => invoke<void>('ssh_disconnect', { alias, stopRemote }),
@@ -146,9 +160,9 @@ export class MockSshHost implements SshHost {
     ]
   }
 
-  async add(destination: string) {
+  async add(destination: string, options?: SshAddOptions) {
     const alias = destination.trim()
-    this.calls.push(`add ${alias}`)
+    this.calls.push(`add ${alias}${options?.acceptNewHostKey ? ' accept-new' : ''}`)
     if (!validDestination(alias)) throw new Error(`Not an SSH destination: ${alias || '(empty)'}`)
     if (!this.saved.includes(alias) && !this.config.includes(alias)) this.saved.push(alias)
     return this.entry(alias, this.config.includes(alias) ? 'config' : 'saved')

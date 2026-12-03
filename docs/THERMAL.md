@@ -13,6 +13,9 @@ There is one solver, used two ways:
 Both give the same numbers. The solver is one Rust crate that runs natively for agents and as WebAssembly in the
 UI, and a shared fixture holds the two builds to each other.
 
+This is separate from the reaction-network simulations in [SIMULATION.md](SIMULATION.md) (`*.sim.json` models,
+the `simulate` tool, charts on Review). Thermal cases are `*.thermal.json` and have their own tool.
+
 ## What it is, and is not
 
 It is a **concept-design tool**. It answers "which of these shapes cools better, and how much lighter can this
