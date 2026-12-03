@@ -14,11 +14,14 @@ export function PreviewFrame({
   label,
   toolbar,
   aside,
+  asideLabel = 'Measurements',
   children,
 }: {
   label: string
   toolbar?: ReactNode
   aside?: ReactNode
+  /** What the side panel holds, for assistive technology. */
+  asideLabel?: string
   children: ReactNode
 }) {
   return (
@@ -35,7 +38,7 @@ export function PreviewFrame({
         <div className="relative flex min-h-0 min-w-0 grow flex-col">{children}</div>
         {aside ? (
           <aside
-            aria-label="Measurements"
+            aria-label={asideLabel}
             className="box-border flex w-72 shrink-0 flex-col gap-5 overflow-y-auto border-l border-line bg-surface-alt p-4"
           >
             {aside}

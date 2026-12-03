@@ -71,6 +71,24 @@ const draw = {
       <path {...stroke} d="M4.5 6.5L6.5 8l-2 1.5M8 10.5h3.5" />
     </>
   ),
+  grid: (
+    <>
+      <rect {...stroke} x="2" y="2.75" width="12" height="10.5" rx="0.5" />
+      <path {...stroke} d="M2 6.25h12M2 9.75h12M6 2.75v10.5M10 2.75v10.5" strokeWidth={1.2} />
+    </>
+  ),
+  slides: (
+    <>
+      <rect {...stroke} x="1.75" y="2.75" width="12.5" height="8.5" rx="0.5" />
+      <path {...stroke} d="M8 11.25v2.5M5.5 13.75h5M4.5 5.5h4M4.5 8h6.5" strokeWidth={1.2} />
+    </>
+  ),
+  mail: (
+    <>
+      <rect {...stroke} x="1.75" y="3.25" width="12.5" height="9.5" rx="0.5" />
+      <path {...stroke} d="M2 4l6 4.75L14 4" strokeWidth={1.2} />
+    </>
+  ),
   book: (
     <>
       <path {...stroke} d="M2.5 3.25h4a1.5 1.5 0 011.5 1.5v8.5a1.25 1.25 0 00-1.25-1.25H2.5z" />
@@ -163,8 +181,35 @@ const byExtension: Record<string, IconSpec> = {
   svg: glyph(draw.image, AMBER),
   txt: glyph(draw.text, MUTED),
   log: glyph(draw.text, MUTED),
-  csv: glyph(draw.text, GREEN),
+  csv: glyph(draw.grid, GREEN),
+  tsv: glyph(draw.grid, GREEN),
   pdf: glyph(draw.text, RED),
+  bmp: glyph(draw.image, PERIWINKLE),
+  avif: glyph(draw.image, PERIWINKLE),
+  docx: glyph(draw.text, BLUE),
+  docm: glyph(draw.text, BLUE),
+  dotx: glyph(draw.text, BLUE),
+  dotm: glyph(draw.text, BLUE),
+  doc: glyph(draw.text, BLUE),
+  dot: glyph(draw.text, BLUE),
+  xlsx: glyph(draw.grid, GREEN),
+  xlsm: glyph(draw.grid, GREEN),
+  xltx: glyph(draw.grid, GREEN),
+  xltm: glyph(draw.grid, GREEN),
+  xls: glyph(draw.grid, GREEN),
+  xlt: glyph(draw.grid, GREEN),
+  pptx: glyph(draw.slides, ORANGE),
+  pptm: glyph(draw.slides, ORANGE),
+  ppsx: glyph(draw.slides, ORANGE),
+  ppsm: glyph(draw.slides, ORANGE),
+  potx: glyph(draw.slides, ORANGE),
+  potm: glyph(draw.slides, ORANGE),
+  ppt: glyph(draw.slides, ORANGE),
+  pps: glyph(draw.slides, ORANGE),
+  pot: glyph(draw.slides, ORANGE),
+  epub: glyph(draw.book, AMBER),
+  msg: glyph(draw.mail, PERIWINKLE),
+  eml: glyph(draw.mail, PERIWINKLE),
 }
 
 const byName: Record<string, IconSpec> = {

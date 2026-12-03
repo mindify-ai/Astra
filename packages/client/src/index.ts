@@ -1,9 +1,18 @@
 export * from './actions'
 export * from './agentSecrets'
 export * from './auth'
+export { fromBase64, toBase64 } from './base64'
 export * from './billing'
 export * from './commandLine'
-export { type FileEntry, type FilesHost, HIDDEN_DIRS, memoryFiles, relativeSegments } from './files'
+export {
+  type FileEntry,
+  type FilesHost,
+  HIDDEN_DIRS,
+  MAX_DOCUMENT_BYTES,
+  type MemoryFile,
+  memoryFiles,
+  relativeSegments,
+} from './files'
 export * from './git'
 export {
   type GithubHost,

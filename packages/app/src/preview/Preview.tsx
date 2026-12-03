@@ -6,6 +6,8 @@ import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
 const MeshViewer = lazy(() => import('./MeshViewer'))
+// The grid and its formula engine load only when a table is opened.
+const TableView = lazy(() => import('./docs/TableView'))
 
 /**
  * Keeps a preview's failure inside its pane: a drawing that throws, or the 3D viewer's code failing to load
@@ -22,19 +24,30 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
     if (this.state.error === null) return this.props.children
     return (
       <PreviewError title="This preview couldn't be shown.">
-        {this.state.error} Switch to CODE to keep working on the file. If you are offline, the 3D viewer loads
-        the first time you open a model while connected.
+        {this.state.error} Switch to CODE to keep working on the file. If you are offline, the 3D viewer and
+        the table view load the first time you open one while connected.
       </PreviewError>
     )
   }
 }
 
-/** Draws a CAD or EDA file from its text. The caller checks `previewKind(path)` first. */
-export function Preview({ path, text }: { path: string; text: string }) {
-  return <PreviewBoundary>{view(path, text)}</PreviewBoundary>
+/**
+ * Draws a CAD or EDA file, or a table of delimited text, from its text. The caller checks
+ * `previewKind(path)` first. A preview that edits the file (the table) reports the new text.
+ */
+export function Preview({
+  path,
+  text,
+  onChange,
+}: {
+  path: string
+  text: string
+  onChange?: (text: string) => void
+}) {
+  return <PreviewBoundary>{view(path, text, onChange)}</PreviewBoundary>
 }
 
-function view(path: string, text: string): ReactNode {
+function view(path: string, text: string, onChange?: (text: string) => void): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
       return (
@@ -52,6 +65,14 @@ function view(path: string, text: string): ReactNode {
       return <GerberView path={path} text={text} />
     case 'spice':
       return <CircuitView text={text} />
+    case 'table':
+      return (
+        <Suspense
+          fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Loading the table…</p>}
+        >
+          <TableView path={path} text={text} onChange={onChange} />
+        </Suspense>
+      )
     default:
       return null
   }

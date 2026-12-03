@@ -1,8 +1,9 @@
 //! File access for the in-app code editor: list a folder, read a text file, write a text file. Paths
 //! arrive relative to a repository folder (`root`) and are confined to it: `..`, absolute paths and
 //! symlinks that resolve outside the canonical root are refused, and `.git` is off limits (writing there
-//! could plant hooks). Listings skip `.git`, `node_modules` and `target`. Reads stop at 2 MB and refuse
-//! anything that isn't UTF-8 text.
+//! could plant hooks). Listings skip `.git`, `node_modules` and `target`. Text reads stop at 2 MB and refuse
+//! anything that isn't UTF-8 text. Documents that aren't text (PDF, Office files, books, mail) are read and
+//! written as bytes, up to 32 MB, and cross the IPC as base64.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -12,6 +13,8 @@ use serde::Serialize;
 
 /// The largest file the editor opens or saves.
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// The largest document read or written as bytes (the editor's document views).
+const MAX_DOCUMENT_BYTES: u64 = 32 * 1024 * 1024;
 /// A listing stops here; a folder this large isn't browsed by hand.
 const MAX_ENTRIES: usize = 5_000;
 /// Never listed: version control internals and build output.
@@ -204,6 +207,100 @@ pub fn write(root: &str, path: &str, text: &str) -> Result<(), String> {
     std::fs::write(&target, text).map_err(|e| format!("Cannot save {path}: {e}"))
 }
 
+/// A document's raw bytes, for files that aren't text. Confined like `read`, with the document size limit.
+pub fn read_bytes(root: &str, path: &str) -> Result<Vec<u8>, String> {
+    let root = root_dir(root)?;
+    let file = confine(&root, path)?;
+    let meta = std::fs::metadata(&file).map_err(|e| format!("Cannot open {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{path} is not a file."));
+    }
+    if meta.len() > MAX_DOCUMENT_BYTES {
+        return Err(format!("{path} is larger than 32 MB."));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(&file)
+        .and_then(|f| f.take(MAX_DOCUMENT_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("Cannot read {path}: {e}"))?;
+    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(format!("{path} is larger than 32 MB."));
+    }
+    Ok(bytes)
+}
+
+/// Replaces a document with these bytes. Confined like `write`, with the document size limit.
+pub fn write_bytes(root: &str, path: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(format!("{path} would be larger than 32 MB."));
+    }
+    let root = root_dir(root)?;
+    let target = confine_for_write(&root, path)?;
+    std::fs::write(&target, bytes).map_err(|e| format!("Cannot save {path}: {e}"))
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 with padding: how a document's bytes cross the IPC.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(BASE64[(n >> 18) as usize & 63] as char);
+        out.push(BASE64[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            BASE64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            BASE64[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Decodes standard base64 (padding required). Anything else is refused, never guessed at.
+pub fn base64_decode(text: &str) -> Result<Vec<u8>, String> {
+    let invalid = || "The document's data is not valid base64.".to_string();
+    let bytes = text.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return Err(invalid());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    let groups = bytes.len() / 4;
+    for (i, group) in bytes.chunks(4).enumerate() {
+        let pad = group.iter().rev().take_while(|&&b| b == b'=').count();
+        if pad > 2 || (pad > 0 && i + 1 != groups) {
+            return Err(invalid());
+        }
+        let mut n = 0u32;
+        for &b in &group[..4 - pad] {
+            let v = match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return Err(invalid()),
+            };
+            n = (n << 6) | u32::from(v);
+        }
+        n <<= 6 * pad as u32;
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Ok(out)
+}
+
 /// The file as last committed (the repository's `HEAD`), for the editor's diff. `None` when the folder isn't
 /// in a git repository, the file is new (untracked), or the committed copy isn't UTF-8 text under 2 MB.
 pub fn base(root: &str, path: &str) -> Result<Option<String>, String> {
@@ -259,6 +356,16 @@ pub async fn files_read(root: String, path: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn files_write(root: String, path: String, text: String) -> Result<(), String> {
     blocking(move || write(&root, &path, &text)).await
+}
+
+#[tauri::command]
+pub async fn files_read_bytes(root: String, path: String) -> Result<String, String> {
+    blocking(move || read_bytes(&root, &path).map(|b| base64_encode(&b))).await
+}
+
+#[tauri::command]
+pub async fn files_write_bytes(root: String, path: String, data: String) -> Result<(), String> {
+    blocking(move || write_bytes(&root, &path, &base64_decode(&data)?)).await
 }
 
 #[tauri::command]
@@ -455,6 +562,48 @@ mod tests {
         assert!(read(&root, "bin.dat").unwrap_err().contains("UTF-8"));
         assert!(read(&root, "src").is_err());
         assert!(read(&root, "missing.ts").is_err());
+    }
+
+    #[test]
+    fn base64_round_trips_and_refuses_junk() {
+        for (raw, text) in [
+            (&b""[..], ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (&[0xff, 0xfe, 0x00, 0x80][..], "//4AgA=="),
+        ] {
+            assert_eq!(base64_encode(raw), text);
+            assert_eq!(base64_decode(text).unwrap(), raw);
+        }
+        let all: Vec<u8> = (0..=255).collect();
+        assert_eq!(base64_decode(&base64_encode(&all)).unwrap(), all);
+        for bad in [
+            "Zg", "Zg=", "Z===", "Zm9v!A==", "Zg==Zm9v", "=m9v", "Zm9v\n",
+        ] {
+            assert!(base64_decode(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn documents_are_read_and_written_as_bytes() {
+        let t = Tmp::new("bytes");
+        let root = t.root();
+        let data = [0x50, 0x4b, 0x03, 0x04, 0xff, 0x00, 0x80];
+        write_bytes(&root, "src/book.epub", &data).unwrap();
+        assert_eq!(read_bytes(&root, "src/book.epub").unwrap(), data);
+        // The text reader still refuses it; the byte reader takes text files too.
+        assert!(read(&root, "src/book.epub").is_err());
+        assert_eq!(read_bytes(&root, "src/main.ts").unwrap(), b"export {}\n");
+        // Confined exactly like text files.
+        assert!(read_bytes(&root, "../outside/secret.txt").is_err());
+        assert!(write_bytes(&root, "../outside/planted.pdf", &data).is_err());
+        assert!(write_bytes(&root, "nope/new.pdf", &data).is_err());
+        fs::create_dir_all(t.0.join("repo/.git")).unwrap();
+        assert!(write_bytes(&root, ".git/index", &data).is_err());
+        assert!(read_bytes(&root, "src").is_err());
+        assert!(!t.0.join("outside/planted.pdf").exists());
     }
 
     #[test]

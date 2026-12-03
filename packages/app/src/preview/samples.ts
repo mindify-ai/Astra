@@ -356,10 +356,60 @@ D2 0 out D1N4148
 .end
 `
 
-let cache: Record<string, string> | null = null
+const parts = `part,qty,unit price,supplier,in stock
+R1 10k 0603,200,0.004,Yageo,TRUE
+C1 100n 0603,150,0.012,Murata,TRUE
+"U1 555 timer, SOIC-8",25,0.38,Texas Instruments,TRUE
+D1 red LED 0805,40,0.06,Kingbright,FALSE
+J1 USB-C receptacle,25,0.52,GCT,TRUE
+`
+
+const handoff = [
+  'From: Rin Tanaka <rin@example.com>',
+  'To: Sam Okafor <sam@example.com>',
+  'Cc: Mei Lin <mei@example.com>',
+  'Subject: Blinky rev B: ready for fab',
+  'Date: Mon, 16 Mar 2026 09:30:00 +0000',
+  'MIME-Version: 1.0',
+  'Content-Type: multipart/alternative; boundary="astra-sample"',
+  '',
+  '--astra-sample',
+  'Content-Type: text/plain; charset=utf-8',
+  '',
+  'Hi Sam,',
+  '',
+  'Rev B passes DRC and the drop test. The parts list is in documents/parts.csv.',
+  'Can you send the Gerbers to the fab on Thursday?',
+  '',
+  'Rin',
+  '--astra-sample',
+  'Content-Type: text/html; charset=utf-8',
+  '',
+  '<p>Hi Sam,</p>',
+  '<p>Rev B passes <b>DRC</b> and the drop test. The parts list is in <code>documents/parts.csv</code>.</p>',
+  '<ul><li>Board: 40 × 30 mm, two copper layers</li><li>Quantity: 25</li></ul>',
+  '<p>Can you send the Gerbers to the fab on <a href="https://example.com/fab">Thursday</a>?</p>',
+  '<p>Rin</p>',
+  '--astra-sample--',
+  '',
+].join('\r\n')
+
+/**
+ * Office documents, a book, a PDF and a mail message for the demo. They are real files built into the app
+ * and fetched the first time one is opened, so the demo doesn't download them up front.
+ */
+const documents = import.meta.glob<string>('./docs/samples/*', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+})
+
+export type SampleFile = string | (() => Promise<Uint8Array>)
+
+let cache: Record<string, SampleFile> | null = null
 
 /** The sample files, keyed by path (generated once). */
-export function sampleFiles(): Record<string, string> {
+export function sampleFiles(): Record<string, SampleFile> {
   cache ??= {
     'hardware/README.md':
       '# Hardware\n\nSample CAD and EDA files. Open one and switch the editor to **PREVIEW** to see it drawn, run a drop test on a part, or simulate a circuit.\n',
@@ -371,6 +421,18 @@ export function sampleFiles(): Record<string, string> {
     'hardware/sim/rc-filter.cir': rcFilter,
     'hardware/sim/rlc-step.cir': rlc,
     'hardware/sim/diode-clipper.cir': clipper,
+    'documents/README.md':
+      '# Documents\n\nSample office files. Word, Excel and PowerPoint files (.docx, .xlsx, .pptx) can be edited in place: click a paragraph, a cell or a line of a slide. PDFs can be searched and their pages reordered. The older formats (.doc, .xls, .ppt), books and mail open read-only.\n',
+    'documents/parts.csv': parts,
+    'documents/handoff.eml': handoff,
+  }
+  for (const [path, url] of Object.entries(documents)) {
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    cache[`documents/${name}`] = async () => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`The sample ${name} couldn't be loaded (${response.status}).`)
+      return new Uint8Array(await response.arrayBuffer())
+    }
   }
   return cache
 }

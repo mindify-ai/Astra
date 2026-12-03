@@ -23,7 +23,20 @@ export interface FilesHost {
    * it out, and the editor compares with the last saved text instead.
    */
   base?(root: string, path: string): Promise<string | null>
+  /**
+   * A file's raw bytes, for documents that aren't text (PDF, Office files, books, mail). Hosts that can't
+   * read binary files leave it out, and the editor says so instead of opening them.
+   */
+  readBytes?(root: string, path: string): Promise<Uint8Array>
+  /** Replaces a file with these bytes (same rules as `write`). Left out by read-only hosts. */
+  writeBytes?(root: string, path: string, bytes: Uint8Array): Promise<void>
 }
+
+/** The largest document `readBytes` and `writeBytes` handle; the desktop shell enforces the same limit. */
+export const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
+
+/** What a memory tree holds for a file: text, bytes, or bytes fetched the first time the file is opened. */
+export type MemoryFile = string | Uint8Array | (() => Promise<Uint8Array>)
 
 /** Folders the explorer never shows: version control internals and build output. */
 export const HIDDEN_DIRS: readonly string[] = ['.git', 'node_modules', 'target']
@@ -46,12 +59,12 @@ const byKindThenName = (a: FileEntry, b: FileEntry) =>
  * implied by them. One tree serves every `root`.
  */
 export function memoryFiles(
-  initial: Record<string, string>,
+  initial: Record<string, MemoryFile>,
   /** Committed copies by path, for `base`; leave it out for a tree without version control. */
   bases?: Record<string, string>,
 ): FilesHost {
-  const files = new Map<string, string>()
-  for (const [path, text] of Object.entries(initial)) files.set(relativeSegments(path).join('/'), text)
+  const files = new Map<string, MemoryFile>()
+  for (const [path, file] of Object.entries(initial)) files.set(relativeSegments(path).join('/'), file)
   const hasDir = (dir: string) => dir === '' || [...files.keys()].some((p) => p.startsWith(`${dir}/`))
 
   const committed = bases
@@ -80,16 +93,37 @@ export function memoryFiles(
       return [...seen.values()].sort(byKindThenName)
     },
     async read(_root, path) {
-      const text = files.get(relativeSegments(path).join('/'))
-      if (text === undefined) throw new Error(`No such file: ${path}`)
-      return text
+      const file = files.get(relativeSegments(path).join('/'))
+      if (file === undefined) throw new Error(`No such file: ${path}`)
+      if (typeof file !== 'string') throw new Error(`${path} is not UTF-8 text.`)
+      return file
     },
     async write(_root, path, text) {
-      const parts = relativeSegments(path)
-      if (parts.length === 0) throw new Error('A file path is required')
-      const key = parts.join('/')
-      if (hasDir(key)) throw new Error(`Not a file: ${path}`)
-      files.set(key, text)
+      files.set(writable(path), text)
     },
+    async readBytes(_root, path) {
+      const key = relativeSegments(path).join('/')
+      const file = files.get(key)
+      if (file === undefined) throw new Error(`No such file: ${path}`)
+      if (typeof file === 'string') return new TextEncoder().encode(file)
+      // Not `instanceof`: bytes made in another realm (a worker, a frame) are still bytes.
+      if (typeof file !== 'function') return file.slice()
+      const bytes = await file()
+      // Keep what was fetched, unless the file was written meanwhile.
+      if (files.get(key) === file) files.set(key, bytes)
+      return bytes.slice()
+    },
+    async writeBytes(_root, path, bytes) {
+      if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error(`${path} would be larger than 32 MB.`)
+      files.set(writable(path), bytes.slice())
+    },
+  }
+
+  function writable(path: string): string {
+    const parts = relativeSegments(path)
+    if (parts.length === 0) throw new Error('A file path is required')
+    const key = parts.join('/')
+    if (hasDir(key)) throw new Error(`Not a file: ${path}`)
+    return key
   }
 }

@@ -17,7 +17,7 @@ import { engineering, parseNetlist, simulate, spiceNumber, waveAt } from '../src
 const samples = sampleFiles()
 const sample = (path: string) => {
   const text = samples[path]
-  if (text === undefined) throw new Error(`no sample ${path}`)
+  if (typeof text !== 'string') throw new Error(`no text sample ${path}`)
   return text
 }
 const signal = (r: ReturnType<typeof simulate>, name: string) => {
