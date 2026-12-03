@@ -19,6 +19,7 @@ export * from './policy'
 export * from './reducer'
 export { RemoteClient, type RemoteOptions } from './remote'
 export { demoSeed, starterSeed } from './seed'
+export * from './simulation'
 export {
   astradInstallCommand,
   MockSshHost,

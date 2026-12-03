@@ -4,6 +4,7 @@ members = [
   "crates/astra-protocol",
   "crates/astra-store",
   "crates/astra-sync",
+  "crates/astra-biosim",
   "crates/astra-llm",
   "crates/astra-runtime",
   "crates/astra-node",
@@ -37,6 +38,7 @@ strip = true
 astra-protocol = { path = "crates/astra-protocol" }
 astra-store = { path = "crates/astra-store" }
 astra-sync = { path = "crates/astra-sync" }
+astra-biosim = { path = "crates/astra-biosim" }
 astra-llm = { path = "crates/astra-llm" }
 astra-runtime = { path = "crates/astra-runtime" }
 astra-node = { path = "crates/astra-node", default-features = false }

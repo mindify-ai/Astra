@@ -1,4 +1,4 @@
-import { type AgentType, deleteAgentType, type Role, saveAgentType } from '@astra/client'
+import { type AgentType, deleteAgentType, type Role, saveAgentType, simulationAgentType } from '@astra/client'
 import { Button, Eyebrow, Field, Select, Spec, TextArea, TextInput } from '@astra/ui'
 import { useState } from 'react'
 import { useAstraState, useClient } from '../context'
@@ -28,6 +28,8 @@ export function AgentTypesSection() {
     agentId: connected[0]?.id ?? '',
     instructions: '',
   })
+  // A ready-made type, offered until the workspace has one by that name.
+  const template = types.some((t) => t.name === simulationAgentType.name) ? null : simulationAgentType
   const edit = (t: AgentType) =>
     setDraft({ id: t.id, name: t.name, role: t.role, agentId: t.agentId, instructions: t.instructions })
   const save = async () => {
@@ -43,19 +45,32 @@ export function AgentTypesSection() {
           Agent types
         </Eyebrow>
         {draft ? null : (
-          <Button
-            variant="text"
-            size="sm"
-            disabled={connected.length === 0}
-            onClick={() => setDraft(blank())}
-          >
-            + New agent type
-          </Button>
+          <div className="flex flex-wrap justify-end gap-x-5">
+            {template ? (
+              <Button
+                variant="text"
+                size="sm"
+                disabled={connected.length === 0}
+                title="A builder that models the goal as a reaction network, runs it and commits the result"
+                onClick={() => setDraft({ ...blank(), ...template })}
+              >
+                + {template.name}
+              </Button>
+            ) : null}
+            <Button
+              variant="text"
+              size="sm"
+              disabled={connected.length === 0}
+              onClick={() => setDraft(blank())}
+            >
+              + New agent type
+            </Button>
+          </div>
         )}
       </div>
       <p className="m-0 px-3 text-ink-muted">
         A role on an agent you choose, with its own instructions. Use them when you start a mission or add an
-        agent to one.
+        agent to one. A simulation scientist writes and runs a model, and its run is charted in the result.
       </p>
       <div className="border-t border-line">
         {types.map((t) => (

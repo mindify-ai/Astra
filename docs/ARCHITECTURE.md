@@ -90,6 +90,7 @@ commands.
 | `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
 | `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
+| `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
@@ -133,6 +134,11 @@ commands.
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
   - **Built-in Astra agent.**
+- **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
+  protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
+  engine (`crates/astra-biosim`, pure Rust) is reached by the built-in agent's `simulate` tool and, for every
+  other agent, by `astrad simulate`; any other tool that writes the same CSV is charted too. A _Simulation
+  scientist_ agent type carries the model format. See [SIMULATION.md](SIMULATION.md).
 - **Isolation.**
   - Each mission agent works in its own git worktree on `astra/<slug>`. A mission whose slug another mission
     on the repository already uses gets `astra/<slug>-2`, `-3`, and so on: git checks a branch out only once.
