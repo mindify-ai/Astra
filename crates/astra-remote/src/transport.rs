@@ -42,6 +42,9 @@ pub struct HostRef {
     /// What you picked (the key everything else uses).
     pub alias: String,
     pub destination: Destination,
+    /// Accept the host's key the first time (`StrictHostKeyChecking=accept-new`): for a machine Astra has just
+    /// rented, whose address came from its provider's API. A key that later changes is still refused.
+    pub accept_new_host_key: bool,
 }
 
 impl HostRef {
@@ -52,13 +55,15 @@ impl HostRef {
                 target: alias.into(),
                 port: None,
             },
+            accept_new_host_key: false,
         }
     }
 
-    pub(crate) fn saved(alias: &str) -> Option<HostRef> {
+    pub(crate) fn saved(alias: &str, accept_new_host_key: bool) -> Option<HostRef> {
         Some(HostRef {
             alias: alias.into(),
             destination: parse_destination(alias)?,
+            accept_new_host_key,
         })
     }
 }
@@ -99,6 +104,10 @@ pub(crate) fn ssh_args(host: &HostRef, extra: &[String], command: &str) -> Vec<S
     if let Some(port) = host.destination.port {
         args.push("-p".into());
         args.push(port.to_string());
+    }
+    if host.accept_new_host_key {
+        args.push("-o".into());
+        args.push("StrictHostKeyChecking=accept-new".into());
     }
     args.extend(extra.iter().cloned());
     args.push("--".into());
@@ -292,7 +301,7 @@ mod tests {
         assert!(args.contains(&"BatchMode=yes".to_string()));
         assert!(!args.contains(&"-p".to_string()));
 
-        let host = HostRef::saved("me@host:2222").expect("valid");
+        let host = HostRef::saved("me@host:2222", false).expect("valid");
         let args = ssh_args(
             &host,
             &["-L".into(), "1:127.0.0.1:2".into()],
@@ -303,7 +312,24 @@ mod tests {
         let dd = args.iter().position(|a| a == "--").expect("--");
         assert!(p < dd && args.iter().position(|a| a == "-L").expect("-L") < dd);
         assert_eq!(&args[dd + 1..], ["me@host", "cat >/dev/null"]);
-        assert!(HostRef::saved("-oProxyCommand=x").is_none());
+        assert!(!args.iter().any(|a| a.starts_with("StrictHostKeyChecking")));
+        assert!(HostRef::saved("-oProxyCommand=x", false).is_none());
+    }
+
+    #[test]
+    fn a_rented_machine_accepts_its_first_host_key_and_nothing_else_does() {
+        let host = HostRef::saved("ubuntu@198.51.100.2", true).expect("valid");
+        let args = ssh_args(&host, &[], "sh -s");
+        let o = args
+            .iter()
+            .position(|a| a == "StrictHostKeyChecking=accept-new")
+            .expect("accept-new");
+        assert_eq!(args[o - 1], "-o");
+        assert!(o < args.iter().position(|a| a == "--").expect("--"));
+        // `accept-new` only adds unknown keys: a changed key still fails, and BatchMode stays on.
+        assert!(args.contains(&"BatchMode=yes".to_string()));
+        let plain = ssh_args(&HostRef::config("build-box"), &[], "sh -s");
+        assert!(!plain.iter().any(|a| a.starts_with("StrictHostKeyChecking")));
     }
 
     #[test]

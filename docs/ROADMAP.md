@@ -9,6 +9,8 @@
   approvals, steering and merge.
 - Built-in agent: Claude online, local OpenAI-compatible model servers offline.
 - Relay server: sync, presence, command routing, Postgres or in-memory storage, dev and device-flow auth.
+- Robotics workbench (robot descriptions, kinematic preview, simulator and training missions) and cloud GPU
+  machines from Lambda, Google Cloud and Glows.AI attached as runner nodes.
 - Web SaaS with an offline app shell. Tauri shell for desktop and mobile. CI plus a release matrix.
 
 ## Next
@@ -29,7 +31,10 @@
    local server.
 8. **Thread virtualization.** Windowed rendering for missions with thousands of events.
 9. **Settings UI.** Relay URL, keys (stored in the keychain), local model choice, theme (light tokens already exist).
-10. **Localisation.** The type stack already falls back to Noto Sans TC / PingFang TC; strings move to catalogs.
+10. **Robotics and GPUs.** Install `astrad` on a rented machine automatically (today it must already be there);
+    Google Cloud prices; stop a machine when its mission ends; meshes in the robot preview; live reward curves
+    from a training run in the mission thread.
+11. **Localisation.** The type stack already falls back to Noto Sans TC / PingFang TC; strings move to catalogs.
 
 ## Store readiness
 

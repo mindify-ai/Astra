@@ -28,6 +28,7 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                    | Mirrors `packages/client/src/types.ts`                            |
 | `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                  |                                                                   |
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
+| `crates/astra-remote` · `astra-gpu`             | SSH hosts as runner nodes; cloud GPU machines to rent (Lambda, Glows.AI, `gcloud`)              | Desktop only; a rented GPU becomes an SSH host                    |
 | `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
 | `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           |                                                                   |
 | `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                     | Has offline `terraform test`                                      |
@@ -134,6 +135,14 @@ platform=… history={{ memory: '/path' }} />`.
 permission requests to approvals, confine file and terminal access to the worktree, and emit log lines as
 `{verb, target}`. Then add a seed or connect row (an `agent` entity with `category` and `transport`) so it shows
 on the Connect screen.
+
+**New hardware preview (CAD/EDA).** Previews live in `packages/app/src/preview/`: map the extension in
+`formats.ts`, write a pure parser (text in, plain data out, throws a readable error), a view built on
+`PreviewFrame`, and a case in `Preview.tsx`. Draw with token classes (`stroke-warning`, `fill-chart-3`), never
+hex; a WebGL view reads tokens with `getComputedStyle`. Heavy libraries go behind `lazy()` like `MeshViewer`.
+A netlist format only needs a reader that returns a `Design` (`design.ts`); `NetlistView` draws it.
+Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
+`samples.ts` and tests to `packages/app/test/preview.test.tsx`.
 
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface

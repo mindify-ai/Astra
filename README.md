@@ -12,6 +12,8 @@ them with your team, approve what they run, and merge the result.
 - **Simulations:** agents can model a question as a reaction network (biochemistry, gene circuits, epidemics), run
   it on the runner node with nothing to install, and show the run as a chart on Review. See
   [docs/SIMULATION.md](docs/SIMULATION.md).
+- **Robotics and GPUs:** read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
+  simulation and training missions; rent a GPU from Lambda, Google Cloud or Glows.AI and attach it as a runner node.
 
 New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
 to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync

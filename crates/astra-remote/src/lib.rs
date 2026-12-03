@@ -254,18 +254,25 @@ impl Remotes {
         if self.config_aliases().iter().any(|a| a == alias) {
             return Ok(HostRef::config(alias));
         }
-        if SavedHosts::load(&self.inner.config.dir)
-            .hosts
-            .iter()
-            .any(|a| a == alias)
-        {
-            return HostRef::saved(alias).ok_or_else(|| RemoteError::Invalid(alias.into()));
+        let saved = SavedHosts::load(&self.inner.config.dir);
+        if saved.hosts.iter().any(|a| a == alias) {
+            let accept_new = saved.accept_new.iter().any(|a| a == alias);
+            return HostRef::saved(alias, accept_new)
+                .ok_or_else(|| RemoteError::Invalid(alias.into()));
         }
         Err(RemoteError::Unknown(alias.into()))
     }
 
     /// Saves `user@host[:port]` (or an alias). A host already in your ssh config is returned as it is.
     pub fn add(&self, destination: &str) -> Result<SshHostEntry> {
+        self.add_with(destination, false)
+    }
+
+    /// Like [`Remotes::add`]. With `accept_new_host_key`, the host's key is accepted the first time Astra
+    /// connects (`StrictHostKeyChecking=accept-new`) instead of failing until you have run `ssh` by hand: for a
+    /// machine Astra has just rented, whose address came from its provider's API. A key that later changes is
+    /// still refused, and a host from your ssh config keeps whatever your config says.
+    pub fn add_with(&self, destination: &str, accept_new_host_key: bool) -> Result<SshHostEntry> {
         let alias = destination.trim();
         if !valid_destination(alias) {
             return Err(RemoteError::Invalid(if alias.is_empty() {
@@ -278,8 +285,17 @@ impl Remotes {
             return Ok(self.entry(alias, Source::Config));
         }
         let mut saved = SavedHosts::load(&self.inner.config.dir);
+        let mut changed = false;
         if !saved.hosts.iter().any(|a| a == alias) {
             saved.hosts.push(alias.into());
+            changed = true;
+        }
+        // Only ever turned on here: adding the same host again by hand does not take the trust back.
+        if accept_new_host_key && !saved.accept_new.iter().any(|a| a == alias) {
+            saved.accept_new.push(alias.into());
+            changed = true;
+        }
+        if changed {
             saved.save(&self.inner.config.dir)?;
         }
         Ok(self.entry(alias, Source::Saved))
@@ -289,9 +305,11 @@ impl Remotes {
     pub fn remove(&self, alias: &str) -> Result<()> {
         self.close(alias);
         let mut saved = SavedHosts::load(&self.inner.config.dir);
-        let before = saved.hosts.len();
+        let before = saved.hosts.len() + saved.accept_new.len();
         saved.hosts.retain(|a| a != alias);
-        if saved.hosts.len() != before {
+        // An address is reused by the next machine: its trust goes with the host.
+        saved.accept_new.retain(|a| a != alias);
+        if saved.hosts.len() + saved.accept_new.len() != before {
             saved.save(&self.inner.config.dir)?;
         }
         Ok(())

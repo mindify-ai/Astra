@@ -169,6 +169,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-gpu"
+version = "0.1.2"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "which",
+ "wiremock",
+]
+
+[[package]]
 name = "astra-llm"
 version = "0.1.2"
 dependencies = [

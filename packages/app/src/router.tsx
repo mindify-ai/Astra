@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useAstraState, usePlatform } from './context'
+import { MobileGpu, MobileRobotics } from './mobile/MobileRobotics'
 import {
   MobileAgents,
   MobileGit,
@@ -25,6 +26,7 @@ import { CodeReview } from './screens/CodeReview'
 import { Connect } from './screens/Connect'
 import { Editor } from './screens/Editor'
 import { Git } from './screens/Git'
+import { Gpu } from './screens/Gpu'
 import { Guide, MobileGuide } from './screens/Guide'
 import { Home } from './screens/Home'
 import { Launch } from './screens/Launch'
@@ -34,6 +36,7 @@ import { PeopleDialog } from './screens/People'
 import { Remotes } from './screens/Remotes'
 import { Repo } from './screens/Repo'
 import { Review } from './screens/Review'
+import { Robotics } from './screens/Robotics'
 import { MobileSettings, Settings } from './screens/Settings'
 import { Thread } from './screens/Thread'
 import { Welcome } from './screens/Welcome'
@@ -89,7 +92,13 @@ function DesktopHome() {
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => <Adaptive desktop={<DesktopHome />} mobile={<MobileHome />} />,
+  // A goal to start the phone's composer with (the Robotics screen's missions link here).
+  validateSearch: (search: Record<string, unknown>): { goal?: string } =>
+    typeof search.goal === 'string' && search.goal ? { goal: search.goal } : {},
+  component: function HomeRoute() {
+    const { goal } = homeRoute.useSearch()
+    return <Adaptive desktop={<DesktopHome />} mobile={<MobileHome key={goal} initialGoal={goal} />} />
+  },
 })
 const welcomeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/welcome', component: Welcome })
 const guideRoute = createRoute({
@@ -202,6 +211,16 @@ const remotesRoute = createRoute({
     return <Adaptive desktop={<Remotes focus={host} />} mobile={<MobileRemotes />} />
   },
 })
+const roboticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/robotics',
+  component: () => <Adaptive desktop={<Robotics />} mobile={<MobileRobotics />} />,
+})
+const gpuRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/gpu',
+  component: () => <Adaptive desktop={<Gpu />} mobile={<MobileGpu />} />,
+})
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -228,6 +247,8 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   peopleRoute,
   remotesRoute,
+  roboticsRoute,
+  gpuRoute,
   settingsRoute,
 ])
 

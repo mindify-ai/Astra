@@ -18,6 +18,9 @@ import type { EditorView } from '@codemirror/view'
 import { Link } from '@tanstack/react-router'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useHost, useUi } from '../context'
+import { opensAsPreview, previewKind, previewLabel } from '../preview/formats'
+import { Preview } from '../preview/Preview'
+import { sampleFiles } from '../preview/samples'
 import {
   CodeEditor,
   type Cursor,
@@ -124,7 +127,10 @@ export function Editor() {
   const demo = useMemo(() => {
     if (host.files || !repo) return null
     const initial = demoFiles({ missions, results }, repo.id)
-    return initial ? safeMemoryFiles(initial, demoBases({ missions, results }, repo.id)) : null
+    // The demo also carries sample CAD and EDA files, so their previews have something to draw.
+    return initial
+      ? safeMemoryFiles({ ...sampleFiles(), ...initial }, demoBases({ missions, results }, repo.id))
+      : null
   }, [host.files, repo, missions, results])
 
   let body: ReactNode
@@ -198,6 +204,8 @@ interface Doc {
   error: string | null
   saving: boolean
   saveError: string | null
+  /** For a CAD or EDA file: whether it shows as its drawing rather than as code. Set when the file opens. */
+  preview: boolean
 }
 
 const isDirty = (d: Doc) => d.status === 'ready' && d.text !== d.saved
@@ -285,10 +293,19 @@ function Workspace({
     if (docsRef.current.some((d) => d.path === path)) return
     setDocs((ds) => [
       ...ds,
-      { path, status: 'loading', text: '', saved: '', error: null, saving: false, saveError: null },
+      {
+        path,
+        status: 'loading',
+        text: '',
+        saved: '',
+        error: null,
+        saving: false,
+        saveError: null,
+        preview: false,
+      },
     ])
     files.read(root, path).then(
-      (text) => patchDoc(path, { status: 'ready', text, saved: text }),
+      (text) => patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) }),
       (err: unknown) => patchDoc(path, { status: 'error', error: message(err) }),
     )
     files.base?.(root, path).then(
@@ -329,6 +346,11 @@ function Workspace({
   )
 
   const doc = docs.find((d) => d.path === active) ?? null
+  const previewable = doc ? previewKind(doc.path) !== null : false
+  const previewing = previewable && doc?.preview === true
+  const setPreviewing = (on: boolean) => {
+    if (doc) patchDoc(doc.path, { preview: on })
+  }
 
   const edited = useMemo(() => {
     const out = new Map<string, Edit>()
@@ -409,8 +431,8 @@ function Workspace({
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-alt px-4 py-2">
             <SpecStatus tone="needsYou">DEMO FILES · CHANGES STAY IN THIS TAB</SpecStatus>
             <span className="text-body-sm text-ink-muted">
-              Built from this repository's mission results. Nothing is written to disk; reloading discards
-              edits.
+              Built from this repository's mission results, with sample CAD and EDA files under hardware/.
+              Nothing is written to disk; reloading discards edits.
             </span>
           </div>
         ) : null}
@@ -493,6 +515,8 @@ function Workspace({
                 {doc.path} can't be opened: {doc.error}
               </p>
             </div>
+          ) : previewing ? (
+            <Preview key={doc.path} path={doc.path} text={doc.text} />
           ) : (
             <CodeEditor
               key={doc.path}
@@ -521,8 +545,10 @@ function Workspace({
         <StatusBar
           doc={doc}
           cursor={cursor}
-          diff={showDiff ? diff : null}
+          diff={showDiff && !previewing ? diff : null}
           showDiff={showDiff}
+          preview={previewable ? previewing : null}
+          onPreview={setPreviewing}
           committed={doc?.base != null}
           onToggleDiff={toggleDiff}
           onPreviousChange={() => stepChange(previousChange)}
@@ -730,6 +756,8 @@ function StatusBar({
   cursor,
   diff,
   showDiff,
+  preview,
+  onPreview,
   committed,
   onToggleDiff,
   onPreviousChange,
@@ -739,6 +767,9 @@ function StatusBar({
   cursor: Cursor
   diff: DiffCount | null
   showDiff: boolean
+  /** Whether a CAD or EDA file shows as its drawing; null when the file is only code. */
+  preview: boolean | null
+  onPreview: (on: boolean) => void
   committed: boolean
   onToggleDiff: () => void
   onPreviousChange: () => void
@@ -805,25 +836,50 @@ function StatusBar({
                   </Data>
                 </>
               ) : null}
-              <button
-                type="button"
-                aria-pressed={showDiff}
-                title={
-                  committed ? 'Colour changes since the last commit' : 'Colour changes since the last save'
-                }
-                onClick={onToggleDiff}
-                className={buttonClass(
-                  'text',
-                  'sm',
-                  cx('h-6 px-2', showDiff ? 'text-ink' : 'text-ink-muted'),
-                )}
-              >
-                DIFF
-              </button>
+              {preview === null ? null : (
+                <fieldset className="m-0 flex items-center border-0 p-0">
+                  <legend className="sr-only">Show {baseName(doc.path)} as</legend>
+                  {(['PREVIEW', 'CODE'] as const).map((mode) => {
+                    const on = (mode === 'PREVIEW') === preview
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => onPreview(mode === 'PREVIEW')}
+                        className={buttonClass(
+                          'text',
+                          'sm',
+                          cx('h-6 px-2', on ? 'text-ink' : 'text-ink-muted'),
+                        )}
+                      >
+                        {mode}
+                      </button>
+                    )
+                  })}
+                </fieldset>
+              )}
+              {preview ? null : (
+                <button
+                  type="button"
+                  aria-pressed={showDiff}
+                  title={
+                    committed ? 'Colour changes since the last commit' : 'Colour changes since the last save'
+                  }
+                  onClick={onToggleDiff}
+                  className={buttonClass(
+                    'text',
+                    'sm',
+                    cx('h-6 px-2', showDiff ? 'text-ink' : 'text-ink-muted'),
+                  )}
+                >
+                  DIFF
+                </button>
+              )}
             </>
           ) : null}
-          <Spec>{languageFor(doc.path).label}</Spec>
-          {doc.status === 'ready' ? (
+          <Spec>{preview === null ? languageFor(doc.path).label : previewLabel(doc.path)}</Spec>
+          {doc.status === 'ready' && !preview ? (
             <Spec>
               LN {cursor.line}, COL {cursor.col}
             </Spec>

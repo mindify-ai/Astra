@@ -9,6 +9,7 @@ import {
   type FilesHost,
   type GitHost,
   type GithubHost,
+  type GpuHost,
   instrumentClient,
   isPro,
   noTelemetry,
@@ -40,6 +41,7 @@ import {
   type WorkbenchLayout,
   writeStored,
 } from './preferences'
+import { GpuProviderContext } from './shared/gpu'
 import { SshProvider } from './shared/ssh'
 
 // ── Client ─────────────────────────────────────────────────────────────────
@@ -150,6 +152,8 @@ export interface HostCapabilities {
   agentSecrets?: AgentSecretsHost
   /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
   ssh?: SshHost
+  /** Cloud GPUs to rent and attach as runner nodes: Lambda, Google Cloud and Glows.AI (desktop app). */
+  gpu?: GpuHost
   /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
   syncServer?: string
   /** The app's version, for Settings. */
@@ -193,6 +197,10 @@ interface UiState {
   openShare: (missionId: string | null) => void
   terminalOpen: boolean
   setTerminalOpen: (open: boolean) => void
+  /** The last command sent to the terminal dock, which runs each one once in a new shell. */
+  terminalRun: { id: number; command: string } | null
+  /** Opens the terminal dock and runs `command` in a new shell (the Robotics screen's simulator viewer). */
+  runInTerminal: (command: string) => void
   paletteOpen: boolean
   setPaletteOpen: (open: boolean) => void
   /** Opens the palette with `query` already typed (the SSH indicator opens it on "ssh "). */
@@ -333,6 +341,11 @@ export function AstraProvider({
   const [lastMissionId, setLast] = useState(() => read('astra.lastMission'))
   const [shareMissionId, openShare] = useState<string | null>(null)
   const [terminalOpen, setTerminalOpen] = useState(false)
+  const [terminalRun, setTerminalRun] = useState<{ id: number; command: string } | null>(null)
+  const runInTerminal = useCallback((command: string) => {
+    setTerminalRun((r) => ({ id: (r?.id ?? 0) + 1, command }))
+    setTerminalOpen(true)
+  }, [])
   const [paletteOpen, setPaletteOpenState] = useState(false)
   const [paletteSeed, setPaletteSeed] = useState('')
   const setPaletteOpen = useCallback((open: boolean) => {
@@ -401,6 +414,8 @@ export function AstraProvider({
       openShare,
       terminalOpen,
       setTerminalOpen,
+      terminalRun,
+      runInTerminal,
       paletteOpen,
       setPaletteOpen,
       openPalette,
@@ -425,6 +440,8 @@ export function AstraProvider({
       lastMissionId,
       shareMissionId,
       terminalOpen,
+      terminalRun,
+      runInTerminal,
       paletteOpen,
       setPaletteOpen,
       openPalette,
@@ -451,7 +468,9 @@ export function AstraProvider({
         <HostContext.Provider value={host}>
           <TelemetryContext.Provider value={telemetry}>
             <UiContext.Provider value={ui}>
-              <SshProvider ssh={host.ssh}>{children}</SshProvider>
+              <SshProvider ssh={host.ssh}>
+                <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
+              </SshProvider>
             </UiContext.Provider>
           </TelemetryContext.Provider>
         </HostContext.Provider>

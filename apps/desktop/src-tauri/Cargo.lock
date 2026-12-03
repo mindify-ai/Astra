@@ -153,6 +153,7 @@ dependencies = [
 name = "astra-desktop"
 version = "0.1.2"
 dependencies = [
+ "astra-gpu",
  "astra-node",
  "astra-protocol",
  "astra-remote",
@@ -170,6 +171,20 @@ dependencies = [
  "tauri-plugin-os",
  "time",
  "tokio",
+]
+
+[[package]]
+name = "astra-gpu"
+version = "0.1.2"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "which",
 ]
 
 [[package]]
