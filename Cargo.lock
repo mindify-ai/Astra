@@ -159,6 +159,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-biosim"
+version = "0.1.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "astra-gpu"
 version = "0.1.2"
 dependencies = [
@@ -178,6 +188,7 @@ dependencies = [
 name = "astra-llm"
 version = "0.1.2"
 dependencies = [
+ "astra-biosim",
  "async-trait",
  "bytes",
  "futures",
@@ -339,6 +350,7 @@ name = "astrad"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "astra-biosim",
  "astra-node",
  "astra-protocol",
  "astra-remote",

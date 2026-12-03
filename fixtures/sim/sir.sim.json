@@ -1,0 +1,11 @@
+{
+  "name": "SIR epidemic",
+  "method": "ode",
+  "duration": 60,
+  "points": 121,
+  "species": { "S": 990, "I": 10, "R": 0 },
+  "reactions": [
+    { "name": "infection", "reactants": { "S": 1, "I": 1 }, "products": { "I": 2 }, "rate": 0.0005 },
+    { "name": "recovery", "reactants": { "I": 1 }, "products": { "R": 1 }, "rate": 0.1 }
+  ]
+}

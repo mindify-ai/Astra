@@ -1,4 +1,4 @@
-import { createMission, type MissionMode, runnerNodes, sendMessage } from '@astra/client'
+import { createMission, type MissionMode, runnerNodes, sendMessage, splitSimulations } from '@astra/client'
 import {
   ArrowUpIcon,
   Avatar,
@@ -18,7 +18,7 @@ import {
   UnderlineTabs,
 } from '@astra/ui'
 import { useRouter } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
@@ -39,6 +39,7 @@ import {
   roleName,
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
+import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
 import { defaultTeam } from '../team'
 import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } from './MobileShell'
@@ -240,6 +241,8 @@ export function MobileReview({ missionId }: { missionId: string }) {
   useMissionPresence(missionId, 'Comparing results')
   const current = results.find((r) => r.id === pick) ?? results.find((r) => r.reviewerPick) ?? results[0]
   const mergeAction = useResultMerge(current)
+  const diff = current?.diff
+  const { simulations, files } = useMemo(() => splitSimulations(diff ?? []), [diff])
   if (!mission) return <MobileMissing />
   const ma = current ? s.missionAgents[current.missionAgentId] : undefined
   const ios = mobileVariant === 'ios'
@@ -320,7 +323,10 @@ export function MobileReview({ missionId }: { missionId: string }) {
               <Data className="text-ink-muted">{formatDiffStats(current.stats)}</Data>
               {checksStatus(current)}
             </div>
-            <DiffView files={current.diff} compact />
+            {simulations.map((sim) => (
+              <SimulationPanel key={sim.path} sim={sim} compact />
+            ))}
+            {files.length > 0 || simulations.length === 0 ? <DiffView files={files} compact /> : null}
           </div>
         </>
       ) : (

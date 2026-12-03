@@ -1,4 +1,4 @@
-import type { RaceResult } from '@astra/client'
+import { type RaceResult, splitSimulations } from '@astra/client'
 import {
   AgentGlyph,
   Avatar,
@@ -16,9 +16,11 @@ import {
   Status,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
+import { useMemo } from 'react'
 import { useAstraState } from '../context'
 import { agentOf, canApprove, hhmm, members, missionNo, roleLetter, roleName } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
+import { SimulationPanel } from '../shared/simulation'
 import { messagesOf } from '../shared/thread'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { MissionNotFound, useMissionPresence } from './common'
@@ -57,6 +59,8 @@ function ResultCard({ result, merged }: { result: RaceResult; merged: boolean })
   const action = useResultMerge(result)
   const ma = s.missionAgents[result.missionAgentId]
   const allowed = canApprove(s, s.me, result.missionId, result.missionAgentId)
+  // A simulation run reads as a chart; its rows stay in the code review.
+  const { simulations, files } = useMemo(() => splitSimulations(result.diff), [result.diff])
   return (
     <article
       className={cx(
@@ -75,7 +79,14 @@ function ResultCard({ result, merged }: { result: RaceResult; merged: boolean })
         {checksStatus(result)}
       </div>
       <MergeNotice action={action} />
-      <DiffView files={result.diff} className="grow" />
+      {simulations.map((sim) => (
+        <SimulationPanel key={sim.path} sim={sim} className="border-b border-line" />
+      ))}
+      {files.length > 0 || simulations.length === 0 ? (
+        <DiffView files={files} className="grow" />
+      ) : (
+        <div className="grow" />
+      )}
       <div className="flex flex-wrap items-center gap-4 border-t border-line p-4">
         <Button
           variant={result.reviewerPick ? 'primary' : 'outline'}
