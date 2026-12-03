@@ -80,11 +80,20 @@ function AppMenu() {
               Remote hosts
             </Link>
           ) : null}
+          <Link role="menuitem" to="/robotics" className={item} onClick={() => setOpen(false)}>
+            Robotics
+          </Link>
+          <Link role="menuitem" to="/gpu" className={item} onClick={() => setOpen(false)}>
+            GPU compute
+          </Link>
           <Link role="menuitem" to="/setup/repo" className={item} onClick={() => setOpen(false)}>
             Repositories
           </Link>
           <Link role="menuitem" to="/code" className={item} onClick={() => setOpen(false)}>
             Code editor
+          </Link>
+          <Link role="menuitem" to="/thermal" className={item} onClick={() => setOpen(false)}>
+            Thermal design
           </Link>
           <button
             type="button"

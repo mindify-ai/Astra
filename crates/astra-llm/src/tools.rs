@@ -56,9 +56,10 @@ impl Workspace {
         if !normal.starts_with(&self.root) {
             return Err(format!("path escapes the workspace: {path}"));
         }
-        // Follow symlinks of the deepest existing ancestor.
+        // Follow symlinks of the deepest existing ancestor. A symlink to nothing counts as existing:
+        // writing through it would create its target, wherever that is.
         let mut existing = normal.as_path();
-        while !existing.exists() {
+        while existing.symlink_metadata().is_err() {
             existing = match existing.parent() {
                 Some(p) => p,
                 None => break,
@@ -204,6 +205,37 @@ impl Toolset {
                 name: "run_command".into(),
                 description: "Run a shell command in the workspace (may require the user's approval).".into(),
                 input_schema: schema(json!({"command": s("Shell command line.")}), &["command"]),
+            },
+            ToolSpec {
+                name: "simulate".into(),
+                description: format!(
+                    "Run a reaction-network simulation (biochemistry, gene circuits, epidemics, populations) from \
+                     a model file in the workspace, write its time series as CSV, and return a summary of each \
+                     species. It needs no approval and no installed software.\n{}",
+                    astra_biosim::GUIDE
+                ),
+                input_schema: schema(
+                    json!({
+                        "model": s("Path of the model file (<name>.sim.json), relative to the workspace root."),
+                        "output": s("Where to write the CSV; default <name>.sim.csv beside the model.")
+                    }),
+                    &["model"],
+                ),
+            },
+            ToolSpec {
+                name: "simulate_thermal".into(),
+                description: format!(
+                    "{} Set lighten to true to also lighten the part: {}",
+                    astra_thermal::mcp::SIMULATE_DESCRIPTION,
+                    astra_thermal::mcp::LIGHTEN_DESCRIPTION
+                ),
+                input_schema: schema(
+                    json!({
+                        "path": s("Path of the case file (*.thermal.json), relative to the workspace root."),
+                        "lighten": {"type": "boolean", "description": "Also remove material under the case's temperature limit."}
+                    }),
+                    &["path"],
+                ),
             },
         ]
     }
@@ -369,6 +401,63 @@ impl Toolset {
                     }
                 }
             }
+            "simulate" => {
+                let Some(model) = str_arg("model") else {
+                    return ToolOutcome::err("missing model");
+                };
+                let model_path = match self.workspace.resolve(model) {
+                    Ok(p) => p,
+                    Err(e) => return ToolOutcome::err(e),
+                };
+                let output = match str_arg("output") {
+                    Some(o) => o.to_string(),
+                    None => astra_biosim::output_path(&model_path)
+                        .to_string_lossy()
+                        .into_owned(),
+                };
+                let output_path = match self.workspace.resolve(&output) {
+                    Ok(p) => p,
+                    Err(e) => return ToolOutcome::err(e),
+                };
+                // Pure computation with a step limit, off the async threads.
+                let (m, o) = (model_path.clone(), output_path.clone());
+                match tokio::task::spawn_blocking(move || astra_biosim::run_file(&m, &o)).await {
+                    Ok(Ok(run)) => ToolOutcome::ok(
+                        format!(
+                            "{}wrote {}",
+                            run.summary(),
+                            self.workspace.display(&output_path)
+                        ),
+                        "run",
+                        format!("simulate {}", self.workspace.display(&model_path)),
+                    ),
+                    Ok(Err(e)) => ToolOutcome::err(e.to_string()),
+                    Err(e) => ToolOutcome::err(format!("the simulation stopped: {e}")),
+                }
+            }
+            "simulate_thermal" => {
+                let Some(path) = str_arg("path") else {
+                    return ToolOutcome::err("missing path");
+                };
+                let lighten = input
+                    .get("lighten")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let (ws, case) = (self.workspace.clone(), path.to_string());
+                // The solver is CPU-bound and can run for minutes: keep it off the async workers.
+                let run = tokio::task::spawn_blocking(move || {
+                    astra_thermal::tool::run_file(&case, lighten, &|p| ws.resolve(p))
+                });
+                match run.await {
+                    Ok(Ok(summary)) => ToolOutcome::ok(
+                        summary.to_string(),
+                        if lighten { "lighten" } else { "simulate" },
+                        path,
+                    ),
+                    Ok(Err(e)) => ToolOutcome::err(e),
+                    Err(e) => ToolOutcome::err(format!("the simulation stopped unexpectedly: {e}")),
+                }
+            }
             other => ToolOutcome::err(format!("unknown tool {other}")),
         }
     }
@@ -433,6 +522,10 @@ mod tests {
         {
             std::os::unix::fs::symlink("/etc", dir.path().join("link")).expect("symlink");
             assert!(ws.resolve("link/passwd").is_err());
+            // A symlink to a file that does not exist yet must not let a write create it outside.
+            let outside = dir.path().with_extension("outside");
+            std::os::unix::fs::symlink(&outside, dir.path().join("dangling")).expect("symlink");
+            assert!(ws.resolve("dangling").is_err());
         }
         let tools = Toolset::new(ws, Arc::new(DenyAllCommands));
         let w = tools
@@ -465,6 +558,134 @@ mod tests {
             .execute("write_file", &json!({"path": "../escape", "content": ""}))
             .await;
         assert!(bad.is_error);
+    }
+
+    #[tokio::test]
+    async fn simulates_a_model_inside_the_workspace() {
+        let dir = tempfile::tempdir().expect("tmp");
+        // No approver is asked: a simulation only computes and writes inside the workspace.
+        let tools = Toolset::new(
+            Workspace::new(dir.path()).expect("ws"),
+            Arc::new(DenyAllCommands),
+        );
+        let model = r#"{"name": "Decay", "duration": 2, "points": 3, "species": {"A": 8, "B": 0},
+            "reactions": [{"reactants": {"A": 1}, "products": {"B": 1}, "rate": 0}]}"#;
+        let w = tools
+            .execute(
+                "write_file",
+                &json!({"path": "models/decay.sim.json", "content": model}),
+            )
+            .await;
+        assert!(!w.is_error, "{w:?}");
+        let r = tools
+            .execute("simulate", &json!({"model": "models/decay.sim.json"}))
+            .await;
+        assert!(!r.is_error, "{r:?}");
+        assert!(r.content.starts_with("Decay: ode, 3 points"), "{r:?}");
+        assert!(r.content.ends_with("wrote models/decay.sim.csv"), "{r:?}");
+        assert_eq!(
+            r.log,
+            Some(("run".into(), "simulate models/decay.sim.json".into()))
+        );
+        let csv = tools
+            .execute("read_file", &json!({"path": "models/decay.sim.csv"}))
+            .await;
+        assert_eq!(csv.content, "time,A,B\n0,8,0\n1,8,0\n2,8,0\n");
+
+        let outside = tools
+            .execute(
+                "simulate",
+                &json!({"model": "models/decay.sim.json", "output": "../decay.sim.csv"}),
+            )
+            .await;
+        assert!(
+            outside.is_error && outside.content.contains("escapes"),
+            "{outside:?}"
+        );
+        let _ = tools
+            .execute(
+                "write_file",
+                &json!({"path": "bad.sim.json", "content": r#"{"duration": 1, "species": {"A": 1},
+                    "reactions": [{"reactants": {"X": 1}, "rate": 1}]}"#}),
+            )
+            .await;
+        let bad = tools
+            .execute("simulate", &json!({"model": "bad.sim.json"}))
+            .await;
+        assert!(
+            bad.is_error && bad.content.contains("unknown species X"),
+            "{bad:?}"
+        );
+        assert!(!dir.path().join("bad.sim.csv").exists());
+        // Every tool the loop offers has a schema it can validate against.
+        assert!(Toolset::specs().iter().any(|t| t.name == "simulate"));
+    }
+
+    #[tokio::test]
+    async fn simulates_a_thermal_case_in_the_workspace() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let tools = Toolset::new(
+            Workspace::new(dir.path()).expect("ws"),
+            Arc::new(DenyAllCommands),
+        );
+        let case = json!({
+            "version": 1,
+            "name": "Hot block",
+            "grid": {"nx": 40, "ny": 16, "cellSize": 0.0005},
+            "fluid": "air",
+            "solid": "copper",
+            "inlet": {"velocity": 0.15, "temperature": 25.0},
+            "heat": {"power": 2.0},
+            "shapes": [
+                {"kind": "heater", "x": 16, "y": 13, "w": 8, "h": 3},
+                {"kind": "solid", "x": 19, "y": 6, "w": 2, "h": 7}
+            ],
+            "lighten": {"maxTemperature": 200.0, "removePerStep": 0.25}
+        });
+        std::fs::write(dir.path().join("block.thermal.json"), case.to_string()).expect("write");
+
+        let r = tools
+            .execute("simulate_thermal", &json!({"path": "block.thermal.json"}))
+            .await;
+        assert!(!r.is_error, "{r:?}");
+        assert_eq!(
+            r.log,
+            Some(("simulate".into(), "block.thermal.json".into()))
+        );
+        let summary: Value = serde_json::from_str(&r.content).expect("json");
+        assert!(
+            summary["metrics"]["maxTemperature"]
+                .as_f64()
+                .expect("number")
+                > 25.0
+        );
+        assert!(dir.path().join("block.result.json").exists());
+
+        let l = tools
+            .execute(
+                "simulate_thermal",
+                &json!({"path": "block.thermal.json", "lighten": true}),
+            )
+            .await;
+        assert!(!l.is_error, "{l:?}");
+        assert_eq!(l.log, Some(("lighten".into(), "block.thermal.json".into())));
+        let summary: Value = serde_json::from_str(&l.content).expect("json");
+        assert!(summary["lighten"]["massSaved"].as_f64().expect("number") > 0.0);
+        assert!(dir.path().join("block.light.thermal.json").exists());
+
+        let missing = tools
+            .execute("simulate_thermal", &json!({"path": "nope.thermal.json"}))
+            .await;
+        assert!(missing.is_error);
+        let outside = tools
+            .execute("simulate_thermal", &json!({"path": "../x.thermal.json"}))
+            .await;
+        assert!(outside.is_error && outside.content.contains("escapes"));
+        assert!(
+            Toolset::specs()
+                .iter()
+                .any(|t| t.name == "simulate_thermal")
+        );
     }
 
     #[tokio::test]

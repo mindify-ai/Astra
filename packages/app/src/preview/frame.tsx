@@ -4,6 +4,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -131,13 +132,32 @@ const fitView = (b: Bounds, pad: number): View => {
  * An SVG drawing in millimetres that pans by dragging and zooms with the wheel or the toolbar buttons.
  * Returns the canvas and its zoom controls, so the caller can place the controls in its toolbar.
  */
-export function usePanZoom(bounds: Bounds, label: string, pad = 0.06) {
+/**
+ * Pan and zoom for an SVG drawing. `readable` is for drawings with text sized in their own units (diagrams):
+ * the most units one CSS pixel may show when the drawing first opens. A drawing too big to fit at that zoom
+ * opens at it, on its start (top left), instead of shrunk until the text is unreadable; FIT still shows all.
+ */
+export function usePanZoom(bounds: Bounds, label: string, pad = 0.06, readable?: number) {
   const [view, setView] = useState<View>(() => fitView(bounds, pad))
   const svg = useRef<SVGSVGElement | null>(null)
   const drag = useRef<{ x: number; y: number; id: number } | null>(null)
   const key = `${bounds.minX},${bounds.minY},${bounds.maxX},${bounds.maxY}`
   // biome-ignore lint/correctness/useExhaustiveDependencies: refit only when the drawing's extent changes
-  useEffect(() => setView(fitView(bounds, pad)), [key, pad])
+  useLayoutEffect(() => {
+    const fit = fitView(bounds, pad)
+    const el = svg.current
+    if (!readable || !el?.clientWidth || !el.clientHeight) return setView(fit)
+    if (Math.max(fit.w / el.clientWidth, fit.h / el.clientHeight) <= readable) return setView(fit)
+    const w = el.clientWidth * readable
+    const h = el.clientHeight * readable
+    // Keep whichever direction fits centred; start the other at the drawing's edge.
+    setView({
+      x: fit.w <= w ? fit.x + (fit.w - w) / 2 : fit.x,
+      y: fit.h <= h ? fit.y + (fit.h - h) / 2 : fit.y,
+      w,
+      h,
+    })
+  }, [key, pad, readable])
 
   /** Millimetres per CSS pixel at the current zoom (the SVG letterboxes with `meet`). */
   const scale = useCallback((v: View) => {

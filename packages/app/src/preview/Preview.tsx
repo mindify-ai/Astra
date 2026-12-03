@@ -1,7 +1,9 @@
 import { Component, lazy, type ReactNode, Suspense } from 'react'
 import { CircuitView } from './CircuitView'
+import { DrawingView } from './DrawingView'
 import { previewKind } from './formats'
 import { PreviewError } from './frame'
+import { EdifView, XmlView } from './NetlistView'
 import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
@@ -32,29 +34,38 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
 }
 
 /**
- * Draws a CAD or EDA file, or a table of delimited text, from its text. The caller checks
- * `previewKind(path)` first. A preview that edits the file (the table) reports the new text.
+/**
+ * Draws a CAD or EDA file, or a table of delimited text, from its text, or from its `bytes` when it is a
+ * binary file (a binary STL). The caller checks `previewKind(path)` first. A preview that edits the file (the
+ * table) reports the new text.
  */
 export function Preview({
   path,
   text,
+  bytes,
   onChange,
 }: {
   path: string
   text: string
+  bytes?: Uint8Array | null
   onChange?: (text: string) => void
 }) {
-  return <PreviewBoundary>{view(path, text, onChange)}</PreviewBoundary>
+  return <PreviewBoundary>{view(path, text, bytes ?? null, onChange)}</PreviewBoundary>
 }
 
-function view(path: string, text: string, onChange?: (text: string) => void): ReactNode {
+function view(
+  path: string,
+  text: string,
+  bytes: Uint8Array | null,
+  onChange?: (text: string) => void,
+): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
       return (
         <Suspense
           fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Loading the 3D viewer…</p>}
         >
-          <MeshViewer path={path} text={text} />
+          <MeshViewer path={path} text={text} bytes={bytes} />
         </Suspense>
       )
     case 'pcb':
@@ -65,6 +76,12 @@ function view(path: string, text: string, onChange?: (text: string) => void): Re
       return <GerberView path={path} text={text} />
     case 'spice':
       return <CircuitView text={text} />
+    case 'drawing':
+      return <DrawingView text={text} />
+    case 'edif':
+      return <EdifView text={text} />
+    case 'xml':
+      return <XmlView text={text} />
     case 'table':
       return (
         <Suspense

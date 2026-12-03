@@ -141,9 +141,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "astra-desktop"
-version = "0.1.2"
+name = "astra-biosim"
+version = "0.2.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "astra-desktop"
+version = "0.2.0"
+dependencies = [
+ "astra-gpu",
  "astra-node",
  "astra-protocol",
  "astra-remote",
@@ -164,9 +174,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "astra-llm"
-version = "0.1.2"
+name = "astra-gpu"
+version = "0.2.0"
 dependencies = [
+ "async-trait",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "which",
+]
+
+[[package]]
+name = "astra-llm"
+version = "0.2.0"
+dependencies = [
+ "astra-biosim",
  "async-trait",
  "bytes",
  "futures",
@@ -182,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "astra-node"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "astra-runtime",
@@ -203,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "astra-protocol"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -214,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "astra-remote"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-node",
  "async-trait",
@@ -229,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "astra-runtime"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-llm",
  "astra-protocol",
@@ -252,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "astra-store"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "rusqlite",
@@ -263,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "astra-sync"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "astra-protocol",
  "astra-store",

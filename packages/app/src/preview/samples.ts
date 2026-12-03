@@ -1,7 +1,7 @@
 /**
  * Sample CAD and EDA files for the web demo's editor, so the previews have something to show without a
- * desktop checkout: a bracket (STL), a knob (OBJ), a small LED-blinker board (KiCad PCB, schematic and a
- * Gerber copper layer) and three SPICE netlists.
+ * desktop checkout: a bracket (STL), a rocket (binary STL, in `sampleBinaryFiles`), a knob (OBJ), a front panel (DXF), a small LED-blinker board (KiCad PCB,
+ * schematic, a Gerber copper layer and its XML netlist export), an EDIF netlist and three SPICE netlists.
  */
 
 type V3 = [number, number, number]
@@ -98,6 +98,103 @@ function knobObj(): string {
     lines.push(`f ${top} ${v(2, i + 1)} ${v(2, i)}`)
   }
   return `${lines.join('\n')}\n`
+}
+
+/** Writes triangles as a binary STL: an 80-byte header, a count, then 50 bytes a triangle. */
+export function binaryStl(header: string, triangles: [V3, V3, V3][]): Uint8Array {
+  const bytes = new Uint8Array(84 + triangles.length * 50)
+  const view = new DataView(bytes.buffer)
+  for (let i = 0; i < Math.min(header.length, 80); i++) bytes[i] = header.charCodeAt(i) & 0x7f
+  view.setUint32(80, triangles.length, true)
+  triangles.forEach(([a, b, c], t) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    const len = Math.hypot(n[0] as number, n[1] as number, n[2] as number) || 1
+    const at = 84 + t * 50
+    ;[...n.map((x) => x / len), ...a, ...b, ...c].forEach((x, k) => {
+      view.setFloat32(at + k * 4, x, true)
+    })
+  })
+  return bytes
+}
+
+/** A model rocket, 90 mm tall: a turned body with an ogive nose and three fins. Binary STL, as CAD exports it. */
+function rocketStl(): Uint8Array {
+  const tris: [V3, V3, V3][] = []
+  const sides = 48
+  // The body's profile, as [radius, height] from the nozzle up to the tip.
+  const profile: [number, number][] = [
+    [6, 0],
+    [10, 8],
+    [10, 60],
+  ]
+  for (let k = 1; k <= 8; k++) {
+    const t = k / 8
+    // The tip is exactly on the axis, so the nose closes on a single point.
+    profile.push([
+      k === 8 ? 0 : 10 * Math.cos((t * Math.PI) / 2) ** 0.8,
+      60 + 30 * Math.sin((t * Math.PI) / 2),
+    ])
+  }
+  const at = ([r, z]: [number, number], i: number): V3 => {
+    const a = (2 * Math.PI * (i % sides)) / sides
+    return [r * Math.cos(a), r * Math.sin(a), z]
+  }
+  for (let i = 0; i < sides; i++) {
+    const base = profile[0] as [number, number]
+    tris.push([[0, 0, 0], at(base, i + 1), at(base, i)])
+    for (let k = 0; k + 1 < profile.length; k++) {
+      const lo = profile[k] as [number, number]
+      const hi = profile[k + 1] as [number, number]
+      tris.push([at(lo, i), at(lo, i + 1), at(hi, i + 1)])
+      // The last ring is the tip, a single point: one triangle closes each side there.
+      if (k + 2 < profile.length) tris.push([at(lo, i), at(hi, i + 1), at(hi, i)])
+    }
+  }
+  // Fins: a flat quadrilateral in the plane through the axis, given thickness along the tangent.
+  const fin: [number, number][] = [
+    [9.6, 4],
+    [22, 0],
+    [22, 7],
+    [9.6, 28],
+  ]
+  for (let f = 0; f < 3; f++) {
+    const a = (2 * Math.PI * f) / 3
+    const corner = ([r, z]: [number, number], side: number): V3 => [
+      r * Math.cos(a) - side * 0.6 * Math.sin(a),
+      r * Math.sin(a) + side * 0.6 * Math.cos(a),
+      z,
+    ]
+    const front = fin.map((p) => corner(p, 1))
+    const back = fin.map((p) => corner(p, -1))
+    const faces: [V3, V3, V3][] = []
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4
+      faces.push(
+        [front[i] as V3, front[j] as V3, back[j] as V3],
+        [front[i] as V3, back[j] as V3, back[i] as V3],
+      )
+    }
+    faces.push(
+      [front[0] as V3, front[1] as V3, front[2] as V3],
+      [front[0] as V3, front[2] as V3, front[3] as V3],
+    )
+    faces.push([back[0] as V3, back[1] as V3, back[2] as V3], [back[0] as V3, back[2] as V3, back[3] as V3])
+    // Turn every face outwards: away from the middle of the fin.
+    const mid = [...front, ...back].reduce<V3>(
+      (m, p) => [m[0] + p[0] / 8, m[1] + p[1] / 8, m[2] + p[2] / 8],
+      [0, 0, 0],
+    )
+    for (const [p, q, r] of faces) {
+      const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as const
+      const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]] as const
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const
+      const out = n[0] * (p[0] - mid[0]) + n[1] * (p[1] - mid[1]) + n[2] * (p[2] - mid[2])
+      tris.push(out >= 0 ? [p, q, r] : [p, r, q])
+    }
+  }
+  return binaryStl('Model rocket, 90 mm (binary STL written for the Astra demo)', tris)
 }
 
 const pcb = `(kicad_pcb (version 20221018) (generator pcbnew)
@@ -394,6 +491,205 @@ const handoff = [
   '',
 ].join('\r\n')
 
+/** A front panel as an ASCII DXF: outline with rounded corners, cutouts, a hole block placed four times. */
+function panelDxf(): string {
+  const out: (string | number)[] = []
+  const add = (...pairs: (string | number)[]) => out.push(...pairs)
+  const k = Math.tan(Math.PI / 8) // the bulge of a quarter-circle corner
+  add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC')
+  add(0, 'SECTION', 2, 'BLOCKS')
+  add(0, 'BLOCK', 8, '0', 2, 'MOUNT_HOLE', 70, 0, 10, 0, 20, 0)
+  add(0, 'CIRCLE', 8, '0', 10, 0, 20, 0, 40, 1.6)
+  add(0, 'LINE', 8, '0', 10, -2.6, 20, 0, 11, 2.6, 21, 0)
+  add(0, 'LINE', 8, '0', 10, 0, 20, -2.6, 11, 0, 21, 2.6)
+  add(0, 'ENDBLK', 8, '0')
+  add(0, 'ENDSEC')
+  add(0, 'SECTION', 2, 'ENTITIES')
+  // 80 × 50 mm outline, 4 mm corner radius.
+  const outline: [number, number, number][] = [
+    [4, 0, 0],
+    [76, 0, k],
+    [80, 4, 0],
+    [80, 46, k],
+    [76, 50, 0],
+    [4, 50, k],
+    [0, 46, 0],
+    [0, 4, k],
+  ]
+  add(0, 'LWPOLYLINE', 8, 'OUTLINE', 90, outline.length, 70, 1)
+  for (const [x, y, bulge] of outline) add(10, x, 20, y, 42, bulge)
+  for (const [x, y] of [
+    [5, 5],
+    [75, 5],
+    [75, 45],
+    [5, 45],
+  ] as const) {
+    add(0, 'INSERT', 8, 'HOLES', 2, 'MOUNT_HOLE', 10, x, 20, y)
+  }
+  // Display window, potentiometer shaft, LED lens and a slotted vent.
+  add(
+    0,
+    'LWPOLYLINE',
+    8,
+    'CUTOUTS',
+    90,
+    4,
+    70,
+    1,
+    10,
+    14,
+    20,
+    28,
+    10,
+    46,
+    20,
+    28,
+    10,
+    46,
+    20,
+    40,
+    10,
+    14,
+    20,
+    40,
+  )
+  add(0, 'CIRCLE', 8, 'CUTOUTS', 10, 62, 20, 34, 40, 3.5)
+  add(0, 'ARC', 8, 'ENGRAVE', 10, 62, 20, 34, 40, 6.5, 50, -45, 51, 225)
+  add(0, 'ELLIPSE', 8, 'CUTOUTS', 10, 22, 20, 14, 11, 3, 21, 0, 40, 0.6, 41, 0, 42, 2 * Math.PI)
+  for (const x of [40, 46, 52, 58, 64]) {
+    add(0, 'LWPOLYLINE', 8, 'CUTOUTS', 90, 4, 70, 1)
+    add(10, x, 20, 10, 42, 1, 10, x + 2, 20, 10, 42, 0, 10, x + 2, 20, 18, 42, 1, 10, x, 20, 18, 42, 0)
+  }
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 14, 20, 42.5, 40, 2.5, 1, 'ASTRA BLINKY')
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 17.5, 20, 8, 40, 2, 1, 'POWER')
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 58.5, 20, 23, 40, 2, 1, 'LEVEL')
+  add(0, 'MTEXT', 8, 'NOTES', 10, 0, 20, -6, 40, 2, 1, '{\\fArial;1.5 mm aluminium}\\Pbreak all edges')
+  add(0, 'ENDSEC', 0, 'EOF')
+  return `${out.join('\n')}\n`
+}
+
+const edif = `(edif counter2
+  (edifVersion 2 0 0)
+  (edifLevel 0)
+  (keywordMap (keywordLevel 0))
+  (status (written (timeStamp 2026 1 1 0 0 0) (program "astra-demo")))
+  (library prims
+    (edifLevel 0)
+    (technology (numberDefinition))
+    (cell INV (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface (port I (direction INPUT)) (port O (direction OUTPUT)))))
+    (cell XOR2 (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface (port I0 (direction INPUT)) (port I1 (direction INPUT)) (port O (direction OUTPUT)))))
+    (cell FDC (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface
+          (port D (direction INPUT))
+          (port C (direction INPUT))
+          (port CLR (direction INPUT))
+          (port Q (direction OUTPUT))))))
+  (library work
+    (edifLevel 0)
+    (technology (numberDefinition))
+    (cell counter2 (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface
+          (port clk (direction INPUT))
+          (port rst (direction INPUT))
+          (port (array (rename q "q[1:0]") 2) (direction OUTPUT)))
+        (contents
+          (instance u_inv (viewRef netlist (cellRef INV (libraryRef prims))))
+          (instance u_xor (viewRef netlist (cellRef XOR2 (libraryRef prims))))
+          (instance (rename ff_0 "ff[0]") (viewRef netlist (cellRef FDC (libraryRef prims))))
+          (instance (rename ff_1 "ff[1]") (viewRef netlist (cellRef FDC (libraryRef prims))))
+          (net clk (joined (portRef clk) (portRef C (instanceRef ff_0)) (portRef C (instanceRef ff_1))))
+          (net rst (joined (portRef rst) (portRef CLR (instanceRef ff_0)) (portRef CLR (instanceRef ff_1))))
+          (net d0 (joined (portRef O (instanceRef u_inv)) (portRef D (instanceRef ff_0))))
+          (net d1 (joined (portRef O (instanceRef u_xor)) (portRef D (instanceRef ff_1))))
+          (net (rename q_0 "q[0]") (joined
+            (portRef Q (instanceRef ff_0))
+            (portRef I (instanceRef u_inv))
+            (portRef I0 (instanceRef u_xor))
+            (portRef (member q 0))))
+          (net (rename q_1 "q[1]") (joined
+            (portRef Q (instanceRef ff_1))
+            (portRef I1 (instanceRef u_xor))
+            (portRef (member q 1))))))))
+  (design counter2 (cellRef counter2 (libraryRef work))))
+`
+
+const netlistXml = `<?xml version="1.0" encoding="utf-8"?>
+<export version="E">
+  <design>
+    <source>hardware/pcb/blinky.kicad_sch</source>
+    <tool>Eeschema</tool>
+  </design>
+  <components>
+    <comp ref="J1"><value>PWR</value><footprint>Connector:PinHeader_1x02</footprint><libsource lib="Connector" part="Conn_01x02"/></comp>
+    <comp ref="R1"><value>4.7k</value><footprint>Resistor_SMD:R_0805</footprint><libsource lib="Device" part="R"/></comp>
+    <comp ref="C1"><value>100u</value><footprint>Capacitor_SMD:C_0805</footprint><libsource lib="Device" part="C"/></comp>
+    <comp ref="R2"><value>330</value><footprint>Resistor_SMD:R_0805</footprint><libsource lib="Device" part="R"/></comp>
+    <comp ref="D1"><value>RED</value><footprint>LED_THT:LED_D5.0mm</footprint><libsource lib="Device" part="LED"/></comp>
+  </components>
+  <libparts>
+    <libpart lib="Connector" part="Conn_01x02"><pins><pin num="1" name="Pin_1" type="passive"/><pin num="2" name="Pin_2" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="R"><pins><pin num="1" name="" type="passive"/><pin num="2" name="" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="C"><pins><pin num="1" name="" type="passive"/><pin num="2" name="" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="LED"><pins><pin num="1" name="K" type="passive"/><pin num="2" name="A" type="passive"/></pins></libpart>
+  </libparts>
+  <libraries>
+    <library logical="Connector"/>
+    <library logical="Device"/>
+  </libraries>
+  <nets>
+    <net code="1" name="VCC"><node ref="J1" pin="1" pintype="passive"/><node ref="R1" pin="1" pintype="passive"/></net>
+    <net code="2" name="OUT"><node ref="R1" pin="2" pintype="passive"/><node ref="C1" pin="1" pintype="passive"/><node ref="R2" pin="1" pintype="passive"/></net>
+    <net code="3" name="LED_A"><node ref="R2" pin="2" pintype="passive"/><node ref="D1" pin="2" pintype="passive"/></net>
+    <net code="4" name="GND"><node ref="J1" pin="2" pintype="passive"/><node ref="C1" pin="2" pintype="passive"/><node ref="D1" pin="1" pintype="passive"/></net>
+  </nets>
+</export>
+`
+
+/** Ordinary XML (not a netlist): the preview shows its structure. */
+const bomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<bom project="blinky" revision="A">
+  <meta>
+    <title>Blinky bill of materials</title>
+    <currency>USD</currency>
+  </meta>
+  <group name="Passives">
+    <item ref="R1" quantity="1">
+      <value>4.7k</value>
+      <footprint>R_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="RES-0603-4K7" price="0.01"/>
+    </item>
+    <item ref="R2" quantity="1">
+      <value>330</value>
+      <footprint>R_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="RES-0603-330R" price="0.01"/>
+    </item>
+    <item ref="C1" quantity="1">
+      <value>100u</value>
+      <footprint>CP_Elec_6.3x5.4</footprint>
+      <supplier name="Example Parts" sku="CAP-EL-100U" price="0.12"/>
+    </item>
+  </group>
+  <group name="Indicators and connectors">
+    <item ref="D1" quantity="1">
+      <value>RED</value>
+      <footprint>LED_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="LED-0603-RED" price="0.04"/>
+    </item>
+    <item ref="J1" quantity="1">
+      <value>PWR</value>
+      <footprint>PinHeader_1x02_P2.54mm</footprint>
+      <supplier name="Example Parts" sku="HDR-1X02" price="0.06"/>
+    </item>
+  </group>
+</bom>
+`
+
 /**
  * Office documents, a book, a PDF and a mail message for the demo. They are real files built into the app
  * and fetched the first time one is opened, so the demo doesn't download them up front.
@@ -412,15 +708,19 @@ let cache: Record<string, SampleFile> | null = null
 export function sampleFiles(): Record<string, SampleFile> {
   cache ??= {
     'hardware/README.md':
-      '# Hardware\n\nSample CAD and EDA files. Open one and switch the editor to **PREVIEW** to see it drawn, run a drop test on a part, or simulate a circuit.\n',
+      '# Hardware\n\nSample CAD and EDA files. They open drawn: orbit a part and run a drop test, toggle the layers of a board or a drawing, trace a net through a netlist, or simulate a circuit. **CODE** in the status bar shows the text; other XML opens as code, with its structure under **PREVIEW**.\n',
     'hardware/cad/mounting-bracket.stl': bracketStl(),
     'hardware/cad/knob.obj': knobObj(),
+    'hardware/cad/front-panel.dxf': panelDxf(),
     'hardware/pcb/blinky.kicad_pcb': pcb,
     'hardware/pcb/blinky.kicad_sch': sch,
     'hardware/pcb/gerber/blinky-F_Cu.gtl': gerber,
     'hardware/sim/rc-filter.cir': rcFilter,
     'hardware/sim/rlc-step.cir': rlc,
     'hardware/sim/diode-clipper.cir': clipper,
+    'hardware/netlist/counter.edf': edif,
+    'hardware/netlist/blinky.xml': netlistXml,
+    'hardware/pcb/bom.xml': bomXml,
     'documents/README.md':
       '# Documents\n\nSample office files. Word, Excel and PowerPoint files (.docx, .xlsx, .pptx) can be edited in place: click a paragraph, a cell or a line of a slide. PDFs can be searched and their pages reordered. The older formats (.doc, .xls, .ppt), books and mail open read-only.\n',
     'documents/parts.csv': parts,
@@ -435,4 +735,12 @@ export function sampleFiles(): Record<string, SampleFile> {
     }
   }
   return cache
+}
+
+let binaryCache: Record<string, Uint8Array> | null = null
+
+/** The sample files that are binary, by path (see `sampleFiles`). */
+export function sampleBinaryFiles(): Record<string, Uint8Array> {
+  binaryCache ??= { 'hardware/cad/rocket.stl': rocketStl() }
+  return binaryCache
 }

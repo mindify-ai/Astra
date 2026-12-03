@@ -1,0 +1,30 @@
+{
+  "name": "Repressilator",
+  "method": "ode",
+  "duration": 300,
+  "points": 301,
+  "species": { "lacI": 5, "tetR": 0, "cI": 0 },
+  "reactions": [
+    {
+      "name": "lacI made, repressed by cI",
+      "products": { "lacI": 1 },
+      "rate": 10,
+      "regulators": [{ "species": "cI", "effect": "represses", "k": 20, "n": 3 }]
+    },
+    {
+      "name": "tetR made, repressed by lacI",
+      "products": { "tetR": 1 },
+      "rate": 10,
+      "regulators": [{ "species": "lacI", "effect": "represses", "k": 20, "n": 3 }]
+    },
+    {
+      "name": "cI made, repressed by tetR",
+      "products": { "cI": 1 },
+      "rate": 10,
+      "regulators": [{ "species": "tetR", "effect": "represses", "k": 20, "n": 3 }]
+    },
+    { "name": "lacI decays", "reactants": { "lacI": 1 }, "rate": 0.1 },
+    { "name": "tetR decays", "reactants": { "tetR": 1 }, "rate": 0.1 },
+    { "name": "cI decays", "reactants": { "cI": 1 }, "rate": 0.1 }
+  ]
+}

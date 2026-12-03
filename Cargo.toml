@@ -4,19 +4,23 @@ members = [
   "crates/astra-protocol",
   "crates/astra-store",
   "crates/astra-sync",
+  "crates/astra-biosim",
   "crates/astra-llm",
   "crates/astra-runtime",
   "crates/astra-node",
   "crates/astrad",
   "crates/astra-server",
   "crates/astra-remote",
+  "crates/astra-gpu",
+  "crates/astra-thermal",
+  "crates/astra-thermal-wasm",
 ]
 # apps/desktop/src-tauri is a separate workspace-less crate built by the Tauri CLI
 # (it needs webkit2gtk on Linux, so it is not part of the default `cargo test`).
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/mindify-ai/Astra"
@@ -28,6 +32,10 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# The solver is a tight numeric loop: unoptimised, its tests take minutes instead of seconds.
+[profile.dev.package.astra-thermal]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -37,11 +45,14 @@ strip = true
 astra-protocol = { path = "crates/astra-protocol" }
 astra-store = { path = "crates/astra-store" }
 astra-sync = { path = "crates/astra-sync" }
+astra-biosim = { path = "crates/astra-biosim" }
 astra-llm = { path = "crates/astra-llm" }
 astra-runtime = { path = "crates/astra-runtime" }
 astra-node = { path = "crates/astra-node", default-features = false }
 astra-server = { path = "crates/astra-server" }
 astra-remote = { path = "crates/astra-remote" }
+astra-gpu = { path = "crates/astra-gpu" }
+astra-thermal = { path = "crates/astra-thermal" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -84,3 +95,11 @@ base64 = "0.23"
 getrandom = "0.4"
 url = "2"
 bytes = "1"
+
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+
+[profile.wasm.package.astra-thermal]
+opt-level = 3

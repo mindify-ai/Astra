@@ -581,6 +581,14 @@ function AboutSection() {
               </Link>
             ),
           },
+          {
+            k: 'Fluid and heat',
+            v: (
+              <Link to="/thermal" className={inlineLinkClass}>
+                Thermal design →
+              </Link>
+            ),
+          },
         ]}
       />
     </Section>

@@ -28,9 +28,13 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                    | Mirrors `packages/client/src/types.ts`                            |
 | `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                  |                                                                   |
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
+| `crates/astra-remote` · `astra-gpu`             | SSH hosts as runner nodes; cloud GPU machines to rent (Lambda, Glows.AI, `gcloud`)              | Desktop only; a rented GPU becomes an SSH host                    |
+| `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
 | `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           |                                                                   |
+| `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build       | See `docs/THERMAL.md`; native and wasm must agree                 |
+| `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                       | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
 | `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                     | Has offline `terraform test`                                      |
-| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`                                            | Shared by the Rust and TS tests                                   |
+| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `thermal-conformance.json`                | Shared by the Rust and TS tests                                   |
 
 ## Commands
 
@@ -42,6 +46,7 @@ pnpm lint                         # biome (format + lint); `pnpm format` / `npx 
 pnpm tokens                       # regenerate token CSS/TS after editing tokens.json
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo run -p astra-protocol --bin export-ts   # after changing Rust protocol types
+pnpm thermal:wasm                 # after changing crates/astra-thermal: rebuild the committed wasm solver
 # Rust is pinned in rust-toolchain.toml; bump it together with RUST_TOOLCHAIN in .github/workflows/{ci,release}.yml
 pnpm e2e                          # whole stack, no mocks: browser → relay → astrad → git worktrees → merge
 pnpm --filter @astra/desktop app:dev          # desktop app (needs the platform webview)
@@ -138,6 +143,7 @@ on the Connect screen.
 `formats.ts`, write a pure parser (text in, plain data out, throws a readable error), a view built on
 `PreviewFrame`, and a case in `Preview.tsx`. Draw with token classes (`stroke-warning`, `fill-chart-3`), never
 hex; a WebGL view reads tokens with `getComputedStyle`. Heavy libraries go behind `lazy()` like `MeshViewer`.
+A netlist format only needs a reader that returns a `Design` (`design.ts`); `NetlistView` draws it.
 Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
 `samples.ts` and tests to `packages/app/test/preview.test.tsx`.
 

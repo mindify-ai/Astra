@@ -13,6 +13,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "tokens": "pnpm --filter @astra/tokens build",
+    "thermal:wasm": "node scripts/build-thermal-wasm.mjs",
     "e2e": "cargo build -p astra-server -p astrad && node scripts/e2e-stack.mjs"
   },
   "devDependencies": {

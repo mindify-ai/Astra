@@ -29,6 +29,18 @@ enum Cmd {
     Run(RunArgs),
     /// Print a one-time pairing code and QR for a phone on the LAN.
     Pair(PairArgs),
+    /// Run a reaction-network model and write its time series as CSV (for agents on this machine).
+    #[command(after_help = astra_biosim::GUIDE)]
+    Simulate(SimulateArgs),
+}
+
+#[derive(Args, Debug)]
+struct SimulateArgs {
+    /// The model file (`<name>.sim.json`).
+    model: PathBuf,
+    /// Where to write the CSV (default: `<name>.sim.csv` beside the model).
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -86,8 +98,18 @@ struct PairArgs {
     json: bool,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // An agent started this executable to use the simulation tools: serve them and nothing else.
+    if astra_node::astra_runtime::thermal::serve_mcp_if_asked() {
+        return Ok(());
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(start())
+}
+
+async fn start() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -96,9 +118,20 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Some(Cmd::Pair(p)) => pair(p),
+        Some(Cmd::Simulate(s)) => simulate(s),
         Some(Cmd::Run(r)) => run(r).await,
         None => run(cli.run).await,
     }
+}
+
+fn simulate(args: SimulateArgs) -> anyhow::Result<()> {
+    let out = args
+        .out
+        .unwrap_or_else(|| astra_biosim::output_path(&args.model));
+    let run = astra_biosim::run_file(&args.model, &out)?;
+    print!("{}", run.summary());
+    println!("wrote {}", out.display());
+    Ok(())
 }
 
 fn pair(args: PairArgs) -> anyhow::Result<()> {

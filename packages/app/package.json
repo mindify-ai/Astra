@@ -1,6 +1,6 @@
 {
   "name": "@astra/app",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@astra/client": "workspace:*",
+    "@astra/thermal": "workspace:*",
     "@astra/tokens": "workspace:*",
     "@astra/ui": "workspace:*",
     "@codemirror/autocomplete": "6.20.4",

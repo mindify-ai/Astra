@@ -1,4 +1,11 @@
-import { type DiffFile, type Message, type RaceResult, type State, sendMessage } from '@astra/client'
+import {
+  type DiffFile,
+  type Message,
+  parseSimulation,
+  type RaceResult,
+  type State,
+  sendMessage,
+} from '@astra/client'
 import {
   AgentGlyph,
   Avatar,
@@ -42,6 +49,7 @@ import {
   type ReviewComment,
   splitRows,
 } from '../shared/review'
+import { SimulationPanel } from '../shared/simulation'
 import { messagesOf } from '../shared/thread'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { MissionNotFound, useMissionPresence } from './common'
@@ -249,6 +257,7 @@ interface FileDiffProps {
 function FileDiff(props: FileDiffProps) {
   const { file, layout, collapsed, viewed, active, comments, composer, mayComment } = props
   const lines = useMemo(() => numberLines(file.lines), [file.lines])
+  const simulation = useMemo(() => parseSimulation(file), [file])
   const path = file.path
 
   const gutter = (l: NumberedLine, numbers: ReactNode) => {
@@ -329,6 +338,9 @@ function FileDiff(props: FileDiffProps) {
                 ))}
               </ul>
             </div>
+          ) : null}
+          {simulation ? (
+            <SimulationPanel sim={simulation} className="border-b border-line bg-surface" />
           ) : null}
           <div className="overflow-x-auto bg-surface-sunken">
             <table className="min-w-full border-collapse" aria-label={`Diff of ${path}`}>

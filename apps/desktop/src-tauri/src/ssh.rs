@@ -39,9 +39,17 @@ pub fn ssh_hosts(ssh: State<'_, Ssh>) -> Vec<SshHostEntry> {
     ssh.0.hosts()
 }
 
+/// `accept_new_host_key`: for a machine rented from the GPU compute screen, whose first host key is accepted
+/// without a manual `ssh` (see `Remotes::add_with`).
 #[tauri::command]
-pub fn ssh_host_add(ssh: State<'_, Ssh>, destination: String) -> Result<SshHostEntry, String> {
-    ssh.0.add(&destination).map_err(|e| e.to_string())
+pub fn ssh_host_add(
+    ssh: State<'_, Ssh>,
+    destination: String,
+    accept_new_host_key: Option<bool>,
+) -> Result<SshHostEntry, String> {
+    ssh.0
+        .add_with(&destination, accept_new_host_key.unwrap_or(false))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

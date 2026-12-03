@@ -15,6 +15,12 @@ export interface FilesHost {
   list(root: string, dir: string): Promise<FileEntry[]>
   /** A UTF-8 text file's contents. */
   read(root: string, path: string): Promise<string>
+  /**
+   * A file's raw bytes, for files that aren't text: a binary mesh a preview draws, or a document (PDF, Office
+   * files, books, mail). Hosts that can't read bytes leave it out; meshes then stay text only, and the editor
+   * says so instead of opening a document.
+   */
+  readBytes?(root: string, path: string): Promise<Uint8Array>
   /** Replaces a file's contents (creating the file if its folder exists). */
   write(root: string, path: string, text: string): Promise<void>
   /**
@@ -23,16 +29,11 @@ export interface FilesHost {
    * it out, and the editor compares with the last saved text instead.
    */
   base?(root: string, path: string): Promise<string | null>
-  /**
-   * A file's raw bytes, for documents that aren't text (PDF, Office files, books, mail). Hosts that can't
-   * read binary files leave it out, and the editor says so instead of opening them.
-   */
-  readBytes?(root: string, path: string): Promise<Uint8Array>
   /** Replaces a file with these bytes (same rules as `write`). Left out by read-only hosts. */
   writeBytes?(root: string, path: string, bytes: Uint8Array): Promise<void>
 }
 
-/** The largest document `readBytes` and `writeBytes` handle; the desktop shell enforces the same limit. */
+/** The largest file `readBytes` and `writeBytes` handle; the desktop shell enforces the same limit. */
 export const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 
 /** What a memory tree holds for a file: text, bytes, or bytes fetched the first time the file is opened. */
@@ -59,6 +60,7 @@ const byKindThenName = (a: FileEntry, b: FileEntry) =>
  * implied by them. One tree serves every `root`.
  */
 export function memoryFiles(
+  /** Text files, bytes for a binary file, or a function that fetches the bytes when the file is first opened. */
   initial: Record<string, MemoryFile>,
   /** Committed copies by path, for `base`; leave it out for a tree without version control. */
   bases?: Record<string, string>,
