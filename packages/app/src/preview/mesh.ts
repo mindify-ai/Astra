@@ -1,5 +1,5 @@
 /**
- * CAD mesh readers (ASCII STL and Wavefront OBJ) and the measurements engineers ask of a part first: its
+ * CAD mesh readers (STL, ASCII and binary, and Wavefront OBJ) and the measurements engineers ask of a part first: its
  * size, surface area, volume and centre of mass. Units are the file's own; STL is conventionally millimetres.
  */
 
@@ -25,12 +25,15 @@ export interface MeshStats {
   closed: boolean
 }
 
-/** Parses an ASCII STL. Binary STLs can't be read through the editor's text files. */
+const looksAscii = (text: string) =>
+  /^solid\b/i.test(text.slice(0, 512).trimStart()) && /\bfacet\b/i.test(text.slice(0, 4096))
+
+/** Parses an ASCII STL from text. A binary STL is read from its bytes with `parseStlBytes`. */
 export function parseStl(text: string): Mesh {
   const head = text.slice(0, 512).trimStart()
-  if (!/^solid\b/i.test(head) || !/\bfacet\b/i.test(text.slice(0, 4096))) {
+  if (!looksAscii(text)) {
     throw new Error(
-      'Only ASCII STL can be previewed here; this looks like binary STL. Export it as ASCII to preview it.',
+      'This is not an ASCII STL. A binary STL opens from the file itself, not from pasted text.',
     )
   }
   const out: number[] = []
@@ -46,6 +49,51 @@ export function parseStl(text: string): Mesh {
   if (usable === 0) throw new Error('The STL has no triangles')
   const name = /^solid[ \t]+([^\r\n]*)/i.exec(head)?.[1]?.trim() || null
   return { positions: Float32Array.from(out.slice(0, usable)), triangles: usable / 9, zUp: true, name }
+}
+
+const HEADER = 80
+const TRIANGLE = 50
+
+/**
+ * Whether the bytes are a binary STL: an 80-byte header, a triangle count, then 50 bytes a triangle. The
+ * size is the test, because a binary file's header may itself begin with "solid".
+ */
+export function isBinaryStl(bytes: Uint8Array): boolean {
+  if (bytes.byteLength >= HEADER + 4) {
+    const count = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(HEADER, true)
+    if (bytes.byteLength === HEADER + 4 + count * TRIANGLE) return true
+  }
+  // Some exporters write a wrong count or pad the file: anything that isn't ASCII STL text is binary.
+  return !looksAscii(new TextDecoder().decode(bytes.subarray(0, 4096)))
+}
+
+/** Parses an STL file's bytes, binary or ASCII. */
+export function parseStlBytes(bytes: Uint8Array): Mesh {
+  if (!isBinaryStl(bytes)) return parseStl(new TextDecoder().decode(bytes))
+  if (bytes.byteLength < HEADER + 4) throw new Error('The STL is too short to hold any triangles')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  // Trust the bytes that are there over the count the header claims.
+  const triangles = Math.min(
+    view.getUint32(HEADER, true),
+    Math.floor((bytes.byteLength - HEADER - 4) / TRIANGLE),
+  )
+  if (triangles === 0) throw new Error('The STL has no triangles')
+  const positions = new Float32Array(triangles * 9)
+  for (let t = 0; t < triangles; t++) {
+    // Each triangle: a normal (skipped), three vertices, and two attribute bytes.
+    const at = HEADER + 4 + t * TRIANGLE + 12
+    for (let k = 0; k < 9; k++) {
+      const v = view.getFloat32(at + k * 4, true)
+      if (!Number.isFinite(v))
+        throw new Error(`Triangle ${t + 1} of the STL has a coordinate that is not a number`)
+      positions[t * 9 + k] = v
+    }
+  }
+  // The header is free text, often the exporting program; use it as the name only when it reads as text.
+  let header = ''
+  for (let i = 0; i < HEADER && bytes[i] !== 0; i++) header += String.fromCharCode(bytes[i] as number)
+  const name = /^[\x20-\x7e]+$/.test(header) ? header.replace(/^solid\s+/i, '').trim() || null : null
+  return { positions, triangles, zUp: true, name }
 }
 
 /** Parses a Wavefront OBJ: `v` and `f` lines, polygons fanned into triangles, negative indices allowed. */
@@ -81,8 +129,12 @@ export function parseObj(text: string): Mesh {
   return { positions: Float32Array.from(out), triangles: out.length / 9, zUp: false, name }
 }
 
-export function parseMesh(path: string, text: string): Mesh {
-  return path.toLowerCase().endsWith('.obj') ? parseObj(text) : parseStl(text)
+/** Parses a mesh from the file's text, or from its bytes when it was opened as a binary file. */
+export function parseMesh(path: string, source: string | Uint8Array): Mesh {
+  if (path.toLowerCase().endsWith('.obj')) {
+    return parseObj(typeof source === 'string' ? source : new TextDecoder().decode(source))
+  }
+  return typeof source === 'string' ? parseStl(source) : parseStlBytes(source)
 }
 
 export function meshStats(mesh: Mesh): MeshStats {

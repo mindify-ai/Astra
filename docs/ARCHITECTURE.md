@@ -162,7 +162,7 @@ works offline and on every platform, and nothing is sent anywhere.
 
 | Files                                      | Preview                                                                                                                                         | Simulation                                                                                    |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `.stl` (ASCII), `.obj`                     | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass                                                         | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
+| `.stl`, `.obj`                             | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass                                                         | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
 | `.dxf` (ASCII)                             | 2D drawing: lines, polylines with bulges, circles, arcs, ellipses, splines, text and block references, with layers switchable; units and extent |                                                                                               |
 | `.kicad_pcb`                               | Board: copper, silkscreen and outline layers (switchable), pads, vias, zones; board statistics                                                  |                                                                                               |
 | `.kicad_sch`                               | Schematic: symbols from the embedded library, wires, junctions, labels; component list                                                          |                                                                                               |
@@ -184,7 +184,10 @@ works offline and on every platform, and nothing is sent anywhere.
   zoom on its inputs; FIT shows all of it.
 - **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
   the circuit solver are plain SVG and TypeScript in the app bundle.
-- **Limits.** Files reach the editor as UTF-8 text (`FilesHost.read`), so binary STL and STEP are not drawn.
+- **Binary files.** The editor reads files as UTF-8 text (`FilesHost.read`, up to 2 MB). A format with a
+  binary form (STL) opens from its bytes instead (`FilesHost.readBytes`, up to 32 MB): text opens as text to
+  edit, and a binary file is drawn read only, with no CODE view and nothing to save.
+- **Limits.** STEP and other binary CAD formats are not drawn.
   Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
   Binary DXF is not read; DXF hatches, 3D solids and images are skipped and counted. Netlist diagrams draw
   up to 400 instances (larger designs list their cells and nets), and show one level of an EDIF hierarchy:

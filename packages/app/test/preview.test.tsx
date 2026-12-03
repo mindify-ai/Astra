@@ -1,7 +1,7 @@
 import { demoSeed, MockClient, memoryFiles } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AstraApp } from '../src'
 import { niceTicks } from '../src/preview/CircuitView'
 import { layoutDesign } from '../src/preview/design'
@@ -11,9 +11,9 @@ import { opensAsPreview, previewKind, previewLabel } from '../src/preview/format
 import { arcThrough } from '../src/preview/geom2d'
 import { parseGerber } from '../src/preview/gerber'
 import { parsePcb, parseSchematic } from '../src/preview/kicad'
-import { meshStats, parseObj, parseStl } from '../src/preview/mesh'
+import { isBinaryStl, meshStats, parseMesh, parseObj, parseStl, parseStlBytes } from '../src/preview/mesh'
 import { createDrop } from '../src/preview/physics'
-import { sampleFiles } from '../src/preview/samples'
+import { binaryStl, sampleBinaryFiles, sampleFiles } from '../src/preview/samples'
 import { parseSExpr } from '../src/preview/sexpr'
 import { engineering, parseNetlist, simulate, spiceNumber, waveAt } from '../src/preview/spice'
 import { kicadNetlist, parseXml, summariseXml } from '../src/preview/xml'
@@ -418,8 +418,81 @@ describe('CAD meshes', () => {
     expect(stats.volume).toBeGreaterThan(3000)
   })
 
-  it('explains that binary STL is not supported', () => {
-    expect(() => parseStl('\u0000\u0001binary')).toThrow(/ASCII STL/)
+  it('refuses text that is not an ASCII STL', () => {
+    expect(() => parseStl('\u0000\u0001binary')).toThrow(/not an ASCII STL/)
+  })
+})
+
+describe('binary STL', () => {
+  const rocket = sampleBinaryFiles()['hardware/cad/rocket.stl'] as Uint8Array
+
+  it('reads the triangles, and measures the part like an ASCII one', () => {
+    expect(isBinaryStl(rocket)).toBe(true)
+    const mesh = parseStlBytes(rocket)
+    expect(mesh.triangles).toBe((rocket.byteLength - 84) / 50)
+    expect(mesh.zUp).toBe(true)
+    expect(mesh.name).toBe('Model rocket, 90 mm (binary STL written for the Astra demo)')
+    const stats = meshStats(mesh)
+    // Three fins reach 22 mm from the axis; the body is 90 mm tall.
+    expect(stats.size[2]).toBeCloseTo(90, 4)
+    expect(stats.max[0]).toBeCloseTo(22, 4)
+    expect(stats.closed).toBe(true)
+    // The 52 mm tube alone holds π·10²·52 ≈ 16 300 mm³; the nose, nozzle and fins add to it.
+    expect(stats.volume).toBeGreaterThan(16_300)
+    expect(stats.volume).toBeLessThan(26_000)
+    // The centre of mass is on the axis.
+    expect(stats.centroid[0]).toBeCloseTo(0, 3)
+    expect(stats.centroid[1]).toBeCloseTo(0, 3)
+  })
+
+  it('gives the same mesh as the ASCII form of the same part', () => {
+    const ascii = parseStl(sample('hardware/cad/mounting-bracket.stl'))
+    const tris = Array.from({ length: ascii.triangles }, (_, t) =>
+      [0, 3, 6].map((k) => Array.from(ascii.positions.slice(t * 9 + k, t * 9 + k + 3))),
+    ) as Parameters<typeof binaryStl>[1]
+    const binary = parseMesh('bracket.STL', binaryStl('bracket', tris))
+    expect(binary.triangles).toBe(ascii.triangles)
+    expect(Array.from(binary.positions)).toEqual(Array.from(ascii.positions))
+    expect(meshStats(binary).volume).toBeCloseTo(meshStats(ascii).volume, 6)
+    // ASCII bytes (a host that reads every STL as bytes) parse as the text does.
+    const bytes = new TextEncoder().encode(sample('hardware/cad/mounting-bracket.stl'))
+    expect(isBinaryStl(bytes)).toBe(false)
+    expect(parseStlBytes(bytes).triangles).toBe(ascii.triangles)
+  })
+
+  it('goes by the file size, not the header: a binary header may start with "solid"', () => {
+    const tri: Parameters<typeof binaryStl>[1] = [
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+    ]
+    const bytes = binaryStl('solid facet exported by some CAD', tri)
+    expect(isBinaryStl(bytes)).toBe(true)
+    expect(parseStlBytes(bytes).triangles).toBe(1)
+  })
+
+  it('reads the triangles that are there when the count is wrong, and reports an empty file', () => {
+    const two = binaryStl('part', [
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    ])
+    // The header claims two triangles; the file was cut off inside the second.
+    expect(parseStlBytes(two.slice(0, 84 + 50 + 20)).triangles).toBe(1)
+    expect(() => parseStlBytes(two.slice(0, 84))).toThrow(/no triangles/)
+    expect(() => parseStlBytes(new Uint8Array([1, 2, 3]))).toThrow(/too short/)
+    const bad = two.slice()
+    new DataView(bad.buffer).setFloat32(84 + 12, Number.NaN, true)
+    expect(() => parseStlBytes(bad)).toThrow(/Triangle 1/)
   })
 })
 
@@ -814,6 +887,55 @@ describe('previews in the editor', () => {
     expect(within(tree).queryByText('scope')).toBeNull()
     await user.click(within(tree).getByRole('button', { name: /^dependency/ }))
     expect(within(tree).getByText('scope')).toBeTruthy()
+  })
+
+  it('draws a binary STL from its bytes, read only', async () => {
+    mount()
+    const user = userEvent.setup()
+    await open(user, 'hardware', 'cad', 'rocket.stl')
+
+    const preview = await screen.findByRole('region', { name: 'Preview: CAD · STL' })
+    expect(await within(preview).findByText('WATERTIGHT')).toBeTruthy()
+    const rocket = sampleBinaryFiles()['hardware/cad/rocket.stl'] as Uint8Array
+    const triangles = ((rocket.byteLength - 84) / 50).toLocaleString('en-US')
+    expect(within(preview).getByText(triangles)).toBeTruthy()
+    // There is no text to show or save, so no CODE view and no save state.
+    expect(screen.getByText('BINARY · READ ONLY')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'CODE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'DIFF' })).toBeNull()
+    expect(screen.queryByText("can't be opened", { exact: false })).toBeNull()
+  })
+
+  it('never saves over a binary file, and still reports a file it cannot read', async () => {
+    const rocket = sampleBinaryFiles()['hardware/cad/rocket.stl'] as Uint8Array
+    const memory = memoryFiles({ 'models/rocket.stl': rocket, 'models/rocket.bin': rocket })
+    const write = vi.fn(memory.write)
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'repository' && e.id === 'r-gateway' ? { ...e, path: '/work/gateway' } : e,
+      ),
+    }
+    render(
+      <AstraApp
+        client={new MockClient({ seed, latency: 0 })}
+        platform="mac"
+        history={{ memory: '/code' }}
+        host={{ files: { ...memory, write } }}
+      />,
+    )
+    const user = userEvent.setup()
+    await open(user, 'models', 'rocket.stl')
+    await screen.findByRole('region', { name: 'Preview: CAD · STL' })
+    await user.keyboard('{Control>}s{/Control}')
+    await user.keyboard('{Meta>}s{/Meta}')
+    expect(write).not.toHaveBeenCalled()
+
+    // A binary file with no preview keeps the plain message.
+    await open(user, 'rocket.bin')
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      "models/rocket.bin can't be opened: models/rocket.bin is not UTF-8 text.",
+    )
   })
 
   it('keeps ordinary files as code', async () => {

@@ -31,19 +31,22 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
   }
 }
 
-/** Draws a CAD or EDA file from its text. The caller checks `previewKind(path)` first. */
-export function Preview({ path, text }: { path: string; text: string }) {
-  return <PreviewBoundary>{view(path, text)}</PreviewBoundary>
+/**
+ * Draws a CAD or EDA file from its text, or from its `bytes` when it is a binary file (a binary STL). The
+ * caller checks `previewKind(path)` first.
+ */
+export function Preview({ path, text, bytes }: { path: string; text: string; bytes?: Uint8Array | null }) {
+  return <PreviewBoundary>{view(path, text, bytes ?? null)}</PreviewBoundary>
 }
 
-function view(path: string, text: string): ReactNode {
+function view(path: string, text: string, bytes: Uint8Array | null): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
       return (
         <Suspense
           fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Loading the 3D viewer…</p>}
         >
-          <MeshViewer path={path} text={text} />
+          <MeshViewer path={path} text={text} bytes={bytes} />
         </Suspense>
       )
     case 'pcb':

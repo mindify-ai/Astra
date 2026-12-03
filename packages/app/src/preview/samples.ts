@@ -1,6 +1,6 @@
 /**
  * Sample CAD and EDA files for the web demo's editor, so the previews have something to show without a
- * desktop checkout: a bracket (STL), a knob (OBJ), a front panel (DXF), a small LED-blinker board (KiCad PCB,
+ * desktop checkout: a bracket (STL), a rocket (binary STL, in `sampleBinaryFiles`), a knob (OBJ), a front panel (DXF), a small LED-blinker board (KiCad PCB,
  * schematic, a Gerber copper layer and its XML netlist export), an EDIF netlist and three SPICE netlists.
  */
 
@@ -98,6 +98,103 @@ function knobObj(): string {
     lines.push(`f ${top} ${v(2, i + 1)} ${v(2, i)}`)
   }
   return `${lines.join('\n')}\n`
+}
+
+/** Writes triangles as a binary STL: an 80-byte header, a count, then 50 bytes a triangle. */
+export function binaryStl(header: string, triangles: [V3, V3, V3][]): Uint8Array {
+  const bytes = new Uint8Array(84 + triangles.length * 50)
+  const view = new DataView(bytes.buffer)
+  for (let i = 0; i < Math.min(header.length, 80); i++) bytes[i] = header.charCodeAt(i) & 0x7f
+  view.setUint32(80, triangles.length, true)
+  triangles.forEach(([a, b, c], t) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    const len = Math.hypot(n[0] as number, n[1] as number, n[2] as number) || 1
+    const at = 84 + t * 50
+    ;[...n.map((x) => x / len), ...a, ...b, ...c].forEach((x, k) => {
+      view.setFloat32(at + k * 4, x, true)
+    })
+  })
+  return bytes
+}
+
+/** A model rocket, 90 mm tall: a turned body with an ogive nose and three fins. Binary STL, as CAD exports it. */
+function rocketStl(): Uint8Array {
+  const tris: [V3, V3, V3][] = []
+  const sides = 48
+  // The body's profile, as [radius, height] from the nozzle up to the tip.
+  const profile: [number, number][] = [
+    [6, 0],
+    [10, 8],
+    [10, 60],
+  ]
+  for (let k = 1; k <= 8; k++) {
+    const t = k / 8
+    // The tip is exactly on the axis, so the nose closes on a single point.
+    profile.push([
+      k === 8 ? 0 : 10 * Math.cos((t * Math.PI) / 2) ** 0.8,
+      60 + 30 * Math.sin((t * Math.PI) / 2),
+    ])
+  }
+  const at = ([r, z]: [number, number], i: number): V3 => {
+    const a = (2 * Math.PI * (i % sides)) / sides
+    return [r * Math.cos(a), r * Math.sin(a), z]
+  }
+  for (let i = 0; i < sides; i++) {
+    const base = profile[0] as [number, number]
+    tris.push([[0, 0, 0], at(base, i + 1), at(base, i)])
+    for (let k = 0; k + 1 < profile.length; k++) {
+      const lo = profile[k] as [number, number]
+      const hi = profile[k + 1] as [number, number]
+      tris.push([at(lo, i), at(lo, i + 1), at(hi, i + 1)])
+      // The last ring is the tip, a single point: one triangle closes each side there.
+      if (k + 2 < profile.length) tris.push([at(lo, i), at(hi, i + 1), at(hi, i)])
+    }
+  }
+  // Fins: a flat quadrilateral in the plane through the axis, given thickness along the tangent.
+  const fin: [number, number][] = [
+    [9.6, 4],
+    [22, 0],
+    [22, 7],
+    [9.6, 28],
+  ]
+  for (let f = 0; f < 3; f++) {
+    const a = (2 * Math.PI * f) / 3
+    const corner = ([r, z]: [number, number], side: number): V3 => [
+      r * Math.cos(a) - side * 0.6 * Math.sin(a),
+      r * Math.sin(a) + side * 0.6 * Math.cos(a),
+      z,
+    ]
+    const front = fin.map((p) => corner(p, 1))
+    const back = fin.map((p) => corner(p, -1))
+    const faces: [V3, V3, V3][] = []
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4
+      faces.push(
+        [front[i] as V3, front[j] as V3, back[j] as V3],
+        [front[i] as V3, back[j] as V3, back[i] as V3],
+      )
+    }
+    faces.push(
+      [front[0] as V3, front[1] as V3, front[2] as V3],
+      [front[0] as V3, front[2] as V3, front[3] as V3],
+    )
+    faces.push([back[0] as V3, back[1] as V3, back[2] as V3], [back[0] as V3, back[2] as V3, back[3] as V3])
+    // Turn every face outwards: away from the middle of the fin.
+    const mid = [...front, ...back].reduce<V3>(
+      (m, p) => [m[0] + p[0] / 8, m[1] + p[1] / 8, m[2] + p[2] / 8],
+      [0, 0, 0],
+    )
+    for (const [p, q, r] of faces) {
+      const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as const
+      const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]] as const
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const
+      const out = n[0] * (p[0] - mid[0]) + n[1] * (p[1] - mid[1]) + n[2] * (p[2] - mid[2])
+      tris.push(out >= 0 ? [p, q, r] : [p, r, q])
+    }
+  }
+  return binaryStl('Model rocket, 90 mm (binary STL written for the Astra demo)', tris)
 }
 
 const pcb = `(kicad_pcb (version 20221018) (generator pcbnew)
@@ -576,4 +673,12 @@ export function sampleFiles(): Record<string, string> {
     'hardware/pcb/bom.xml': bomXml,
   }
   return cache
+}
+
+let binaryCache: Record<string, Uint8Array> | null = null
+
+/** The sample files that are binary, by path (see `sampleFiles`). */
+export function sampleBinaryFiles(): Record<string, Uint8Array> {
+  binaryCache ??= { 'hardware/cad/rocket.stl': rocketStl() }
+  return binaryCache
 }
