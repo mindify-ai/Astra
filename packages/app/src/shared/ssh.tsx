@@ -1,4 +1,4 @@
-import type { SshHost, SshHostEntry, SshState, SshStatus } from '@astra/client'
+import type { SshAddOptions, SshHost, SshHostEntry, SshState, SshStatus } from '@astra/client'
 import type { Tone } from '@astra/ui'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
@@ -40,7 +40,7 @@ export interface SshApi {
   /** Saves a destination and reloads the hosts; rejects with the shell's message. */
   add: (destination: string) => Promise<SshHostEntry>
   /** Saves a destination, then connects to it; a failure shows as that host's error. */
-  addAndConnect: (destination: string) => void
+  addAndConnect: (destination: string, options?: SshAddOptions) => void
   refresh: () => Promise<void>
 }
 
@@ -130,9 +130,9 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
         await refresh()
         return entry
       },
-      addAndConnect: (destination) =>
+      addAndConnect: (destination, options) =>
         run(destination, async () => {
-          const entry = await ssh.add(destination)
+          const entry = await ssh.add(destination, options)
           await refresh()
           await ssh.connect(entry.alias)
         }),

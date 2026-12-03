@@ -1,0 +1,224 @@
+import {
+  GPU_PROVIDERS,
+  type GpuHost,
+  type GpuInstance,
+  type GpuInstanceState,
+  type GpuKeyProvider,
+  type GpuLaunch,
+  type GpuOffer,
+  type GpuProvider,
+  type GpuProviderState,
+  type GpuProviderStatus,
+  gpuSettling,
+} from '@astra/client'
+import type { Tone } from '@astra/ui'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+
+/** How each machine state reads: a tone and a word (status is always a dot and a word). */
+export const gpuStateLabel: Record<GpuInstanceState, { tone: Tone; label: string }> = {
+  starting: { tone: 'working', label: 'Starting' },
+  running: { tone: 'success', label: 'Running' },
+  stopping: { tone: 'working', label: 'Terminating' },
+  stopped: { tone: 'idle', label: 'Stopped' },
+  error: { tone: 'danger', label: 'Error' },
+}
+
+export const gpuProviderStateLabel: Record<GpuProviderState, { tone: Tone; label: string }> = {
+  ready: { tone: 'success', label: 'Ready' },
+  needsKey: { tone: 'idle', label: 'No key' },
+  needsCli: { tone: 'needsYou', label: 'Needs gcloud' },
+}
+
+export type Load<T> =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; value: T }
+  | { kind: 'error'; message: string }
+
+const IDLE: Load<never> = { kind: 'idle' }
+const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
+
+/** Cloud GPUs, shared by the GPU screen, the Robotics screen and the palette. */
+export interface GpuApi {
+  providers: Load<GpuProviderStatus[]>
+  offers: Readonly<Partial<Record<GpuProvider, Load<GpuOffer[]>>>>
+  instances: Readonly<Partial<Record<GpuProvider, Load<GpuInstance[]>>>>
+  /** Loads the providers, and the machines at each one that is ready, the first time a screen asks. */
+  activate: () => void
+  refresh: () => Promise<void>
+  loadOffers: (provider: GpuProvider) => Promise<void>
+  /** Saves (or, with an empty key, forgets) a provider's key, then reloads. Rejects with the shell's message. */
+  setKey: (provider: GpuKeyProvider, key: string) => Promise<void>
+  /** Rents a machine and adds it to the list. Rejects with the provider's message. */
+  launch: (request: GpuLaunch) => Promise<GpuInstance>
+  /** Terminates a machine. Rejects with the provider's message. */
+  terminate: (provider: GpuProvider, id: string) => Promise<void>
+}
+
+const GpuContext = createContext<GpuApi | null>(null)
+
+/** Cloud GPUs, or null when this host cannot rent them (the web app, phones). */
+export const useGpu = () => useContext(GpuContext)
+
+export const offersOf = (api: GpuApi, p: GpuProvider): Load<GpuOffer[]> => api.offers[p] ?? IDLE
+export const instancesOf = (api: GpuApi, p: GpuProvider): Load<GpuInstance[]> => api.instances[p] ?? IDLE
+
+/** Every machine heard of so far, across providers. */
+export function allInstances(api: GpuApi): GpuInstance[] {
+  return GPU_PROVIDERS.flatMap((p) => {
+    const load = instancesOf(api, p)
+    return load.kind === 'ready' ? load.value : []
+  })
+}
+
+/** How often machines that are starting or terminating are asked about again. */
+const POLL_MS = 5000
+
+export function GpuProviderContext({
+  gpu,
+  pollMs = POLL_MS,
+  children,
+}: {
+  gpu: GpuHost | undefined
+  pollMs?: number
+  children: ReactNode
+}) {
+  const [providers, setProviders] = useState<Load<GpuProviderStatus[]>>(IDLE)
+  const [offers, setOffers] = useState<Partial<Record<GpuProvider, Load<GpuOffer[]>>>>({})
+  const [instances, setInstances] = useState<Partial<Record<GpuProvider, Load<GpuInstance[]>>>>({})
+  /** The host the lists were loaded for; a different one (tests, a restart) loads again. */
+  const activeFor = useRef<GpuHost | null>(null)
+
+  const loadInstances = useCallback(
+    async (provider: GpuProvider, quiet = false) => {
+      if (!gpu) return
+      if (!quiet) setInstances((m) => ({ ...m, [provider]: { kind: 'loading' } }))
+      try {
+        const value = await gpu.instances(provider)
+        setInstances((m) => ({ ...m, [provider]: { kind: 'ready', value } }))
+      } catch (e) {
+        // A failed poll keeps the last list: the machines are still there, and still billed.
+        setInstances((m) =>
+          quiet && m[provider]?.kind === 'ready'
+            ? m
+            : {
+                ...m,
+                [provider]: { kind: 'error', message: message(e, 'Could not list your machines.') },
+              },
+        )
+      }
+    },
+    [gpu],
+  )
+
+  const refresh = useCallback(async () => {
+    if (!gpu) return
+    try {
+      const value = await gpu.providers()
+      setProviders({ kind: 'ready', value })
+      const ready = value.filter((p) => p.state === 'ready').map((p) => p.provider)
+      setInstances((m) => Object.fromEntries(ready.map((p) => [p, m[p] ?? { kind: 'loading' }])))
+      setOffers((m) => Object.fromEntries(ready.filter((p) => m[p]).map((p) => [p, m[p]])))
+      await Promise.all(ready.map((p) => loadInstances(p, true)))
+    } catch (e) {
+      setProviders({ kind: 'error', message: message(e, 'Astra could not check your GPU providers.') })
+    }
+  }, [gpu, loadInstances])
+
+  const activate = useCallback(() => {
+    if (!gpu || activeFor.current === gpu) return
+    activeFor.current = gpu
+    setProviders({ kind: 'loading' })
+    setOffers({})
+    setInstances({})
+    void refresh()
+  }, [gpu, refresh])
+
+  // Machines on their way up or down change on their own: keep asking until they settle.
+  const settling = useMemo(
+    () =>
+      GPU_PROVIDERS.filter((p) => {
+        const load = instances[p]
+        return load?.kind === 'ready' && load.value.some((i) => gpuSettling(i.state))
+      }),
+    [instances],
+  )
+  const settlingKey = settling.join(',')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `settlingKey` stands for `settling`
+  useEffect(() => {
+    if (settling.length === 0) return
+    const timer = setInterval(() => {
+      for (const p of settling) void loadInstances(p, true)
+    }, pollMs)
+    return () => clearInterval(timer)
+  }, [settlingKey, loadInstances, pollMs])
+
+  const loadOffers = useCallback(
+    async (provider: GpuProvider) => {
+      if (!gpu) return
+      setOffers((m) => ({ ...m, [provider]: { kind: 'loading' } }))
+      try {
+        const value = await gpu.offers(provider)
+        setOffers((m) => ({ ...m, [provider]: { kind: 'ready', value } }))
+      } catch (e) {
+        setOffers((m) => ({
+          ...m,
+          [provider]: { kind: 'error', message: message(e, 'Could not list machines to rent.') },
+        }))
+      }
+    },
+    [gpu],
+  )
+
+  const api = useMemo<GpuApi | null>(() => {
+    if (!gpu) return null
+    return {
+      providers,
+      offers,
+      instances,
+      activate,
+      refresh,
+      loadOffers,
+      setKey: async (provider, key) => {
+        await gpu.setKey(provider, key)
+        await refresh()
+      },
+      launch: async (request) => {
+        const instance = await gpu.launch(request)
+        setInstances((m) => {
+          const prev = m[request.provider]
+          const list = prev?.kind === 'ready' ? prev.value.filter((i) => i.id !== instance.id) : []
+          return { ...m, [request.provider]: { kind: 'ready', value: [...list, instance] } }
+        })
+        return instance
+      },
+      terminate: async (provider, id) => {
+        await gpu.terminate(provider, id)
+        setInstances((m) => {
+          const prev = m[provider]
+          if (prev?.kind !== 'ready') return m
+          return {
+            ...m,
+            [provider]: {
+              kind: 'ready',
+              value: prev.value.map((i) =>
+                i.id === id ? { ...i, state: 'stopping' as const, destination: null } : i,
+              ),
+            },
+          }
+        })
+      },
+    }
+  }, [gpu, providers, offers, instances, activate, refresh, loadOffers])
+
+  return <GpuContext.Provider value={api}>{children}</GpuContext.Provider>
+}

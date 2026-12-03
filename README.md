@@ -9,6 +9,8 @@ them with your team, approve what they run, and merge the result.
 - **Platforms:** desktop (macOS, Windows, Linux), web, iOS and Android, from one React UI.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
+- **Robotics and GPUs:** read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
+  simulation and training missions; rent a GPU from Lambda, Google Cloud or Glows.AI and attach it as a runner node.
 
 New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
 to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync

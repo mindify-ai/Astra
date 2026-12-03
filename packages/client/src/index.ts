@@ -13,6 +13,7 @@ export {
   repositoryFromGithub,
   tauriGithub,
 } from './github'
+export * from './gpu'
 export * from './hlc'
 export { MockClient, type MockOptions } from './mock'
 export * from './policy'
@@ -22,6 +23,7 @@ export { demoSeed, starterSeed } from './seed'
 export {
   astradInstallCommand,
   MockSshHost,
+  type SshAddOptions,
   type SshHost,
   type SshHostEntry,
   type SshMissing,

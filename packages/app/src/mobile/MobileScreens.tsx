@@ -46,13 +46,13 @@ import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } fro
 const rowLink =
   'flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1 text-ink no-underline'
 
-export function MobileHome() {
+export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) {
   const s = useAstraState()
   const client = useClient()
   const ui = useUi()
   const router = useRouter()
   const render = useLinkRenderer()
-  const [goal, setGoal] = useState('')
+  const [goal, setGoal] = useState(initialGoal)
   const [mode, setMode] = useState<MissionMode>('split')
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
@@ -332,6 +332,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
 
 export function MobileAgents() {
   const s = useAstraState()
+  const render = useLinkRenderer()
   return (
     <MobileFrame
       top={<BrandBar />}
@@ -357,6 +358,28 @@ export function MobileAgents() {
         ))}
       </ul>
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
+      <div className="border-t border-line">
+        {render({
+          to: '/robotics',
+          className: rowLink,
+          children: (
+            <>
+              <span>Robotics</span>
+              <Spec>ROBOT DESCRIPTIONS · SIMULATION · TRAINING</Spec>
+            </>
+          ),
+        })}
+        {render({
+          to: '/gpu',
+          className: rowLink,
+          children: (
+            <>
+              <span>GPU compute</span>
+              <Spec>RUNNER NODES</Spec>
+            </>
+          ),
+        })}
+      </div>
     </MobileFrame>
   )
 }
