@@ -83,3 +83,20 @@ export function opensAsPreview(path: string, text: string): boolean {
   if (kind === null) return false
   return kind === 'xml' ? looksLikeNetlistXml(text) : true
 }
+
+/** Extensions whose files may be binary and still preview (STL comes in ASCII and binary forms). */
+const maybeBinary = new Set(['stl'])
+
+/** Whether to open the file from its bytes, because its format has a binary form the preview can draw. */
+export function mayBeBinary(path: string): boolean {
+  return maybeBinary.has(extensionOf(path))
+}
+
+/** The bytes as text when they are valid UTF-8, or null for a binary file. */
+export function utf8Text(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return null
+  }
+}

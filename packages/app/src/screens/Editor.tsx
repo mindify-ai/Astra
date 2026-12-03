@@ -18,9 +18,9 @@ import type { EditorView } from '@codemirror/view'
 import { Link } from '@tanstack/react-router'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useHost, useUi } from '../context'
-import { opensAsPreview, previewKind, previewLabel } from '../preview/formats'
+import { mayBeBinary, opensAsPreview, previewKind, previewLabel, utf8Text } from '../preview/formats'
 import { Preview } from '../preview/Preview'
-import { sampleFiles } from '../preview/samples'
+import { sampleBinaryFiles, sampleFiles } from '../preview/samples'
 import {
   CodeEditor,
   type Cursor,
@@ -109,7 +109,10 @@ export function demoBases(s: Pick<State, 'missions' | 'results'>, repoId: string
   return out
 }
 
-function safeMemoryFiles(initial: Record<string, string>, bases: Record<string, string>): FilesHost | null {
+function safeMemoryFiles(
+  initial: Record<string, string | Uint8Array>,
+  bases: Record<string, string>,
+): FilesHost | null {
   try {
     return memoryFiles(initial, bases)
   } catch {
@@ -129,7 +132,10 @@ export function Editor() {
     const initial = demoFiles({ missions, results }, repo.id)
     // The demo also carries sample CAD and EDA files, so their previews have something to draw.
     return initial
-      ? safeMemoryFiles({ ...sampleFiles(), ...initial }, demoBases({ missions, results }, repo.id))
+      ? safeMemoryFiles(
+          { ...sampleFiles(), ...sampleBinaryFiles(), ...initial },
+          demoBases({ missions, results }, repo.id),
+        )
       : null
   }, [host.files, repo, missions, results])
 
@@ -206,7 +212,12 @@ interface Doc {
   saveError: string | null
   /** For a CAD or EDA file: whether it shows as its drawing rather than as code. Set when the file opens. */
   preview: boolean
+  /** The file's bytes when it is binary (a binary STL): it is only drawn, with no text to edit or save. */
+  bytes?: Uint8Array
 }
+
+/** The largest file that opens as text to edit (the hosts' own limit); a larger mesh is only drawn. */
+const MAX_TEXT_BYTES = 2 * 1024 * 1024
 
 const isDirty = (d: Doc) => d.status === 'ready' && d.text !== d.saved
 const hasChanges = (d: DiffCount | null | undefined): d is DiffCount => !!d && (d.added > 0 || d.removed > 0)
@@ -304,10 +315,19 @@ function Workspace({
         preview: false,
       },
     ])
-    files.read(root, path).then(
-      (text) => patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) }),
-      (err: unknown) => patchDoc(path, { status: 'error', error: message(err) }),
-    )
+    const opened = (text: string) =>
+      patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) })
+    const failed = (err: unknown) => patchDoc(path, { status: 'error', error: message(err) })
+    if (files.readBytes && mayBeBinary(path)) {
+      // A format with a binary form opens from its bytes: as text to edit when it is text, else drawn only.
+      files.readBytes(root, path).then((bytes) => {
+        const text = bytes.byteLength <= MAX_TEXT_BYTES ? utf8Text(bytes) : null
+        if (text !== null) opened(text)
+        else patchDoc(path, { status: 'ready', bytes, preview: true })
+      }, failed)
+    } else {
+      files.read(root, path).then(opened, failed)
+    }
     files.base?.(root, path).then(
       (base) => patchDoc(path, { base }),
       () => patchDoc(path, { base: null }),
@@ -332,7 +352,8 @@ function Workspace({
   const save = useCallback(
     async (path: string) => {
       const doc = docsRef.current.find((d) => d.path === path)
-      if (doc?.status !== 'ready' || doc.saving) return
+      // A binary file has no text: saving would replace it with an empty file.
+      if (doc?.status !== 'ready' || doc.saving || doc.bytes) return
       const text = doc.text
       patchDoc(path, { saving: true, saveError: null })
       try {
@@ -347,7 +368,7 @@ function Workspace({
 
   const doc = docs.find((d) => d.path === active) ?? null
   const previewable = doc ? previewKind(doc.path) !== null : false
-  const previewing = previewable && doc?.preview === true
+  const previewing = previewable && (doc?.preview === true || doc?.bytes !== undefined)
   const setPreviewing = (on: boolean) => {
     if (doc) patchDoc(doc.path, { preview: on })
   }
@@ -516,7 +537,7 @@ function Workspace({
               </p>
             </div>
           ) : previewing ? (
-            <Preview key={doc.path} path={doc.path} text={doc.text} />
+            <Preview key={doc.path} path={doc.path} text={doc.text} bytes={doc.bytes} />
           ) : (
             <CodeEditor
               key={doc.path}
@@ -775,8 +796,11 @@ function StatusBar({
   onPreviousChange: () => void
   onNextChange: () => void
 }) {
+  // A binary file is drawn from its bytes: there is no text to show, compare or save.
+  const binary = doc?.bytes !== undefined
   let status: ReactNode = null
-  if (doc?.status === 'ready') {
+  if (binary) status = <Spec>BINARY · READ ONLY</Spec>
+  else if (doc?.status === 'ready') {
     status = doc.saving ? (
       <SpecStatus tone="working">SAVING</SpecStatus>
     ) : doc.saveError ? (
@@ -836,7 +860,7 @@ function StatusBar({
                   </Data>
                 </>
               ) : null}
-              {preview === null ? null : (
+              {preview === null || binary ? null : (
                 <fieldset className="m-0 flex items-center border-0 p-0">
                   <legend className="sr-only">Show {baseName(doc.path)} as</legend>
                   {(['PREVIEW', 'CODE'] as const).map((mode) => {

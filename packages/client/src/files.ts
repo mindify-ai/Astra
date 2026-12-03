@@ -15,6 +15,11 @@ export interface FilesHost {
   list(root: string, dir: string): Promise<FileEntry[]>
   /** A UTF-8 text file's contents. */
   read(root: string, path: string): Promise<string>
+  /**
+   * A file's raw bytes, for previews of binary formats (a binary STL). Such a file is drawn, never edited.
+   * Hosts that can't read bytes leave it out, and those files stay text only.
+   */
+  readBytes?(root: string, path: string): Promise<Uint8Array>
   /** Replaces a file's contents (creating the file if its folder exists). */
   write(root: string, path: string, text: string): Promise<void>
   /**
@@ -46,11 +51,12 @@ const byKindThenName = (a: FileEntry, b: FileEntry) =>
  * implied by them. One tree serves every `root`.
  */
 export function memoryFiles(
-  initial: Record<string, string>,
+  /** Text files, or bytes for a binary file. */
+  initial: Record<string, string | Uint8Array>,
   /** Committed copies by path, for `base`; leave it out for a tree without version control. */
   bases?: Record<string, string>,
 ): FilesHost {
-  const files = new Map<string, string>()
+  const files = new Map<string, string | Uint8Array>()
   for (const [path, text] of Object.entries(initial)) files.set(relativeSegments(path).join('/'), text)
   const hasDir = (dir: string) => dir === '' || [...files.keys()].some((p) => p.startsWith(`${dir}/`))
 
@@ -82,7 +88,13 @@ export function memoryFiles(
     async read(_root, path) {
       const text = files.get(relativeSegments(path).join('/'))
       if (text === undefined) throw new Error(`No such file: ${path}`)
+      if (typeof text !== 'string') throw new Error(`${path} is not UTF-8 text.`)
       return text
+    },
+    async readBytes(_root, path) {
+      const data = files.get(relativeSegments(path).join('/'))
+      if (data === undefined) throw new Error(`No such file: ${path}`)
+      return typeof data === 'string' ? new TextEncoder().encode(data) : data
     },
     async write(_root, path, text) {
       const parts = relativeSegments(path)

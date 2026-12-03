@@ -28,15 +28,24 @@ const mm = (v: number) => `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)}`
 const big = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 2 })
 
 /** A 3D view of a CAD mesh with its measurements, and a rigid-body drop test. */
-export default function MeshViewer({ path, text }: { path: string; text: string }) {
+export default function MeshViewer({
+  path,
+  text,
+  bytes,
+}: {
+  path: string
+  text: string
+  /** The file's bytes when it is binary; `text` is empty then. */
+  bytes?: Uint8Array | null
+}) {
   const parsed = useMemo(() => {
     try {
-      const mesh = parseMesh(path, text)
+      const mesh = parseMesh(path, bytes ?? text)
       return { ok: true as const, mesh, stats: meshStats(mesh) }
     } catch (err) {
       return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
     }
-  }, [path, text])
+  }, [path, text, bytes])
   if (!parsed.ok) return <PreviewError title="This model can't be drawn.">{parsed.error}</PreviewError>
   return <Viewer label={`CAD · ${extensionOf(path).toUpperCase()}`} mesh={parsed.mesh} stats={parsed.stats} />
 }
