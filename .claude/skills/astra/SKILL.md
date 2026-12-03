@@ -147,6 +147,16 @@ A netlist format only needs a reader that returns a `Design` (`design.ts`); `Net
 Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
 `samples.ts` and tests to `packages/app/test/preview.test.tsx`.
 
+**New document format (office, PDF, e-book, mail).** Binary documents live in `packages/app/src/preview/docs/`:
+map the extension in `documentKind()` (`formats.ts`), write a pure opener (bytes in, plain model out, throws
+`DocumentError` with a readable message) and, if the format is editable, a saver that patches the original
+package and leaves every part it did not change byte-for-byte. Dispatch both in `document.ts`, which also sniffs
+the content. The view is controlled (`ViewProps`: `model`, `onChange(next, burst?)`); the editor owns the model,
+dirty state and undo, so a view never keeps its own copy. Markup from a file goes through `html.ts` and
+`Rich.tsx`, never `dangerouslySetInnerHTML`, and nothing in a file is fetched or run. Heavy code (pdf.js) stays
+behind `lazy()` or a dynamic import, with its assets bundled, not on a CDN. Add a sample to `docs/samples/` and
+tests to `packages/app/test/documents.test.tsx`, including a save that is opened again.
+
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface
 that has a mock.

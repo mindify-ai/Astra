@@ -1,4 +1,4 @@
-import { type FileEntry, type FilesHost, memoryFiles, type State } from '@astra/client'
+import { type FileEntry, type FilesHost, type MemoryFile, memoryFiles, type State } from '@astra/client'
 import {
   buttonClass,
   ChevronLeftIcon,
@@ -16,9 +16,28 @@ import { openSearchPanel } from '@codemirror/search'
 import type { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { Link } from '@tanstack/react-router'
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useAstraState, useHost, useUi } from '../context'
-import { mayBeBinary, opensAsPreview, previewKind, previewLabel, utf8Text } from '../preview/formats'
+import type { DocModel } from '../preview/docs/document'
+import {
+  documentKind,
+  documentLabel,
+  mayBeBinary,
+  opensAsPreview,
+  previewKind,
+  previewLabel,
+  utf8Text,
+} from '../preview/formats'
 import { Preview } from '../preview/Preview'
 import { sampleBinaryFiles, sampleFiles } from '../preview/samples'
 import {
@@ -31,6 +50,11 @@ import {
 } from '../shared/codeEditor'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { LayoutMenu, Workbench } from '../shell/Workbench'
+
+// The document views and their parsers load the first time a document is opened.
+const DocumentView = lazy(() =>
+  import('../preview/docs/DocumentView').then((m) => ({ default: m.DocumentView })),
+)
 
 const readPref = (key: string) => {
   try {
@@ -110,7 +134,7 @@ export function demoBases(s: Pick<State, 'missions' | 'results'>, repoId: string
 }
 
 function safeMemoryFiles(
-  initial: Record<string, string | Uint8Array>,
+  initial: Record<string, MemoryFile>,
   bases: Record<string, string>,
 ): FilesHost | null {
   try {
@@ -130,7 +154,8 @@ export function Editor() {
   const demo = useMemo(() => {
     if (host.files || !repo) return null
     const initial = demoFiles({ missions, results }, repo.id)
-    // The demo also carries sample CAD and EDA files, so their previews have something to draw.
+    // The demo also carries sample CAD and EDA files and office documents, so their views have something
+    // to draw.
     return initial
       ? safeMemoryFiles(
           { ...sampleFiles(), ...sampleBinaryFiles(), ...initial },
@@ -214,12 +239,24 @@ interface Doc {
   preview: boolean
   /** The file's bytes when it is binary (a binary STL): it is only drawn, with no text to edit or save. */
   bytes?: Uint8Array
+  /**
+   * For a document opened from its bytes (PDF, Office files, books, mail): what its view draws. The tab is
+   * dirty while it isn't the model that was last read or saved. Text files leave this out.
+   */
+  model?: DocModel
+  savedModel?: DocModel
+  /** Earlier and undone models, for undo and redo. */
+  past?: DocModel[]
+  future?: DocModel[]
+  /** The run of edits the last change belonged to (typing in one paragraph), which undo takes as one step. */
+  burst?: string
 }
 
 /** The largest file that opens as text to edit (the hosts' own limit); a larger mesh is only drawn. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 
-const isDirty = (d: Doc) => d.status === 'ready' && d.text !== d.saved
+const isDirty = (d: Doc) => d.status === 'ready' && (d.model ? d.model !== d.savedModel : d.text !== d.saved)
+const HISTORY = 200
 const hasChanges = (d: DiffCount | null | undefined): d is DiffCount => !!d && (d.added > 0 || d.removed > 0)
 
 function Workspace({
@@ -315,6 +352,25 @@ function Workspace({
         preview: false,
       },
     ])
+    if (documentKind(path)) {
+      // Documents are read as bytes and parsed by code that loads on first use. They have no line diff.
+      if (!files.readBytes) {
+        patchDoc(path, { status: 'error', error: 'This version of Astra can only open text files here.' })
+        return
+      }
+      Promise.all([files.readBytes(root, path), import('../preview/docs/document')]).then(
+        ([bytes, { openDocument }]) => {
+          try {
+            const model = openDocument(path, bytes)
+            patchDoc(path, { status: 'ready', model, savedModel: model, past: [], future: [], base: null })
+          } catch (err) {
+            patchDoc(path, { status: 'error', error: message(err) })
+          }
+        },
+        (err: unknown) => patchDoc(path, { status: 'error', error: message(err) }),
+      )
+      return
+    }
     const opened = (text: string) =>
       patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) })
     const failed = (err: unknown) => patchDoc(path, { status: 'error', error: message(err) })
@@ -352,13 +408,34 @@ function Workspace({
   const save = useCallback(
     async (path: string) => {
       const doc = docsRef.current.find((d) => d.path === path)
-      // A binary file has no text: saving would replace it with an empty file.
+      // A binary file that is only drawn has no text: saving would replace it with an empty file.
       if (doc?.status !== 'ready' || doc.saving || doc.bytes) return
-      const text = doc.text
+      const { text, model } = doc
+      if (model && (model.readOnly || model === doc.savedModel)) return
       patchDoc(path, { saving: true, saveError: null })
       try {
-        await files.write(root, path, text)
-        patchDoc(path, { saving: false, saved: text })
+        if (model) {
+          if (!files.writeBytes) throw new Error('This version of Astra can’t save this kind of file.')
+          const { saveDocument } = await import('../preview/docs/document')
+          const written = await saveDocument(model)
+          await files.writeBytes(root, path, written.bytes)
+          // Edits made while the file was being written stay unsaved.
+          setDocs((ds) =>
+            ds.map((d) =>
+              d.path === path
+                ? {
+                    ...d,
+                    saving: false,
+                    savedModel: written.model,
+                    model: d.model === model ? written.model : d.model,
+                  }
+                : d,
+            ),
+          )
+        } else {
+          await files.write(root, path, text)
+          patchDoc(path, { saving: false, saved: text })
+        }
       } catch (err) {
         patchDoc(path, { saving: false, saveError: message(err) })
       }
@@ -366,8 +443,44 @@ function Workspace({
     [files, root, patchDoc],
   )
 
+  /** A document view reported an edit: keep the model it replaces, so the edit can be undone. */
+  const changeModel = useCallback((path: string, next: DocModel, burst?: string) => {
+    setArmedClose(null)
+    setDocs((ds) =>
+      ds.map((d) => {
+        if (d.path !== path || !d.model || d.model === next) return d
+        const sameBurst = burst !== undefined && d.burst === burst
+        return {
+          ...d,
+          model: next,
+          past: sameBurst ? d.past : [...(d.past ?? []), d.model].slice(-HISTORY),
+          future: [],
+          burst,
+        }
+      }),
+    )
+  }, [])
+  const stepModel = useCallback((path: string, direction: 'undo' | 'redo') => {
+    setDocs((ds) =>
+      ds.map((d) => {
+        if (d.path !== path || !d.model) return d
+        const from = [...((direction === 'undo' ? d.past : d.future) ?? [])]
+        const model = from.pop()
+        if (!model) return d
+        const to = [...((direction === 'undo' ? d.future : d.past) ?? []), d.model]
+        return {
+          ...d,
+          model,
+          past: direction === 'undo' ? from : to,
+          future: direction === 'undo' ? to : from,
+          burst: undefined,
+        }
+      }),
+    )
+  }, [])
+
   const doc = docs.find((d) => d.path === active) ?? null
-  const previewable = doc ? previewKind(doc.path) !== null : false
+  const previewable = doc && !doc.model ? previewKind(doc.path) !== null : false
   const previewing = previewable && (doc?.preview === true || doc?.bytes !== undefined)
   const setPreviewing = (on: boolean) => {
     if (doc) patchDoc(doc.path, { preview: on })
@@ -394,8 +507,18 @@ function Workspace({
   // focus; from anywhere else on the screen it opens the editor's search.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
       const key = e.key.toLowerCase()
+      const open = docsRef.current.find((d) => d.path === active)
+      // ⌘Z / Ctrl+Z undoes an edit to a document, ⇧⌘Z / Ctrl+Y redoes it. A one-line field (a cell being
+      // typed, a search box) keeps its own undo.
+      if (open?.model && !open.model.readOnly && (key === 'z' || (key === 'y' && !e.shiftKey))) {
+        if (e.target instanceof HTMLInputElement) return
+        e.preventDefault()
+        stepModel(open.path, key === 'y' || e.shiftKey ? 'redo' : 'undo')
+        return
+      }
+      if (e.shiftKey) return
       if (key === 's') {
         e.preventDefault()
         if (active) void save(active)
@@ -407,7 +530,7 @@ function Workspace({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, save])
+  }, [active, save, stepModel])
 
   const rootDir = dirs['']
   return (
@@ -452,8 +575,8 @@ function Workspace({
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-alt px-4 py-2">
             <SpecStatus tone="needsYou">DEMO FILES · CHANGES STAY IN THIS TAB</SpecStatus>
             <span className="text-body-sm text-ink-muted">
-              Built from this repository's mission results, with sample CAD and EDA files under hardware/.
-              Nothing is written to disk; reloading discards edits.
+              Built from this repository's mission results, with sample CAD and EDA files under hardware/ and
+              office documents under documents/. Nothing is written to disk; reloading discards edits.
             </span>
           </div>
         ) : null}
@@ -536,8 +659,34 @@ function Workspace({
                 {doc.path} can't be opened: {doc.error}
               </p>
             </div>
+          ) : doc.model ? (
+            <Suspense
+              fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Opening {doc.path}…</p>}
+            >
+              <DocumentView
+                key={doc.path}
+                path={doc.path}
+                model={doc.model}
+                onChange={(next, burst) => changeModel(doc.path, next, burst)}
+                history={{
+                  canUndo: (doc.past?.length ?? 0) > 0,
+                  canRedo: (doc.future?.length ?? 0) > 0,
+                  undo: () => stepModel(doc.path, 'undo'),
+                  redo: () => stepModel(doc.path, 'redo'),
+                }}
+              />
+            </Suspense>
           ) : previewing ? (
-            <Preview key={doc.path} path={doc.path} text={doc.text} bytes={doc.bytes} />
+            <Preview
+              key={doc.path}
+              path={doc.path}
+              text={doc.text}
+              bytes={doc.bytes}
+              onChange={(text) => {
+                setArmedClose(null)
+                patchDoc(doc.path, { text })
+              }}
+            />
           ) : (
             <CodeEditor
               key={doc.path}
@@ -566,7 +715,7 @@ function Workspace({
         <StatusBar
           doc={doc}
           cursor={cursor}
-          diff={showDiff && !previewing ? diff : null}
+          diff={showDiff && !previewing && !doc?.model ? diff : null}
           showDiff={showDiff}
           preview={previewable ? previewing : null}
           onPreview={setPreviewing}
@@ -812,6 +961,8 @@ function StatusBar({
       </span>
     ) : isDirty(doc) ? (
       <SpecStatus tone="needsYou">UNSAVED</SpecStatus>
+    ) : doc.model?.readOnly ? (
+      <SpecStatus tone="idle">READ ONLY</SpecStatus>
     ) : (
       <SpecStatus tone="success">SAVED</SpecStatus>
     )
@@ -883,7 +1034,7 @@ function StatusBar({
                   })}
                 </fieldset>
               )}
-              {preview ? null : (
+              {preview || doc.model ? null : (
                 <button
                   type="button"
                   aria-pressed={showDiff}
@@ -902,8 +1053,14 @@ function StatusBar({
               )}
             </>
           ) : null}
-          <Spec>{preview === null ? languageFor(doc.path).label : previewLabel(doc.path)}</Spec>
-          {doc.status === 'ready' && !preview ? (
+          <Spec>
+            {documentKind(doc.path)
+              ? documentLabel(doc.path)
+              : preview === null
+                ? languageFor(doc.path).label
+                : previewLabel(doc.path)}
+          </Spec>
+          {doc.status === 'ready' && !preview && !doc.model ? (
             <Spec>
               LN {cursor.line}, COL {cursor.col}
             </Spec>

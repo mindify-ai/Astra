@@ -734,6 +734,7 @@ pub fn run() {
             files::files_read,
             files::files_read_bytes,
             files::files_write,
+            files::files_write_bytes,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             git::git_status,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
