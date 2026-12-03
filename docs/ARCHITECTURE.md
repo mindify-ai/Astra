@@ -153,6 +153,34 @@ commands.
   - Routing is _Auto_, _Cloud only_ or _Local only_.
   - Agents that need the network show _Offline_, and their roles can be handed to the local agent.
 
+## Hardware previews (CAD and EDA)
+
+The code editor draws hardware files as well as showing their text. A file whose extension
+`packages/app/src/preview/formats.ts` recognises opens as its drawing, with PREVIEW / CODE in the status bar to
+switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
+works offline and on every platform, and nothing is sent anywhere.
+
+| Files                                      | Preview                                                                                        | Simulation                                                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `.stl` (ASCII), `.obj`                     | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass        | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
+| `.kicad_pcb`                               | Board: copper, silkscreen and outline layers (switchable), pads, vias, zones; board statistics |                                                                                               |
+| `.kicad_sch`                               | Schematic: symbols from the embedded library, wires, junctions, labels; component list         |                                                                                               |
+| `.gbr` `.gtl` `.gbl` `.gto` `.gts` `.gko`… | Gerber RS-274X layer: traces, flashes, arcs, regions                                           |                                                                                               |
+| `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                       | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
+
+- **Physics.** `preview/physics.ts` builds the part's convex hull, gives it mass from the mesh volume and a
+  material density, and steps cannon-es at a fixed 1/600 s. It has no renderer, so tests step it directly.
+- **Circuits.** `preview/spice.ts` is a small modified-nodal-analysis solver: R, C, L, V and I sources (DC,
+  PULSE, SIN, PWL), diodes with `.model`, `.tran`, `.op` and `.ic`. Transient analysis uses the trapezoidal
+  rule with breakpoints at source edges; diodes converge by Newton–Raphson with junction limiting. Anything
+  else in the netlist is listed as not simulated rather than silently ignored.
+- **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
+  the circuit solver are plain SVG and TypeScript in the app bundle.
+- **Limits.** Files reach the editor as UTF-8 text (`FilesHost.read`), so binary STL and STEP are not drawn.
+  Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
+
+The web demo carries sample files under `hardware/` (`preview/samples.ts`).
+
 ## Performance
 
 - UI reads come from a local in-memory replica. The reducer copies only touched collections, and long threads
