@@ -1,7 +1,7 @@
 /**
  * Sample CAD and EDA files for the web demo's editor, so the previews have something to show without a
- * desktop checkout: a bracket (STL), a knob (OBJ), a small LED-blinker board (KiCad PCB, schematic and a
- * Gerber copper layer) and three SPICE netlists.
+ * desktop checkout: a bracket (STL), a knob (OBJ), a front panel (DXF), a small LED-blinker board (KiCad PCB,
+ * schematic, a Gerber copper layer and its XML netlist export), an EDIF netlist and three SPICE netlists.
  */
 
 type V3 = [number, number, number]
@@ -356,21 +356,224 @@ D2 0 out D1N4148
 .end
 `
 
+/** A front panel as an ASCII DXF: outline with rounded corners, cutouts, a hole block placed four times. */
+function panelDxf(): string {
+  const out: (string | number)[] = []
+  const add = (...pairs: (string | number)[]) => out.push(...pairs)
+  const k = Math.tan(Math.PI / 8) // the bulge of a quarter-circle corner
+  add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC')
+  add(0, 'SECTION', 2, 'BLOCKS')
+  add(0, 'BLOCK', 8, '0', 2, 'MOUNT_HOLE', 70, 0, 10, 0, 20, 0)
+  add(0, 'CIRCLE', 8, '0', 10, 0, 20, 0, 40, 1.6)
+  add(0, 'LINE', 8, '0', 10, -2.6, 20, 0, 11, 2.6, 21, 0)
+  add(0, 'LINE', 8, '0', 10, 0, 20, -2.6, 11, 0, 21, 2.6)
+  add(0, 'ENDBLK', 8, '0')
+  add(0, 'ENDSEC')
+  add(0, 'SECTION', 2, 'ENTITIES')
+  // 80 × 50 mm outline, 4 mm corner radius.
+  const outline: [number, number, number][] = [
+    [4, 0, 0],
+    [76, 0, k],
+    [80, 4, 0],
+    [80, 46, k],
+    [76, 50, 0],
+    [4, 50, k],
+    [0, 46, 0],
+    [0, 4, k],
+  ]
+  add(0, 'LWPOLYLINE', 8, 'OUTLINE', 90, outline.length, 70, 1)
+  for (const [x, y, bulge] of outline) add(10, x, 20, y, 42, bulge)
+  for (const [x, y] of [
+    [5, 5],
+    [75, 5],
+    [75, 45],
+    [5, 45],
+  ] as const) {
+    add(0, 'INSERT', 8, 'HOLES', 2, 'MOUNT_HOLE', 10, x, 20, y)
+  }
+  // Display window, potentiometer shaft, LED lens and a slotted vent.
+  add(
+    0,
+    'LWPOLYLINE',
+    8,
+    'CUTOUTS',
+    90,
+    4,
+    70,
+    1,
+    10,
+    14,
+    20,
+    28,
+    10,
+    46,
+    20,
+    28,
+    10,
+    46,
+    20,
+    40,
+    10,
+    14,
+    20,
+    40,
+  )
+  add(0, 'CIRCLE', 8, 'CUTOUTS', 10, 62, 20, 34, 40, 3.5)
+  add(0, 'ARC', 8, 'ENGRAVE', 10, 62, 20, 34, 40, 6.5, 50, -45, 51, 225)
+  add(0, 'ELLIPSE', 8, 'CUTOUTS', 10, 22, 20, 14, 11, 3, 21, 0, 40, 0.6, 41, 0, 42, 2 * Math.PI)
+  for (const x of [40, 46, 52, 58, 64]) {
+    add(0, 'LWPOLYLINE', 8, 'CUTOUTS', 90, 4, 70, 1)
+    add(10, x, 20, 10, 42, 1, 10, x + 2, 20, 10, 42, 0, 10, x + 2, 20, 18, 42, 1, 10, x, 20, 18, 42, 0)
+  }
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 14, 20, 42.5, 40, 2.5, 1, 'ASTRA BLINKY')
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 17.5, 20, 8, 40, 2, 1, 'POWER')
+  add(0, 'TEXT', 8, 'ENGRAVE', 10, 58.5, 20, 23, 40, 2, 1, 'LEVEL')
+  add(0, 'MTEXT', 8, 'NOTES', 10, 0, 20, -6, 40, 2, 1, '{\\fArial;1.5 mm aluminium}\\Pbreak all edges')
+  add(0, 'ENDSEC', 0, 'EOF')
+  return `${out.join('\n')}\n`
+}
+
+const edif = `(edif counter2
+  (edifVersion 2 0 0)
+  (edifLevel 0)
+  (keywordMap (keywordLevel 0))
+  (status (written (timeStamp 2026 1 1 0 0 0) (program "astra-demo")))
+  (library prims
+    (edifLevel 0)
+    (technology (numberDefinition))
+    (cell INV (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface (port I (direction INPUT)) (port O (direction OUTPUT)))))
+    (cell XOR2 (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface (port I0 (direction INPUT)) (port I1 (direction INPUT)) (port O (direction OUTPUT)))))
+    (cell FDC (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface
+          (port D (direction INPUT))
+          (port C (direction INPUT))
+          (port CLR (direction INPUT))
+          (port Q (direction OUTPUT))))))
+  (library work
+    (edifLevel 0)
+    (technology (numberDefinition))
+    (cell counter2 (cellType GENERIC)
+      (view netlist (viewType NETLIST)
+        (interface
+          (port clk (direction INPUT))
+          (port rst (direction INPUT))
+          (port (array (rename q "q[1:0]") 2) (direction OUTPUT)))
+        (contents
+          (instance u_inv (viewRef netlist (cellRef INV (libraryRef prims))))
+          (instance u_xor (viewRef netlist (cellRef XOR2 (libraryRef prims))))
+          (instance (rename ff_0 "ff[0]") (viewRef netlist (cellRef FDC (libraryRef prims))))
+          (instance (rename ff_1 "ff[1]") (viewRef netlist (cellRef FDC (libraryRef prims))))
+          (net clk (joined (portRef clk) (portRef C (instanceRef ff_0)) (portRef C (instanceRef ff_1))))
+          (net rst (joined (portRef rst) (portRef CLR (instanceRef ff_0)) (portRef CLR (instanceRef ff_1))))
+          (net d0 (joined (portRef O (instanceRef u_inv)) (portRef D (instanceRef ff_0))))
+          (net d1 (joined (portRef O (instanceRef u_xor)) (portRef D (instanceRef ff_1))))
+          (net (rename q_0 "q[0]") (joined
+            (portRef Q (instanceRef ff_0))
+            (portRef I (instanceRef u_inv))
+            (portRef I0 (instanceRef u_xor))
+            (portRef (member q 0))))
+          (net (rename q_1 "q[1]") (joined
+            (portRef Q (instanceRef ff_1))
+            (portRef I1 (instanceRef u_xor))
+            (portRef (member q 1))))))))
+  (design counter2 (cellRef counter2 (libraryRef work))))
+`
+
+const netlistXml = `<?xml version="1.0" encoding="utf-8"?>
+<export version="E">
+  <design>
+    <source>hardware/pcb/blinky.kicad_sch</source>
+    <tool>Eeschema</tool>
+  </design>
+  <components>
+    <comp ref="J1"><value>PWR</value><footprint>Connector:PinHeader_1x02</footprint><libsource lib="Connector" part="Conn_01x02"/></comp>
+    <comp ref="R1"><value>4.7k</value><footprint>Resistor_SMD:R_0805</footprint><libsource lib="Device" part="R"/></comp>
+    <comp ref="C1"><value>100u</value><footprint>Capacitor_SMD:C_0805</footprint><libsource lib="Device" part="C"/></comp>
+    <comp ref="R2"><value>330</value><footprint>Resistor_SMD:R_0805</footprint><libsource lib="Device" part="R"/></comp>
+    <comp ref="D1"><value>RED</value><footprint>LED_THT:LED_D5.0mm</footprint><libsource lib="Device" part="LED"/></comp>
+  </components>
+  <libparts>
+    <libpart lib="Connector" part="Conn_01x02"><pins><pin num="1" name="Pin_1" type="passive"/><pin num="2" name="Pin_2" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="R"><pins><pin num="1" name="" type="passive"/><pin num="2" name="" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="C"><pins><pin num="1" name="" type="passive"/><pin num="2" name="" type="passive"/></pins></libpart>
+    <libpart lib="Device" part="LED"><pins><pin num="1" name="K" type="passive"/><pin num="2" name="A" type="passive"/></pins></libpart>
+  </libparts>
+  <libraries>
+    <library logical="Connector"/>
+    <library logical="Device"/>
+  </libraries>
+  <nets>
+    <net code="1" name="VCC"><node ref="J1" pin="1" pintype="passive"/><node ref="R1" pin="1" pintype="passive"/></net>
+    <net code="2" name="OUT"><node ref="R1" pin="2" pintype="passive"/><node ref="C1" pin="1" pintype="passive"/><node ref="R2" pin="1" pintype="passive"/></net>
+    <net code="3" name="LED_A"><node ref="R2" pin="2" pintype="passive"/><node ref="D1" pin="2" pintype="passive"/></net>
+    <net code="4" name="GND"><node ref="J1" pin="2" pintype="passive"/><node ref="C1" pin="2" pintype="passive"/><node ref="D1" pin="1" pintype="passive"/></net>
+  </nets>
+</export>
+`
+
 let cache: Record<string, string> | null = null
 
 /** The sample files, keyed by path (generated once). */
+/** Ordinary XML (not a netlist): the preview shows its structure. */
+const bomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<bom project="blinky" revision="A">
+  <meta>
+    <title>Blinky bill of materials</title>
+    <currency>USD</currency>
+  </meta>
+  <group name="Passives">
+    <item ref="R1" quantity="1">
+      <value>4.7k</value>
+      <footprint>R_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="RES-0603-4K7" price="0.01"/>
+    </item>
+    <item ref="R2" quantity="1">
+      <value>330</value>
+      <footprint>R_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="RES-0603-330R" price="0.01"/>
+    </item>
+    <item ref="C1" quantity="1">
+      <value>100u</value>
+      <footprint>CP_Elec_6.3x5.4</footprint>
+      <supplier name="Example Parts" sku="CAP-EL-100U" price="0.12"/>
+    </item>
+  </group>
+  <group name="Indicators and connectors">
+    <item ref="D1" quantity="1">
+      <value>RED</value>
+      <footprint>LED_0603_1608Metric</footprint>
+      <supplier name="Example Parts" sku="LED-0603-RED" price="0.04"/>
+    </item>
+    <item ref="J1" quantity="1">
+      <value>PWR</value>
+      <footprint>PinHeader_1x02_P2.54mm</footprint>
+      <supplier name="Example Parts" sku="HDR-1X02" price="0.06"/>
+    </item>
+  </group>
+</bom>
+`
+
 export function sampleFiles(): Record<string, string> {
   cache ??= {
     'hardware/README.md':
-      '# Hardware\n\nSample CAD and EDA files. Open one and switch the editor to **PREVIEW** to see it drawn, run a drop test on a part, or simulate a circuit.\n',
+      '# Hardware\n\nSample CAD and EDA files. They open drawn: orbit a part and run a drop test, toggle the layers of a board or a drawing, trace a net through a netlist, or simulate a circuit. **CODE** in the status bar shows the text; other XML opens as code, with its structure under **PREVIEW**.\n',
     'hardware/cad/mounting-bracket.stl': bracketStl(),
     'hardware/cad/knob.obj': knobObj(),
+    'hardware/cad/front-panel.dxf': panelDxf(),
     'hardware/pcb/blinky.kicad_pcb': pcb,
     'hardware/pcb/blinky.kicad_sch': sch,
     'hardware/pcb/gerber/blinky-F_Cu.gtl': gerber,
     'hardware/sim/rc-filter.cir': rcFilter,
     'hardware/sim/rlc-step.cir': rlc,
     'hardware/sim/diode-clipper.cir': clipper,
+    'hardware/netlist/counter.edf': edif,
+    'hardware/netlist/blinky.xml': netlistXml,
+    'hardware/pcb/bom.xml': bomXml,
   }
   return cache
 }

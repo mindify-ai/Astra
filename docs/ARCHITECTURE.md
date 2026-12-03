@@ -156,17 +156,20 @@ commands.
 ## Hardware previews (CAD and EDA)
 
 The code editor draws hardware files as well as showing their text. A file whose extension
-`packages/app/src/preview/formats.ts` recognises opens as its drawing, with PREVIEW / CODE in the status bar to
-switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
+`packages/app/src/preview/formats.ts` recognises opens as its drawing (`opensAsPreview`; XML only when it is a
+netlist), with PREVIEW / CODE in the status bar to switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
 works offline and on every platform, and nothing is sent anywhere.
 
-| Files                                      | Preview                                                                                        | Simulation                                                                                    |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `.stl` (ASCII), `.obj`                     | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass        | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
-| `.kicad_pcb`                               | Board: copper, silkscreen and outline layers (switchable), pads, vias, zones; board statistics |                                                                                               |
-| `.kicad_sch`                               | Schematic: symbols from the embedded library, wires, junctions, labels; component list         |                                                                                               |
-| `.gbr` `.gtl` `.gbl` `.gto` `.gts` `.gko`… | Gerber RS-274X layer: traces, flashes, arcs, regions                                           |                                                                                               |
-| `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                       | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
+| Files                                      | Preview                                                                                                                                         | Simulation                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `.stl` (ASCII), `.obj`                     | 3D model (three.js): orbit, wireframe; size, surface area, volume, watertightness, mass                                                         | Drop test: rigid-body fall onto a floor with [cannon-es](https://github.com/pmndrs/cannon-es) |
+| `.dxf` (ASCII)                             | 2D drawing: lines, polylines with bulges, circles, arcs, ellipses, splines, text and block references, with layers switchable; units and extent |                                                                                               |
+| `.kicad_pcb`                               | Board: copper, silkscreen and outline layers (switchable), pads, vias, zones; board statistics                                                  |                                                                                               |
+| `.kicad_sch`                               | Schematic: symbols from the embedded library, wires, junctions, labels; component list                                                          |                                                                                               |
+| `.gbr` `.gtl` `.gbl` `.gto` `.gts` `.gko`… | Gerber RS-274X layer: traces, flashes, arcs, regions                                                                                            |                                                                                               |
+| `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                                                                        | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
+| `.edf` `.edif` `.edn`                      | EDIF 2 0 0 netlist as a block diagram: ports, instances with their pins, nets you can select to trace; cell use                                 |                                                                                               |
+| `.xml`                                     | A KiCad netlist export draws as the same block diagram. Any other XML shows its structure as a tree, and opens as code first                    |                                                                                               |
 
 - **Physics.** `preview/physics.ts` builds the part's convex hull, gives it mass from the mesh volume and a
   material density, and steps cannon-es at a fixed 1/600 s. It has no renderer, so tests step it directly.
@@ -174,10 +177,18 @@ works offline and on every platform, and nothing is sent anywhere.
   PULSE, SIN, PWL), diodes with `.model`, `.tran`, `.op` and `.ic`. Transient analysis uses the trapezoidal
   rule with breakpoints at source edges; diodes converge by Newton–Raphson with junction limiting. Anything
   else in the netlist is listed as not simulated rather than silently ignored.
+- **Netlists.** EDIF and KiCad XML both read into one `Design` (`preview/design.ts`), which lays the blocks out
+  left to right by signal flow: feedback loops are cut where they close, each net turns in a lane of its own,
+  and a wire that would cross a block goes around the diagram instead of behind it. Parts without pin
+  directions face each pin towards what it connects to. A diagram too wide for the pane opens at a readable
+  zoom on its inputs; FIT shows all of it.
 - **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
   the circuit solver are plain SVG and TypeScript in the app bundle.
 - **Limits.** Files reach the editor as UTF-8 text (`FilesHost.read`), so binary STL and STEP are not drawn.
   Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
+  Binary DXF is not read; DXF hatches, 3D solids and images are skipped and counted. Netlist diagrams draw
+  up to 400 instances (larger designs list their cells and nets), and show one level of an EDIF hierarchy:
+  the top cell. Among XML netlists only KiCad's export is drawn.
 
 The web demo carries sample files under `hardware/` (`preview/samples.ts`).
 

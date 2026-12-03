@@ -1,7 +1,9 @@
 import { Component, lazy, type ReactNode, Suspense } from 'react'
 import { CircuitView } from './CircuitView'
+import { DrawingView } from './DrawingView'
 import { previewKind } from './formats'
 import { PreviewError } from './frame'
+import { EdifView, XmlView } from './NetlistView'
 import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
@@ -52,6 +54,12 @@ function view(path: string, text: string): ReactNode {
       return <GerberView path={path} text={text} />
     case 'spice':
       return <CircuitView text={text} />
+    case 'drawing':
+      return <DrawingView text={text} />
+    case 'edif':
+      return <EdifView text={text} />
+    case 'xml':
+      return <XmlView text={text} />
     default:
       return null
   }
