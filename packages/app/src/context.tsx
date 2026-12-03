@@ -1,6 +1,6 @@
 import {
-  ASTRA_AGENT_ID,
   type AgentSecretsHost,
+  ASTRA_AGENT_ID,
   type AstraClient,
   type Auth,
   type BillingReturn,

@@ -1,0 +1,17 @@
+# zizmor (GitHub Actions security lint), run by .github/workflows/security.yml.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Version tags are accepted; Dependabot keeps them current. Everything else must be pinned.
+        "actions/*": ref-pin
+        "github/*": ref-pin
+        "docker/*": ref-pin
+        "dtolnay/*": ref-pin
+        "Swatinem/*": ref-pin
+        "pnpm/*": ref-pin
+        "hashicorp/*": ref-pin
+        "taiki-e/*": ref-pin
+        "trufflesecurity/*": ref-pin
+        "tauri-apps/*": ref-pin
+        "android-actions/*": ref-pin

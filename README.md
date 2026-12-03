@@ -10,7 +10,8 @@ them with your team, approve what they run, and merge the result.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
+New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
+to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
 contract and [docs/ROADMAP.md](docs/ROADMAP.md) for what's next. To host the relay and web app yourself, follow
 [docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md); the latest security review is [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
@@ -133,16 +134,16 @@ now.
 
 ## Layout
 
-| Path                                        | What                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                             |
-| `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                          |
-| `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                             |
-| `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`       |
-| `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless CI deploys |
-| `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                    |
-| `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                                  |
-| `fixtures/`                                 | Demo workspace and reducer conformance cases shared by Rust and TypeScript                     |
+| Path                                        | What                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                          |
+| `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                       |
+| `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                          |
+| `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`    |
+| `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless deploys |
+| `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                 |
+| `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                               |
+| `fixtures/`                                 | Demo workspace and reducer conformance cases shared by Rust and TypeScript                  |
 
 ## Phones
 
@@ -156,7 +157,9 @@ pnpm --filter @astra/desktop ios:init
 pnpm --filter @astra/desktop android:init
 ```
 
-Release builds for every platform run in `.github/workflows/release.yml`.
+Release builds for every platform run in `.github/workflows/release.yml`. Every pull request runs
+`.github/workflows/ci.yml` (lint, types, tests, Terraform, end to end) and `.github/workflows/security.yml`
+(cargo audit, pnpm audit, TruffleHog, zizmor, CodeQL, dependency review). Rust is pinned in `rust-toolchain.toml`.
 
 ### macOS: "Astra.app is damaged and can't be opened"
 

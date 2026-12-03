@@ -967,10 +967,13 @@ impl Orchestrator {
                 .to_string()
         })?;
         let (base, b, d) = (mission.base_branch.clone(), branch.clone(), dir);
-        let worktree =
-            blocking(move || git::create_worktree(&repo, &base, &b, &d).map_err(|e| e.to_string()))
-                .await
-                .map_err(|e| format!("its worktree is gone and could not be made again ({e})"))?;
+        let made = blocking(move || Ok(git::create_worktree(&repo, &base, &b, &d))).await?;
+        let worktree = made.map_err(|e| match e {
+            git::GitError::CheckedOut { branch, path } => {
+                self.branch_in_use(mission, &branch, &path)
+            }
+            e => format!("its worktree is gone and could not be made again ({e})"),
+        })?;
         tracing::info!(agent = %ma.id, %branch, "worktree made again");
         if ma.branch.as_deref() != Some(branch.as_str()) {
             self.emit(vec![OpBody::patch(
@@ -980,6 +983,36 @@ impl Orchestrator {
             )]);
         }
         Ok(worktree)
+    }
+
+    /// Why a lost worktree can't be made again on `branch`: another checkout at `path` holds it. Names the
+    /// mission when it is another mission's worktree (missions made before branches were kept unique could share
+    /// one), else points at the checkout to switch away from.
+    fn branch_in_use(&self, mission: &Mission, branch: &str, path: &std::path::Path) -> String {
+        let root = self.inner.config.data_dir.join("worktrees");
+        let canon = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let holder = canon(path)
+            .strip_prefix(canon(&root))
+            .ok()
+            .and_then(|rest| rest.components().next())
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .and_then(|dir| {
+                read(self.host(), |s| {
+                    s.missions
+                        .values()
+                        .find(|m| m.id != mission.id && sanitize(&m.id) == dir)
+                        .map(|m| format!("MISSION {:03} ({})", m.number, m.title))
+                })
+            });
+        match holder {
+            Some(other) => format!(
+                "its worktree is gone, and its branch {branch} is now checked out by {other}. Start a new mission to keep working on this one"
+            ),
+            None => format!(
+                "its worktree is gone, and its branch {branch} is checked out at {}. Switch that checkout to another branch, then send again",
+                path.display()
+            ),
+        }
     }
 
     /// A race builder's label (`A`, `B`, ...): the one its branch ends with, or, before it has a branch, the

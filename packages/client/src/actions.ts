@@ -41,6 +41,21 @@ export function slugify(text: string, max = 32): string {
   return slug.slice(0, max).replace(/-+$/, '') || 'mission'
 }
 
+/**
+ * `wanted`, or `wanted-2`, `wanted-3`, ... when another mission on the repository already uses it. Two missions
+ * on one branch can't both have a worktree: git checks a branch out only once.
+ */
+export function uniqueBranch(state: State, repoId: Id, wanted: string): string {
+  const taken = new Set(
+    Object.values(state.missions)
+      .filter((m) => m.repoId === repoId)
+      .map((m) => m.branch),
+  )
+  let branch = wanted
+  for (let n = 2; taken.has(branch); n++) branch = `${wanted}-${n}`
+  return branch
+}
+
 export interface MissionDraft {
   goal: string
   title?: string
@@ -65,7 +80,7 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
   const number = Math.max(0, ...Object.values(state.missions).map((m) => m.number)) + 1
   const id = `m-${String(number).padStart(3, '0')}-${ulid().slice(-6).toLowerCase()}`
   const title = draft.title ?? titleFromGoal(draft.goal)
-  const branch = draft.branch?.trim() || `astra/${slugify(title)}`
+  const branch = draft.branch?.trim() || uniqueBranch(state, draft.repoId, `astra/${slugify(title)}`)
   // A mission runs on one runner node: the one its first enabled agent runs on, unless the draft names one.
   const lead = draft.agents.find((a) => a.enabled) ?? draft.agents[0]
   const nodeId =
