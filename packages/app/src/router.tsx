@@ -8,7 +8,7 @@ import {
   type RouterHistory,
   useNavigate,
 } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useAstraState, usePlatform } from './context'
 import {
   MobileAgents,
@@ -203,6 +203,21 @@ const remotesRoute = createRoute({
   },
 })
 
+// Loaded on demand: the solver and its screen stay out of the first download.
+const Simulation = lazy(() => import('./screens/Simulation').then((m) => ({ default: m.Simulation })))
+const MobileSimulation = lazy(() =>
+  import('./screens/Simulation').then((m) => ({ default: m.MobileSimulation })),
+)
+const simulationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/simulation',
+  component: () => (
+    <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
+      <Adaptive desktop={<Simulation />} mobile={<MobileSimulation />} />
+    </Suspense>
+  ),
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -228,6 +243,7 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   peopleRoute,
   remotesRoute,
+  simulationRoute,
   settingsRoute,
 ])
 

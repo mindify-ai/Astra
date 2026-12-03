@@ -29,8 +29,10 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                  |                                                                   |
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
 | `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           |                                                                   |
+| `crates/astra-sim` · `astra-sim-wasm`           | Fluid and heat solver with lightening: `astra-sim` command, MCP server, browser build           | See `docs/SIMULATION.md`; native and wasm must agree              |
+| `packages/sim`                                  | `@astra/sim`: the solver as WebAssembly for the Simulation screen                               | `src/generated/astra_sim.wasm` is built by `pnpm sim:wasm`        |
 | `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                     | Has offline `terraform test`                                      |
-| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`                                            | Shared by the Rust and TS tests                                   |
+| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `sim-conformance.json`                    | Shared by the Rust and TS tests                                   |
 
 ## Commands
 
@@ -42,6 +44,7 @@ pnpm lint                         # biome (format + lint); `pnpm format` / `npx 
 pnpm tokens                       # regenerate token CSS/TS after editing tokens.json
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo run -p astra-protocol --bin export-ts   # after changing Rust protocol types
+pnpm sim:wasm                     # after changing crates/astra-sim: rebuild the committed WebAssembly solver
 # Rust is pinned in rust-toolchain.toml; bump it together with RUST_TOOLCHAIN in .github/workflows/{ci,release}.yml
 pnpm e2e                          # whole stack, no mocks: browser → relay → astrad → git worktrees → merge
 pnpm --filter @astra/desktop app:dev          # desktop app (needs the platform webview)

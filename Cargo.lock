@@ -162,6 +162,7 @@ dependencies = [
 name = "astra-llm"
 version = "0.1.2"
 dependencies = [
+ "astra-sim",
  "async-trait",
  "bytes",
  "futures",
@@ -233,6 +234,7 @@ version = "0.1.2"
 dependencies = [
  "astra-llm",
  "astra-protocol",
+ "astra-sim",
  "async-trait",
  "chrono",
  "futures",
@@ -287,6 +289,23 @@ dependencies = [
  "ulid",
  "url",
  "wiremock",
+]
+
+[[package]]
+name = "astra-sim"
+version = "0.1.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "astra-sim-wasm"
+version = "0.1.2"
+dependencies = [
+ "astra-sim",
+ "serde_json",
 ]
 
 [[package]]

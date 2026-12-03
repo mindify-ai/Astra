@@ -86,6 +86,9 @@ function AppMenu() {
           <Link role="menuitem" to="/code" className={item} onClick={() => setOpen(false)}>
             Code editor
           </Link>
+          <Link role="menuitem" to="/simulation" className={item} onClick={() => setOpen(false)}>
+            Simulation
+          </Link>
           <button
             type="button"
             role="menuitem"

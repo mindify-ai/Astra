@@ -1,0 +1,24 @@
+[package]
+name = "astra-sim-wasm"
+description = "WebAssembly interface of astra-sim for the Simulation screen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+astra-sim.workspace = true
+serde_json.workspace = true
+
+# The workspace forbids unsafe code. This crate needs exactly one unsafe construct, the `no_mangle`
+# attribute that names its exports; it dereferences no pointers. Everything else is denied as usual.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

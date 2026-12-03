@@ -13,6 +13,7 @@ keyring = ["dep:keyring"]
 [dependencies]
 astra-protocol.workspace = true
 astra-llm.workspace = true
+astra-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

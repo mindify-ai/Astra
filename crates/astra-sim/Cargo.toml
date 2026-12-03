@@ -1,0 +1,22 @@
+[package]
+name = "astra-sim"
+description = "A small 2D fluid and heat solver with a lightweighting pass, shared by Astra's agents (native) and its Simulation screen (WebAssembly)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Keep this list short: the crate is also compiled to WebAssembly and shipped to phones.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "astra-sim"
+path = "src/main.rs"
+
+[lints]
+workspace = true

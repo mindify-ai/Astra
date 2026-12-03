@@ -1,0 +1,267 @@
+{
+  "about": "Numbers the fluid and heat solver must reproduce, natively (crates/astra-sim/tests/conformance.rs) and as WebAssembly (packages/sim/test/conformance.test.ts). Each run takes `steps` flow time steps from rest, solves for temperature and compares. Regenerate with: ASTRA_SIM_BLESS=1 cargo test -p astra-sim --test conformance && pnpm sim:wasm",
+  "lighten": {
+    "case": {
+      "fluid": "air",
+      "grid": {
+        "cellSize": 0.0005,
+        "nx": 56,
+        "ny": 20
+      },
+      "heat": {
+        "power": 3.0
+      },
+      "inlet": {
+        "temperature": 25.0,
+        "velocity": 0.15
+      },
+      "lighten": {
+        "maxTemperature": 35.0,
+        "removePerStep": 0.1
+      },
+      "name": "Three fins",
+      "shapes": [
+        {
+          "h": 3,
+          "kind": "fixed",
+          "w": 20,
+          "x": 18,
+          "y": 17
+        },
+        {
+          "h": 2,
+          "kind": "heater",
+          "w": 12,
+          "x": 22,
+          "y": 18
+        },
+        {
+          "h": 10,
+          "kind": "solid",
+          "w": 3,
+          "x": 20,
+          "y": 7
+        },
+        {
+          "h": 10,
+          "kind": "solid",
+          "w": 3,
+          "x": 27,
+          "y": 7
+        },
+        {
+          "h": 10,
+          "kind": "solid",
+          "w": 3,
+          "x": 34,
+          "y": 7
+        }
+      ],
+      "solid": "aluminium",
+      "version": 1
+    },
+    "expect": {
+      "cells": [
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "........................................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................##..................................",
+        "....................###.................................",
+        "....................###.................................",
+        "..................BBBBBBBBBBBBBBBBBBBB..................",
+        "..................BBBBHHHHHHHHHHHHBBBB..................",
+        "..................BBBBHHHHHHHHHHHHBBBB.................."
+      ],
+      "iterations": 11,
+      "massSaved": 0.4666666666666667,
+      "maxTemperature": 34.831601047073775,
+      "pressureDrop": 0.13835215313455324
+    }
+  },
+  "runs": [
+    {
+      "case": {
+        "fluid": "air",
+        "grid": {
+          "cellSize": 0.0005,
+          "nx": 56,
+          "ny": 20
+        },
+        "heat": {
+          "power": 3.0
+        },
+        "inlet": {
+          "temperature": 25.0,
+          "velocity": 0.15
+        },
+        "lighten": {
+          "maxTemperature": 48.0,
+          "removePerStep": 0.1
+        },
+        "name": "Three fins",
+        "shapes": [
+          {
+            "h": 3,
+            "kind": "fixed",
+            "w": 20,
+            "x": 18,
+            "y": 17
+          },
+          {
+            "h": 2,
+            "kind": "heater",
+            "w": 12,
+            "x": 22,
+            "y": 18
+          },
+          {
+            "h": 10,
+            "kind": "solid",
+            "w": 3,
+            "x": 20,
+            "y": 7
+          },
+          {
+            "h": 10,
+            "kind": "solid",
+            "w": 3,
+            "x": 27,
+            "y": 7
+          },
+          {
+            "h": 10,
+            "kind": "solid",
+            "w": 3,
+            "x": 34,
+            "y": 7
+          }
+        ],
+        "solid": "aluminium",
+        "version": 1
+      },
+      "expect": {
+        "energyBalance": 0.9332506980105086,
+        "heaterTemperature": 31.853020193963612,
+        "hotSpot": [31, 19],
+        "mass": 0.10125,
+        "maxTemperature": 31.85666182218358,
+        "outletTemperature": 26.673006144995444,
+        "pressureDrop": 0.19065741419581636
+      },
+      "steps": 1500
+    },
+    {
+      "case": {
+        "fluid": "water",
+        "grid": {
+          "cellSize": 0.001,
+          "nx": 64,
+          "ny": 24
+        },
+        "heat": {
+          "power": 2000.0
+        },
+        "inlet": {
+          "temperature": 20.0,
+          "velocity": 0.5
+        },
+        "name": "Copper block in fast water",
+        "shapes": [
+          {
+            "h": 8,
+            "kind": "heater",
+            "w": 6,
+            "x": 24,
+            "y": 8
+          },
+          {
+            "h": 2,
+            "kind": "solid",
+            "w": 8,
+            "x": 30,
+            "y": 10
+          }
+        ],
+        "solid": "copper",
+        "version": 1
+      },
+      "expect": {
+        "energyBalance": 1.3190604414224514,
+        "heaterTemperature": 59.743413491898906,
+        "hotSpot": [25, 13],
+        "mass": 0.5734400000000001,
+        "maxTemperature": 60.020113006904424,
+        "outletTemperature": 20.047073201006977,
+        "pressureDrop": 267.22788828904106
+      },
+      "steps": 1200
+    },
+    {
+      "case": {
+        "fluid": {
+          "conductivity": 0.14,
+          "density": 900.0,
+          "name": "oil",
+          "specificHeat": 1900.0,
+          "viscosity": 0.00002
+        },
+        "grid": {
+          "cellSize": 0.002,
+          "nx": 40,
+          "ny": 48
+        },
+        "heat": {
+          "power": 150.0
+        },
+        "inlet": {
+          "temperature": 40.0,
+          "velocity": 0.02
+        },
+        "name": "Custom materials",
+        "shapes": [
+          {
+            "h": 20,
+            "kind": "fixed",
+            "w": 4,
+            "x": 10,
+            "y": 0
+          },
+          {
+            "h": 18,
+            "kind": "heater",
+            "w": 6,
+            "x": 22,
+            "y": 30
+          }
+        ],
+        "solid": {
+          "conductivity": 156.0,
+          "density": 1740.0,
+          "name": "magnesium"
+        },
+        "version": 1
+      },
+      "expect": {
+        "energyBalance": 22.54522728757604,
+        "heaterTemperature": 66.27369246293802,
+        "hotSpot": [27, 47],
+        "mass": 1.30848,
+        "maxTemperature": 66.49548974629674,
+        "outletTemperature": 41.029041858029345,
+        "pressureDrop": 4.49964527013829
+      },
+      "steps": 900
+    }
+  ]
+}

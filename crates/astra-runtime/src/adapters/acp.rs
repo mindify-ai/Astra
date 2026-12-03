@@ -651,7 +651,10 @@ async fn drive(
         }
         let session = s
             .rpc
-            .request("session/new", json!({"cwd": s.workspace.root().to_string_lossy(), "mcpServers": []}))
+            .request(
+                "session/new",
+                json!({"cwd": s.workspace.root().to_string_lossy(), "mcpServers": crate::sim::mcp_servers(s.workspace.root())}),
+            )
             .await?;
         session["sessionId"].as_str().map(str::to_string).ok_or_else(|| "session/new returned no sessionId".to_string())
         })

@@ -35,6 +35,7 @@ const desktop = [
   ['13-remotes', '/remotes'],
   ['14-settings', '/settings'],
   ['15-guide', '/guide'],
+  ['16-simulation', '/simulation'],
 ]
 const phone = [
   ['home', '/'],
@@ -44,7 +45,17 @@ const phone = [
   ['remotes', '/remotes'],
   ['settings', '/settings'],
   ['guide', '/guide'],
+  ['simulation', '/simulation'],
 ]
+
+// The simulation starts its flow from rest: wait until it reads against the limit before the shot.
+async function settled(page, path) {
+  if (path === '/simulation')
+    await page
+      .getByText(/the limit$/)
+      .first()
+      .waitFor()
+}
 
 const browser = await chromium.launch()
 const scale = Number(process.env.SCALE ?? 1)
@@ -53,6 +64,7 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   for (const [name, path] of desktop) {
     await page.goto(`${base}${path}?platform=${platform}&instant`)
     await page.waitForLoadState('networkidle')
+    await settled(page, path)
     await page.screenshot({ path: `${out}/desktop-${platform}-${name}.png`, fullPage: true })
   }
   await page.goto(`${base}/missions/m-014?platform=${platform}&instant`)
@@ -81,6 +93,7 @@ for (const platform of ['ios', 'android']) {
   for (const [name, path] of phone) {
     await page.goto(`${base}${path}?platform=${platform}&instant`)
     await page.waitForLoadState('networkidle')
+    await settled(page, path)
     await page.screenshot({ path: `${out}/${platform}-${name}.png` })
   }
   await page.close()

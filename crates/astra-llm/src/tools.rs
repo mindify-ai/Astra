@@ -56,9 +56,10 @@ impl Workspace {
         if !normal.starts_with(&self.root) {
             return Err(format!("path escapes the workspace: {path}"));
         }
-        // Follow symlinks of the deepest existing ancestor.
+        // Follow symlinks of the deepest existing ancestor. A symlink to nothing counts as existing:
+        // writing through it would create its target, wherever that is.
         let mut existing = normal.as_path();
-        while !existing.exists() {
+        while existing.symlink_metadata().is_err() {
             existing = match existing.parent() {
                 Some(p) => p,
                 None => break,
@@ -204,6 +205,21 @@ impl Toolset {
                 name: "run_command".into(),
                 description: "Run a shell command in the workspace (may require the user's approval).".into(),
                 input_schema: schema(json!({"command": s("Shell command line.")}), &["command"]),
+            },
+            ToolSpec {
+                name: "simulate".into(),
+                description: format!(
+                    "{} Set lighten to true to also lighten the part: {}",
+                    astra_sim::mcp::SIMULATE_DESCRIPTION,
+                    astra_sim::mcp::LIGHTEN_DESCRIPTION
+                ),
+                input_schema: schema(
+                    json!({
+                        "path": s("Path of the case file (*.sim.json), relative to the workspace root."),
+                        "lighten": {"type": "boolean", "description": "Also remove material under the case's temperature limit."}
+                    }),
+                    &["path"],
+                ),
             },
         ]
     }
@@ -369,6 +385,29 @@ impl Toolset {
                     }
                 }
             }
+            "simulate" => {
+                let Some(path) = str_arg("path") else {
+                    return ToolOutcome::err("missing path");
+                };
+                let lighten = input
+                    .get("lighten")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let (ws, case) = (self.workspace.clone(), path.to_string());
+                // The solver is CPU-bound and can run for minutes: keep it off the async workers.
+                let run = tokio::task::spawn_blocking(move || {
+                    astra_sim::tool::run_file(&case, lighten, &|p| ws.resolve(p))
+                });
+                match run.await {
+                    Ok(Ok(summary)) => ToolOutcome::ok(
+                        summary.to_string(),
+                        if lighten { "lighten" } else { "simulate" },
+                        path,
+                    ),
+                    Ok(Err(e)) => ToolOutcome::err(e),
+                    Err(e) => ToolOutcome::err(format!("the simulation stopped unexpectedly: {e}")),
+                }
+            }
             other => ToolOutcome::err(format!("unknown tool {other}")),
         }
     }
@@ -433,6 +472,10 @@ mod tests {
         {
             std::os::unix::fs::symlink("/etc", dir.path().join("link")).expect("symlink");
             assert!(ws.resolve("link/passwd").is_err());
+            // A symlink to a file that does not exist yet must not let a write create it outside.
+            let outside = dir.path().with_extension("outside");
+            std::os::unix::fs::symlink(&outside, dir.path().join("dangling")).expect("symlink");
+            assert!(ws.resolve("dangling").is_err());
         }
         let tools = Toolset::new(ws, Arc::new(DenyAllCommands));
         let w = tools
@@ -465,6 +508,66 @@ mod tests {
             .execute("write_file", &json!({"path": "../escape", "content": ""}))
             .await;
         assert!(bad.is_error);
+    }
+
+    #[tokio::test]
+    async fn simulates_a_case_file_in_the_workspace() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let tools = Toolset::new(
+            Workspace::new(dir.path()).expect("ws"),
+            Arc::new(DenyAllCommands),
+        );
+        let case = json!({
+            "version": 1,
+            "name": "Hot block",
+            "grid": {"nx": 40, "ny": 16, "cellSize": 0.0005},
+            "fluid": "air",
+            "solid": "copper",
+            "inlet": {"velocity": 0.15, "temperature": 25.0},
+            "heat": {"power": 2.0},
+            "shapes": [
+                {"kind": "heater", "x": 16, "y": 13, "w": 8, "h": 3},
+                {"kind": "solid", "x": 19, "y": 6, "w": 2, "h": 7}
+            ],
+            "lighten": {"maxTemperature": 200.0, "removePerStep": 0.25}
+        });
+        std::fs::write(dir.path().join("block.sim.json"), case.to_string()).expect("write");
+
+        let r = tools
+            .execute("simulate", &json!({"path": "block.sim.json"}))
+            .await;
+        assert!(!r.is_error, "{r:?}");
+        assert_eq!(r.log, Some(("simulate".into(), "block.sim.json".into())));
+        let summary: Value = serde_json::from_str(&r.content).expect("json");
+        assert!(
+            summary["metrics"]["maxTemperature"]
+                .as_f64()
+                .expect("number")
+                > 25.0
+        );
+        assert!(dir.path().join("block.result.json").exists());
+
+        let l = tools
+            .execute(
+                "simulate",
+                &json!({"path": "block.sim.json", "lighten": true}),
+            )
+            .await;
+        assert!(!l.is_error, "{l:?}");
+        assert_eq!(l.log, Some(("lighten".into(), "block.sim.json".into())));
+        let summary: Value = serde_json::from_str(&l.content).expect("json");
+        assert!(summary["lighten"]["massSaved"].as_f64().expect("number") > 0.0);
+        assert!(dir.path().join("block.light.sim.json").exists());
+
+        let missing = tools
+            .execute("simulate", &json!({"path": "nope.sim.json"}))
+            .await;
+        assert!(missing.is_error);
+        let outside = tools
+            .execute("simulate", &json!({"path": "../x.sim.json"}))
+            .await;
+        assert!(outside.is_error && outside.content.contains("escapes"));
+        assert!(Toolset::specs().iter().any(|t| t.name == "simulate"));
     }
 
     #[tokio::test]
