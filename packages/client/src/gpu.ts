@@ -138,12 +138,17 @@ export function validGpuName(name: string): boolean {
 
 /** A name to offer for a new machine: `astra-` and the repository's name, cut to what providers accept. */
 export function suggestGpuName(repoName: string | null | undefined): string {
-  const slug = (repoName ?? '')
+  let slug = (repoName ?? '')
     .split('/')
     .pop()
     ?.toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+  if (slug === undefined) slug = ''
+  let start = 0
+  let end = slug.length
+  while (start < end && slug[start] === '-') start++
+  while (end > start && slug[end - 1] === '-') end--
+  slug = slug.slice(start, end)
   const name = `astra-${slug || 'gpu'}`.slice(0, 32).replace(/-+$/, '')
   return validGpuName(name) ? name : 'astra-gpu'
 }
