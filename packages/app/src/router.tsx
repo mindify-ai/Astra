@@ -204,16 +204,14 @@ const remotesRoute = createRoute({
 })
 
 // Loaded on demand: the solver and its screen stay out of the first download.
-const Simulation = lazy(() => import('./screens/Simulation').then((m) => ({ default: m.Simulation })))
-const MobileSimulation = lazy(() =>
-  import('./screens/Simulation').then((m) => ({ default: m.MobileSimulation })),
-)
-const simulationRoute = createRoute({
+const Thermal = lazy(() => import('./screens/Thermal').then((m) => ({ default: m.Thermal })))
+const MobileThermal = lazy(() => import('./screens/Thermal').then((m) => ({ default: m.MobileThermal })))
+const thermalRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/simulation',
+  path: '/thermal',
   component: () => (
     <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
-      <Adaptive desktop={<Simulation />} mobile={<MobileSimulation />} />
+      <Adaptive desktop={<Thermal />} mobile={<MobileThermal />} />
     </Suspense>
   ),
 })
@@ -243,7 +241,7 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   peopleRoute,
   remotesRoute,
-  simulationRoute,
+  thermalRoute,
   settingsRoute,
 ])
 

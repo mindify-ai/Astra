@@ -9,8 +9,8 @@ them with your team, approve what they run, and merge the result.
 - **Platforms:** desktop (macOS, Windows, Linux), web, iOS and Android, from one React UI.
 - **Runner nodes:** agents run on your machine or your server, and keys never leave it.
 - **Local first:** works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
-- **Simulation:** a small fluid and heat solver for lightweight thermal design, for people (a screen) and for
-  agents (a tool). See [docs/SIMULATION.md](docs/SIMULATION.md).
+- **Thermal design:** a small fluid and heat solver for lightweight parts, for people (a screen) and for agents
+  (a tool). See [docs/THERMAL.md](docs/THERMAL.md).
 
 New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
 to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
@@ -141,9 +141,9 @@ now.
 | `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                          |
 | `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                       |
 | `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                          |
-| `packages/sim`                              | The simulation solver as WebAssembly, for the Simulation screen                             |
+| `packages/thermal`                          | The fluid and heat solver as WebAssembly, for the Thermal design screen                     |
 | `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`    |
-| `crates/astra-sim` · `astra-sim-wasm`       | Fluid and heat solver with lightening; its `astra-sim` command and browser build            |
+| `crates/astra-thermal{,-wasm}`              | Fluid and heat solver with lightening; its `astra-thermal` command and browser build        |
 | `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless deploys |
 | `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                 |
 | `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                               |

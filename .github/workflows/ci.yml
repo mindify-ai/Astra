@@ -71,10 +71,10 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      # The module the web app ships is committed (packages/sim/src/generated) and the TS conformance test
+      # The module the web app ships is committed (packages/thermal/src/generated) and the TS conformance test
       # holds it to the native solver; this checks that the solver still builds for the browser.
-      - name: Simulation solver builds for WebAssembly
-        run: cargo build -p astra-sim-wasm --target wasm32-unknown-unknown --profile wasm
+      - name: Thermal solver builds for WebAssembly
+        run: cargo build -p astra-thermal-wasm --target wasm32-unknown-unknown --profile wasm
       - name: Generated TS protocol is up to date
         run: cargo run -p astra-protocol --bin export-ts && git diff --exit-code packages/client/src/generated
 

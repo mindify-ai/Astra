@@ -84,7 +84,7 @@ commands.
 | `packages/ui`           | Design-system primitives: buttons, status, avatars, log well, diff view, window controls, phone chrome.       |
 | `packages/client`       | Protocol types, HLC/ULID, per-field LWW reducer, and the `AstraClient` implementations (Mock, Tauri, Remote). |
 | `packages/app`          | Routes and screens: every artboard, desktop and phone. Depends only on `AstraClient`.                         |
-| `packages/sim`          | The simulation solver as WebAssembly (`@astra/sim`), loaded only by the Simulation screen.                    |
+| `packages/thermal`      | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
 | `apps/web`              | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
 | `apps/desktop`          | Tauri 2 app. The same project builds desktop, iOS and Android; `src-tauri` embeds `astra-node`.               |
 | `crates/astra-protocol` | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
@@ -96,7 +96,7 @@ commands.
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing.                                                  |
-| `crates/astra-sim`      | Fluid and heat solver with lightening; the `astra-sim` command and MCP server. `astra-sim-wasm` wraps it.     |
+| `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
 | `fixtures/`             | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
 
 ## Data and sync
@@ -154,14 +154,14 @@ commands.
   - Offline, it detects Ollama, LM Studio or llama.cpp.
   - Routing is _Auto_, _Cloud only_ or _Local only_.
   - Agents that need the network show _Offline_, and their roles can be handed to the local agent.
-- **Simulation tools** ([SIMULATION.md](SIMULATION.md)).
-  - Agents can run and lighten fluid and heat cases (`*.sim.json`) in their worktree. The solver is
-    `crates/astra-sim`; it runs on the runner node and needs no network.
-  - The built-in agent has it as its `simulate` tool. ACP agents are offered it as an MCP server in
-    `session/new`: the runner's own executable, started as `<exe> sim-mcp --root <worktree>`, so nothing extra is
-    installed (`crates/astra-runtime/src/sim.rs`). A host opts in by calling `serve_mcp_if_asked()` first in
+- **Thermal design tools** ([THERMAL.md](THERMAL.md)).
+  - Agents can run and lighten fluid and heat cases (`*.thermal.json`) in their worktree. The solver is
+    `crates/astra-thermal`; it runs on the runner node and needs no network.
+  - The built-in agent has it as its `simulate_thermal` tool. ACP agents are offered it as an MCP server in
+    `session/new`: the runner's own executable, started as `<exe> thermal-mcp --root <worktree>`, so nothing extra is
+    installed (`crates/astra-runtime/src/thermal.rs`). A host opts in by calling `serve_mcp_if_asked()` first in
     `main`; `astrad` and the desktop app do.
-  - Every path is confined to the worktree, through symlinks too. The Simulation screen runs the same solver as
+  - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
 
 ## Performance

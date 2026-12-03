@@ -584,8 +584,8 @@ function AboutSection() {
           {
             k: 'Fluid and heat',
             v: (
-              <Link to="/simulation" className={inlineLinkClass}>
-                Simulation →
+              <Link to="/thermal" className={inlineLinkClass}>
+                Thermal design →
               </Link>
             ),
           },

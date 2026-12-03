@@ -88,7 +88,7 @@ struct PairArgs {
 
 fn main() -> anyhow::Result<()> {
     // An agent started this executable to use the simulation tools: serve them and nothing else.
-    if astra_node::astra_runtime::sim::serve_mcp_if_asked() {
+    if astra_node::astra_runtime::thermal::serve_mcp_if_asked() {
         return Ok(());
     }
     tokio::runtime::Builder::new_multi_thread()

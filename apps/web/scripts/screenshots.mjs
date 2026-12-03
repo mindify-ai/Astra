@@ -35,7 +35,7 @@ const desktop = [
   ['13-remotes', '/remotes'],
   ['14-settings', '/settings'],
   ['15-guide', '/guide'],
-  ['16-simulation', '/simulation'],
+  ['16-thermal', '/thermal'],
 ]
 const phone = [
   ['home', '/'],
@@ -45,12 +45,12 @@ const phone = [
   ['remotes', '/remotes'],
   ['settings', '/settings'],
   ['guide', '/guide'],
-  ['simulation', '/simulation'],
+  ['thermal', '/thermal'],
 ]
 
-// The simulation starts its flow from rest: wait until it reads against the limit before the shot.
+// The thermal simulation starts its flow from rest: wait until it reads against the limit before the shot.
 async function settled(page, path) {
-  if (path === '/simulation')
+  if (path === '/thermal')
     await page
       .getByText(/the limit$/)
       .first()

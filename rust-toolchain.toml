@@ -3,6 +3,6 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
-# The Simulation screen runs crates/astra-sim as WebAssembly (`pnpm sim:wasm`).
+# The Thermal design screen runs crates/astra-thermal as WebAssembly (`pnpm thermal:wasm`).
 targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

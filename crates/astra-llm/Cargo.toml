@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-astra-sim.workspace = true
+astra-thermal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

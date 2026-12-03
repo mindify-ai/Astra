@@ -237,11 +237,11 @@ export function CommandPalette() {
         run: go('/code'),
       },
       {
-        id: 'simulation',
+        id: 'thermal',
         group: 'Go to',
-        label: 'Simulation',
-        keywords: 'fluid heat thermal cfd flow temperature lighten lightweight heat sink physics',
-        run: go('/simulation'),
+        label: 'Thermal design',
+        keywords: 'fluid heat simulation cfd flow temperature lighten lightweight heat sink physics',
+        run: go('/thermal'),
       },
     )
     if (cm) {

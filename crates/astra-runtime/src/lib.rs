@@ -8,7 +8,7 @@ pub mod orchestrator;
 pub mod policy;
 pub mod process;
 pub mod secrets;
-pub mod sim;
+pub mod thermal;
 
 pub use orchestrator::{
     NodeHost, Orchestrator, OrchestratorConfig, SideProviderFactory, default_side_provider,

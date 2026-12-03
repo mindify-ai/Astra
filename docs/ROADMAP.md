@@ -30,7 +30,7 @@
 8. **Thread virtualization.** Windowed rendering for missions with thousands of events.
 9. **Settings UI.** Relay URL, keys (stored in the keychain), local model choice, theme (light tokens already exist).
 10. **Localisation.** The type stack already falls back to Noto Sans TC / PingFang TC; strings move to catalogs.
-11. **Simulation.** The fluid and heat solver (docs/SIMULATION.md) is two-dimensional and lightens for
+11. **Thermal design.** The fluid and heat solver (docs/THERMAL.md) is two-dimensional and lightens for
     temperature only. Next: a stiffness check so lightening can hold a structural limit too, buoyancy for
     natural convection, and a worker thread so long lightening runs do not share the UI thread.
 
