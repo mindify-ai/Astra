@@ -1,3 +1,4 @@
+export * from './chart'
 export * from './chrome'
 export * from './cx'
 export * from './data'

@@ -35,6 +35,8 @@ const desktop = [
   ['13-remotes', '/remotes'],
   ['14-settings', '/settings'],
   ['15-guide', '/guide'],
+  ['16-robotics', '/robotics'],
+  ['17-gpu', '/gpu'],
 ]
 const phone = [
   ['home', '/'],
@@ -44,6 +46,8 @@ const phone = [
   ['remotes', '/remotes'],
   ['settings', '/settings'],
   ['guide', '/guide'],
+  ['robotics', '/robotics'],
+  ['gpu', '/gpu'],
 ]
 
 const browser = await chromium.launch()

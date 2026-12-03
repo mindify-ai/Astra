@@ -197,6 +197,9 @@ pub fn home_dir() -> Option<PathBuf> {
 #[serde(default)]
 pub(crate) struct SavedHosts {
     pub hosts: Vec<String>,
+    /// The saved hosts whose first host key is accepted without asking: machines Astra rented, whose address
+    /// came from the provider's API.
+    pub accept_new: Vec<String>,
 }
 
 impl SavedHosts {
@@ -268,6 +271,23 @@ mod tests {
                 port: Some(22)
             })
         );
+    }
+
+    #[test]
+    fn saved_hosts_keep_which_ones_accept_a_new_key() {
+        let dir = tempfile::tempdir().expect("tmp");
+        // A file written before the list existed still loads, trusting nothing.
+        std::fs::write(SavedHosts::path(dir.path()), r#"{"hosts":["me@old"]}"#).expect("write");
+        let mut saved = SavedHosts::load(dir.path());
+        assert_eq!(saved.hosts, ["me@old"]);
+        assert!(saved.accept_new.is_empty());
+
+        saved.hosts.push("ubuntu@198.51.100.2".into());
+        saved.accept_new.push("ubuntu@198.51.100.2".into());
+        saved.save(dir.path()).expect("save");
+        let again = SavedHosts::load(dir.path());
+        assert_eq!(again.hosts, ["me@old", "ubuntu@198.51.100.2"]);
+        assert_eq!(again.accept_new, ["ubuntu@198.51.100.2"]);
     }
 
     #[test]

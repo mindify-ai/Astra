@@ -63,6 +63,43 @@ commands.
 - **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
   through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
 
+**Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
+Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
+
+- **Rent.** `crates/astra-gpu` lists what each provider rents (GPU, memory, regions with capacity, price an hour
+  where the provider gives one) and launches a machine with your SSH public key on it (`~/.ssh/id_ed25519.pub`,
+  then `id_ecdsa.pub`, `id_rsa.pub`). Lambda and Glows.AI are their REST APIs. Google Cloud is your own `gcloud`
+  command with its sign-in and project: Astra makes a Deep Learning VM from a short table of one-GPU shapes and
+  labels it `astra=gpu`; the list shows only machines with that label and Astra deletes no other.
+- **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
+  _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
+  key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
+  saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+- **Train.** A mission runs on the node of its first enabled agent, so a training mission is an ordinary mission
+  whose first agent runs on the GPU machine.
+- **Terminate.** A rented machine is billed by its provider until it is terminated, here or on the provider's
+  site; closing Astra does not stop it. Terminating asks you to confirm, disconnects the host, and deletes the machine's disk.
+- **Keys.** A Lambda API key and a Glows.AI SDK token are typed once and kept in this machine's keychain. The
+  webview can save or forget one and learn whether one is saved; no command returns a key, a key is sent only to
+  its provider's fixed HTTPS address with redirects off, and nothing about GPUs is an op, so none of it reaches
+  the relay or another device. There is no Google credential in Astra at all. Glows.AI also sets a password on
+  each machine; Astra never reads it, so add your SSH public key to your Glows.AI account.
+
+**Robotics.** The _Robotics_ screen (`/robotics`) is a workbench for robot code in the selected repository.
+
+- It finds robot descriptions (URDF and xacro, MuJoCo MJCF, SDF, USD) and reads URDF and MJCF into a kinematic
+  tree: links, joints, axes and limits (`packages/app/src/robotics/model.ts`). The preview draws that tree as a
+  skeleton you can turn and pose with a slider per joint. It is kinematics only: masses, contacts and meshes need a
+  simulator. SDF files list their joints; USD files are found but not read.
+- _Simulate_ writes the command that opens the file in the simulator's own viewer (MuJoCo, Gazebo) and runs it in
+  the terminal dock on this machine. A file name with a control character is refused, since the command is typed
+  into a terminal.
+- _Missions_ are goals written for you: build a simulation, train a control policy, train from demonstrations,
+  check sim-to-real robustness, convert the description, bring it up in ROS 2. Each opens _New mission_ with the
+  robot and simulator filled in; the agents do the work on their runner node. The ones marked GPU are worth
+  running on a rented machine.
+- The web app and phones show a sample robot (they cannot read your folder), and phones start the same missions.
+
 **Desktop sign-in.** _Continue with GitHub_ on Welcome (or _Sign in to sync_) has two routes:
 
 - **No sync server** (the default): the app runs GitHub's device flow itself, with its built-in OAuth client id
@@ -90,10 +127,12 @@ commands.
 | `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
 | `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
+| `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
+| `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda, Glows.AI, Google Cloud through `gcloud` (desktop app).    |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing.                                                  |
 | `fixtures/`             | Seed workspace and the reducer conformance cases shared by Rust and TS.                                       |
 
@@ -133,6 +172,11 @@ commands.
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
   - **Built-in Astra agent.**
+- **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
+  protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
+  engine (`crates/astra-biosim`, pure Rust) is reached by the built-in agent's `simulate` tool and, for every
+  other agent, by `astrad simulate`; any other tool that writes the same CSV is charted too. A _Simulation
+  scientist_ agent type carries the model format. See [SIMULATION.md](SIMULATION.md).
 - **Isolation.**
   - Each mission agent works in its own git worktree on `astra/<slug>`. A mission whose slug another mission
     on the repository already uses gets `astra/<slug>-2`, `-3`, and so on: git checks a branch out only once.

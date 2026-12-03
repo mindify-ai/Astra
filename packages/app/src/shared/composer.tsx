@@ -27,8 +27,8 @@ const SKIP = new Set([
 ])
 const WALK_LIMIT = 4000
 
-/** Lists up to WALK_LIMIT files under `root`, breadth first, for `@` mentions. */
-async function walkFiles(files: FilesHost, root: string): Promise<string[]> {
+/** Lists up to WALK_LIMIT files under `root`, breadth first (for `@` mentions and the Robotics screen). */
+export async function walkFiles(files: FilesHost, root: string): Promise<string[]> {
   const out: string[] = []
   const queue = ['']
   while (queue.length > 0 && out.length < WALK_LIMIT) {
