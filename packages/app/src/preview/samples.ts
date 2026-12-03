@@ -1,7 +1,10 @@
+import { genomicsSampleBinaryFiles, genomicsSampleFiles } from './genomicsSamples'
+
 /**
  * Sample CAD and EDA files for the web demo's editor, so the previews have something to show without a
  * desktop checkout: a bracket (STL), a rocket (binary STL, in `sampleBinaryFiles`), a knob (OBJ), a front panel (DXF), a small LED-blinker board (KiCad PCB,
- * schematic, a Gerber copper layer and its XML netlist export), an EDIF netlist and three SPICE netlists.
+ * schematic, a Gerber copper layer and its XML netlist export), an EDIF netlist and three SPICE netlists. The
+ * genomics samples (a VCF, its BGZF form and a MAF) come from `genomicsSamples.ts`.
  */
 
 type V3 = [number, number, number]
@@ -657,6 +660,7 @@ const bomXml = `<?xml version="1.0" encoding="UTF-8"?>
 
 export function sampleFiles(): Record<string, string> {
   cache ??= {
+    ...genomicsSampleFiles(),
     'hardware/README.md':
       '# Hardware\n\nSample CAD and EDA files. They open drawn: orbit a part and run a drop test, toggle the layers of a board or a drawing, trace a net through a netlist, or simulate a circuit. **CODE** in the status bar shows the text; other XML opens as code, with its structure under **PREVIEW**.\n',
     'hardware/cad/mounting-bracket.stl': bracketStl(),
@@ -679,6 +683,6 @@ let binaryCache: Record<string, Uint8Array> | null = null
 
 /** The sample files that are binary, by path (see `sampleFiles`). */
 export function sampleBinaryFiles(): Record<string, Uint8Array> {
-  binaryCache ??= { 'hardware/cad/rocket.stl': rocketStl() }
+  binaryCache ??= { 'hardware/cad/rocket.stl': rocketStl(), ...genomicsSampleBinaryFiles() }
   return binaryCache
 }

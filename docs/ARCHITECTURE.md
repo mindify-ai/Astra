@@ -208,9 +208,9 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
 
-## Hardware previews (CAD and EDA)
+## File previews (CAD, EDA and genomics)
 
-The code editor draws hardware files as well as showing their text. A file whose extension
+The code editor draws hardware and genomics files as well as showing their text. A file whose extension
 `packages/app/src/preview/formats.ts` recognises opens as its drawing (`opensAsPreview`; XML only when it is a
 netlist), with PREVIEW / CODE in the status bar to switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
 works offline and on every platform, and nothing is sent anywhere.
@@ -225,6 +225,8 @@ works offline and on every platform, and nothing is sent anywhere.
 | `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                                                                        | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
 | `.edf` `.edif` `.edn`                      | EDIF 2 0 0 netlist as a block diagram: ports, instances with their pins, nets you can select to trace; cell use                                 |                                                                                               |
 | `.xml`                                     | A KiCad netlist export draws as the same block diagram. Any other XML shows its structure as a tree, and opens as code first                    |                                                                                               |
+| `.vcf`, `.maf`                             | Variant table: variants along the genome, filter by text, chromosome, type and PASS, sort by any column; a summary or the selected record       | Editing: change a field, duplicate or delete a record, sort the file into genome order        |
+| `.vcf.gz`, `.vcf.bgz`, `.maf.gz`           | The same table, read only, decompressed in the browser (BGZF or plain gzip)                                                                     |                                                                                               |
 
 - **Physics.** `preview/physics.ts` builds the part's convex hull, gives it mass from the mesh volume and a
   material density, and steps cannon-es at a fixed 1/600 s. It has no renderer, so tests step it directly.
@@ -237,18 +239,31 @@ works offline and on every platform, and nothing is sent anywhere.
   and a wire that would cross a block goes around the diagram instead of behind it. Parts without pin
   directions face each pin towards what it connects to. A diagram too wide for the pane opens at a readable
   zoom on its inputs; FIT shows all of it.
+- **Genomics.** `preview/variants.ts` reads VCF 4.x (header INFO, FORMAT, FILTER and contig lines, records,
+  genotypes, the gene and consequence from VEP `CSQ`, SnpEff `ANN`, `GENE` or `GENEINFO`) and the GDC/TCGA MAF
+  (any column order; only Hugo_Symbol, Chromosome and Start_Position are required) into one `VariantFile`. It
+  classifies variants (SNV, MNV, insertion, deletion, complex, structural), and summarises Ti/Tv, filters, the
+  most mutated genes, classifications and calls per sample. Rows it can't read are listed with the reason, not
+  dropped silently. It is the one preview that edits: `Preview` takes an `onChange`, and every edit rewrites
+  only the line it touches (`setField`, `deleteRecord`, `duplicateRecord`, `sortRecords`), so the rest of the
+  file, CRLF line ends included, stays byte for byte; the tab turns UNSAVED and ⌘S saves as for code. A value
+  is checked against its column first (POS a whole number, REF bases, ALT alleles, no tabs). A `.maf` that is
+  UCSC's multiple alignment format, which shares the extension, opens as code.
 - **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
   the circuit solver are plain SVG and TypeScript in the app bundle.
 - **Binary files.** The editor reads files as UTF-8 text (`FilesHost.read`, up to 2 MB). A format with a
   binary form (STL) opens from its bytes instead (`FilesHost.readBytes`, up to 32 MB): text opens as text to
   edit, and a binary file is drawn read only, with no CODE view and nothing to save.
-- **Limits.** STEP and other binary CAD formats are not drawn.
+- **Limits.** STEP and other binary CAD formats are not drawn. BCF (binary VCF) is not read. Variant files
+  open from their bytes (`readBytes`, up to 32 MB): up to 2 MB of UTF-8 they are edited as text; a larger one,
+  and every `.gz`, is shown read only (compressed files decompress up to 64 MB). The table shows 200 rows a page.
   Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
   Binary DXF is not read; DXF hatches, 3D solids and images are skipped and counted. Netlist diagrams draw
   up to 400 instances (larger designs list their cells and nets), and show one level of an EDIF hierarchy:
   the top cell. Among XML netlists only KiCad's export is drawn.
 
-The web demo carries sample files under `hardware/` (`preview/samples.ts`).
+The web demo carries sample files under `hardware/` (`preview/samples.ts`) and synthetic variant files under
+`genomics/` (`preview/genomicsSamples.ts`).
 
 ## Performance
 

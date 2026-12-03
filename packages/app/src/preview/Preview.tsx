@@ -4,6 +4,7 @@ import { DrawingView } from './DrawingView'
 import { previewKind } from './formats'
 import { PreviewError } from './frame'
 import { EdifView, XmlView } from './NetlistView'
+import { VariantView } from './VariantView'
 import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
@@ -32,14 +33,30 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
 }
 
 /**
- * Draws a CAD or EDA file from its text, or from its `bytes` when it is a binary file (a binary STL). The
- * caller checks `previewKind(path)` first.
+ * Draws a CAD, EDA or genomics file from its text, or from its `bytes` when it is a binary file (a binary STL,
+ * a `.vcf.gz`). The caller checks `previewKind(path)` first. A preview that can edit the file (VCF, MAF)
+ * reports the new text through `onChange`; without it, it is read only.
  */
-export function Preview({ path, text, bytes }: { path: string; text: string; bytes?: Uint8Array | null }) {
-  return <PreviewBoundary>{view(path, text, bytes ?? null)}</PreviewBoundary>
+export function Preview({
+  path,
+  text,
+  bytes,
+  onChange,
+}: {
+  path: string
+  text: string
+  bytes?: Uint8Array | null
+  onChange?: (text: string) => void
+}) {
+  return <PreviewBoundary>{view(path, text, bytes ?? null, onChange)}</PreviewBoundary>
 }
 
-function view(path: string, text: string, bytes: Uint8Array | null): ReactNode {
+function view(
+  path: string,
+  text: string,
+  bytes: Uint8Array | null,
+  onChange: ((text: string) => void) | undefined,
+): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
       return (
@@ -63,6 +80,8 @@ function view(path: string, text: string, bytes: Uint8Array | null): ReactNode {
       return <EdifView text={text} />
     case 'xml':
       return <XmlView text={text} />
+    case 'variants':
+      return <VariantView path={path} text={text} bytes={bytes} onChange={onChange} />
     default:
       return null
   }
