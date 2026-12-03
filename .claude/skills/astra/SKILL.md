@@ -139,6 +139,7 @@ on the Connect screen.
 `formats.ts`, write a pure parser (text in, plain data out, throws a readable error), a view built on
 `PreviewFrame`, and a case in `Preview.tsx`. Draw with token classes (`stroke-warning`, `fill-chart-3`), never
 hex; a WebGL view reads tokens with `getComputedStyle`. Heavy libraries go behind `lazy()` like `MeshViewer`.
+A netlist format only needs a reader that returns a `Design` (`design.ts`); `NetlistView` draws it.
 Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
 `samples.ts` and tests to `packages/app/test/preview.test.tsx`.
 

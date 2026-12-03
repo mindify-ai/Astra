@@ -1,10 +1,13 @@
-import { demoSeed, MockClient } from '@astra/client'
+import { demoSeed, MockClient, memoryFiles } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
 import { niceTicks } from '../src/preview/CircuitView'
-import { previewKind, previewLabel } from '../src/preview/formats'
+import { layoutDesign } from '../src/preview/design'
+import { parseDxf } from '../src/preview/dxf'
+import { parseEdif } from '../src/preview/edif'
+import { opensAsPreview, previewKind, previewLabel } from '../src/preview/formats'
 import { arcThrough } from '../src/preview/geom2d'
 import { parseGerber } from '../src/preview/gerber'
 import { parsePcb, parseSchematic } from '../src/preview/kicad'
@@ -13,6 +16,7 @@ import { createDrop } from '../src/preview/physics'
 import { sampleFiles } from '../src/preview/samples'
 import { parseSExpr } from '../src/preview/sexpr'
 import { engineering, parseNetlist, simulate, spiceNumber, waveAt } from '../src/preview/spice'
+import { kicadNetlist, parseXml, summariseXml } from '../src/preview/xml'
 
 const samples = sampleFiles()
 const sample = (path: string) => {
@@ -38,6 +42,315 @@ describe('preview formats', () => {
     expect(previewKind('Makefile')).toBeNull()
     expect(previewLabel('part.stl')).toBe('CAD · STL')
     expect(previewLabel('board.kicad_pcb')).toBe('EDA · KICAD PCB')
+    expect(previewKind('panel.DXF')).toBe('drawing')
+    expect(previewKind('top.edf')).toBe('edif')
+    expect(previewKind('top.edif')).toBe('edif')
+    expect(previewKind('pom.xml')).toBe('xml')
+  })
+
+  it('opens hardware files drawn, and XML drawn only when it is a netlist', () => {
+    expect(opensAsPreview('part.stl', 'solid x')).toBe(true)
+    expect(opensAsPreview('panel.dxf', '')).toBe(true)
+    expect(opensAsPreview('blinky.xml', '<?xml version="1.0"?>\n<export version="E"><nets/></export>')).toBe(
+      true,
+    )
+    expect(opensAsPreview('pom.xml', '<project><modelVersion>4.0.0</modelVersion></project>')).toBe(false)
+    expect(opensAsPreview('main.ts', '')).toBe(false)
+  })
+})
+
+describe('DXF drawings', () => {
+  const dxf = parseDxf(sample('hardware/cad/front-panel.dxf'))
+
+  it('reads units, layers and the drawing extent', () => {
+    expect(dxf.units).toBe('mm')
+    expect(dxf.layers.map((l) => l.name)).toEqual(['OUTLINE', 'HOLES', 'CUTOUTS', 'ENGRAVE', 'NOTES'])
+    // The 80 × 50 panel, plus the note under it.
+    expect(dxf.bounds.minX).toBeCloseTo(0, 6)
+    expect(dxf.bounds.maxX).toBeCloseTo(80, 6)
+    expect(dxf.bounds.minY).toBeCloseTo(-50, 6)
+    expect(dxf.bounds.maxY).toBeCloseTo(6, 6)
+    expect(dxf.entities).toMatchObject({
+      LWPOLYLINE: 7,
+      INSERT: 4,
+      CIRCLE: 1,
+      ARC: 1,
+      ELLIPSE: 1,
+      TEXT: 3,
+      MTEXT: 1,
+    })
+    expect(dxf.skipped).toEqual({})
+  })
+
+  it('rounds polyline corners from their bulge', () => {
+    const outline = dxf.paths.find((p) => p.layer === 'OUTLINE')
+    expect(outline?.closed).toBe(true)
+    // Every point of a rounded rectangle is within its box, and none sits on the sharp corner.
+    const pts = outline?.points ?? []
+    expect(pts.length).toBeGreaterThan(20)
+    expect(pts.every((p) => p.x >= -1e-9 && p.x <= 80 + 1e-9 && p.y <= 1e-9 && p.y >= -50 - 1e-9)).toBe(true)
+    expect(pts.some((p) => Math.hypot(p.x - 80, p.y) < 1)).toBe(false)
+    // Corner points lie on the 4 mm fillet about (76, 4) (Y is flipped for the screen).
+    const corner = pts.filter((p) => p.x > 76 && p.y > -4)
+    expect(corner.length).toBeGreaterThan(3)
+    expect(corner.every((p) => Math.abs(Math.hypot(p.x - 76, p.y + 4) - 4) < 1e-6)).toBe(true)
+  })
+
+  it('expands block references in place, on the layer of the INSERT', () => {
+    const holes = dxf.paths.filter((p) => p.layer === 'HOLES')
+    // Four inserts of a block holding a circle and two lines.
+    expect(holes).toHaveLength(12)
+    const circles = holes.filter((p) => p.closed)
+    const centres = circles.map((c) => {
+      const n = c.points.length
+      return [
+        Math.round(c.points.reduce((a, p) => a + p.x, 0) / n),
+        Math.round(c.points.reduce((a, p) => a + p.y, 0) / n),
+      ]
+    })
+    expect(centres).toEqual([
+      [5, -5],
+      [75, -5],
+      [75, -45],
+      [5, -45],
+    ])
+  })
+
+  it('applies the rotation and scale of an INSERT', () => {
+    const text = [
+      '0',
+      'SECTION',
+      '2',
+      'BLOCKS',
+      '0',
+      'BLOCK',
+      '2',
+      'TICK',
+      '10',
+      '0',
+      '20',
+      '0',
+      '0',
+      'LINE',
+      '8',
+      '0',
+      '10',
+      '0',
+      '20',
+      '0',
+      '11',
+      '1',
+      '21',
+      '0',
+      '0',
+      'ENDBLK',
+      '0',
+      'ENDSEC',
+      '0',
+      'SECTION',
+      '2',
+      'ENTITIES',
+      '0',
+      'INSERT',
+      '8',
+      'A',
+      '2',
+      'TICK',
+      '10',
+      '10',
+      '20',
+      '5',
+      '41',
+      '2',
+      '42',
+      '2',
+      '50',
+      '90',
+      '0',
+      'HATCH',
+      '8',
+      'A',
+      '0',
+      'ENDSEC',
+      '0',
+      'EOF',
+    ].join('\n')
+    const d = parseDxf(text)
+    const [a, b] = d.paths[0]?.points ?? []
+    expect(a?.x).toBeCloseTo(10)
+    expect(a?.y).toBeCloseTo(-5)
+    // One unit along X, doubled, turned 90° counter-clockwise: two units up.
+    expect(b?.x).toBeCloseTo(10)
+    expect(b?.y).toBeCloseTo(-7)
+    expect(d.skipped).toEqual({ HATCH: 1 })
+    expect(d.units).toBe('')
+  })
+
+  it('reads text, stripping MTEXT formatting', () => {
+    expect(dxf.texts.map((t) => t.text)).toEqual([
+      'ASTRA BLINKY',
+      'POWER',
+      'LEVEL',
+      '1.5 mm aluminium break all edges',
+    ])
+    expect(dxf.texts[0]).toMatchObject({ layer: 'ENGRAVE', x: 14, y: -42.5, size: 2.5 })
+  })
+
+  it('rejects binary DXF and other text', () => {
+    expect(() => parseDxf('AutoCAD Binary DXF\r\n')).toThrow(/ASCII DXF/)
+    expect(() => parseDxf('hello\nworld\n')).toThrow(/Not a DXF/)
+    expect(() => parseDxf('0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n')).toThrow(/no ENTITIES/)
+  })
+})
+
+describe('EDIF netlists', () => {
+  const design = parseEdif(sample('hardware/netlist/counter.edf'))
+
+  it('reads the top cell the design names: ports, instances and nets', () => {
+    expect(design.name).toBe('counter2')
+    expect(design.libraries).toEqual(['prims', 'work'])
+    expect(design.cells).toBe(4)
+    // The bus port is one pin per bit.
+    expect(design.ports).toEqual([
+      { name: 'clk', direction: 'input' },
+      { name: 'rst', direction: 'input' },
+      { name: 'q[0]', direction: 'output' },
+      { name: 'q[1]', direction: 'output' },
+    ])
+    // Renamed instances show their original names; pins come from the cells they instantiate.
+    expect(design.instances.map((i) => `${i.name}:${i.cell}`)).toEqual([
+      'u_inv:INV',
+      'u_xor:XOR2',
+      'ff[0]:FDC',
+      'ff[1]:FDC',
+    ])
+    expect(design.instances[2]?.pins.map((p) => `${p.name}/${p.direction}`)).toEqual([
+      'D/input',
+      'C/input',
+      'CLR/input',
+      'Q/output',
+    ])
+    expect(design.nets.map((n) => n.name)).toEqual(['clk', 'rst', 'd0', 'd1', 'q[0]', 'q[1]'])
+    expect(design.nets[4]?.pins).toEqual([
+      { instance: 'ff[0]', pin: 'Q' },
+      { instance: 'u_inv', pin: 'I' },
+      { instance: 'u_xor', pin: 'I0' },
+      { instance: null, pin: 'q[0]' },
+    ])
+  })
+
+  it('is case-insensitive and finds the top cell without a design', () => {
+    const d = parseEdif(
+      '(EDIF t (Library L (Cell leaf (View v (Interface (Port a (Direction INPUT))))) (Cell top (View v (Interface) (Contents (Instance u1 (ViewRef v (CellRef leaf))) (Net n (Joined (PortRef a (InstanceRef u1)) (PortRef z (InstanceRef u1)))))))))',
+    )
+    expect(d.name).toBe('top')
+    expect(d.instances[0]?.cell).toBe('leaf')
+    // A pin the cell doesn't declare is learnt from the net that uses it.
+    expect(d.instances[0]?.pins.map((p) => p.name)).toEqual(['a', 'z'])
+  })
+
+  it('rejects other S-expressions', () => {
+    expect(() => parseEdif('(kicad_pcb)')).toThrow(/Not an EDIF/)
+    expect(() => parseEdif('(edif x (library l (cell c (view v (interface)))))')).toThrow(
+      /no cell with contents/,
+    )
+  })
+
+  it('lays the design out by signal flow, breaking the feedback loop', () => {
+    const layout = layoutDesign(design)
+    const x = (name: string) => layout.nodes.find((n) => n.name === name)?.x ?? Number.NaN
+    // Inputs on the left, outputs on the right, logic between.
+    // The loop ff[0] → u_inv → ff[0] is cut where it closes, so the register comes first.
+    expect(x('clk')).toBeLessThan(x('ff[0]'))
+    expect(x('ff[0]')).toBeLessThan(x('u_inv'))
+    expect(x('ff[0]')).toBeLessThan(x('u_xor'))
+    expect(x('u_xor')).toBeLessThan(x('ff[1]'))
+    expect(x('ff[1]')).toBeLessThan(x('q[1]'))
+    expect(x('q[0]')).toBe(x('q[1]'))
+    // No two nodes overlap.
+    for (const a of layout.nodes) {
+      for (const b of layout.nodes) {
+        if (a === b) continue
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+        expect(apart, `${a.name} overlaps ${b.name}`).toBe(true)
+      }
+    }
+    // Every net draws a wire from its driver to each other pin.
+    expect(layout.nets.map((n) => n.wires.length)).toEqual([2, 2, 1, 1, 3, 2])
+    // Wires end on pins: the clk net ends at both flip-flops' C pins.
+    const cPins = layout.nodes
+      .filter((n) => n.cell === 'FDC')
+      .map((n) => n.pins.find((p) => p.name === 'C')?.at)
+    const ends = layout.nets[0]?.wires.map((w) => w[w.length - 1])
+    expect(ends).toEqual(cPins)
+  })
+})
+
+describe('XML', () => {
+  it('reads a KiCad netlist export as a design', () => {
+    const design = kicadNetlist(parseXml(sample('hardware/netlist/blinky.xml')))
+    expect(design?.name).toBe('blinky')
+    expect(design?.instances.map((i) => `${i.name}=${i.value} (${i.cell})`)).toEqual([
+      'J1=PWR (Conn_01x02)',
+      'R1=4.7k (R)',
+      'C1=100u (C)',
+      'R2=330 (R)',
+      'D1=RED (LED)',
+    ])
+    expect(design?.nets.map((n) => `${n.name}:${n.pins.length}`)).toEqual([
+      'VCC:2',
+      'OUT:3',
+      'LED_A:2',
+      'GND:3',
+    ])
+    expect(design?.cells).toBe(4)
+    expect(design?.instances[1]?.pins).toEqual([
+      { name: '1', direction: 'inout' },
+      { name: '2', direction: 'inout' },
+    ])
+    // Parts have no pin directions, so each pin faces what it connects to and the diagram reads left to right.
+    const layout = layoutDesign(design as NonNullable<typeof design>)
+    const sides = (name: string) => layout.nodes.find((n) => n.name === name)?.pins.map((p) => p.side)
+    expect(sides('J1')).toEqual(['right', 'right'])
+    expect(sides('R1')).toEqual(['left', 'right'])
+    expect(sides('D1')).toEqual(['left', 'left'])
+    // No wire runs behind a block: every horizontal run clears all of them.
+    for (const net of layout.nets) {
+      for (const wire of net.wires) {
+        for (let i = 1; i < wire.length; i++) {
+          const [a, b] = [wire[i - 1], wire[i]] as [{ x: number; y: number }, { x: number; y: number }]
+          for (const n of layout.nodes) {
+            const inside =
+              Math.max(a.x, b.x) > n.x + 1 &&
+              Math.min(a.x, b.x) < n.x + n.w - 1 &&
+              Math.max(a.y, b.y) > n.y + 1 &&
+              Math.min(a.y, b.y) < n.y + n.h - 1
+            expect(inside, `${net.name} crosses ${n.name}`).toBe(false)
+          }
+        }
+      }
+    }
+  })
+
+  it('summarises any other XML and reports malformed XML', () => {
+    const doc = parseXml(
+      '<project a="1"><deps><dep id="x"/><dep id="y"><v>1</v></dep></deps><name>n</name></project>',
+    )
+    expect(kicadNetlist(doc)).toBeNull()
+    expect(summariseXml(doc)).toEqual({
+      root: 'project',
+      elements: 6,
+      attributes: 3,
+      depth: 4,
+      tags: [
+        { name: 'dep', count: 2 },
+        { name: 'deps', count: 1 },
+        { name: 'name', count: 1 },
+        { name: 'project', count: 1 },
+        { name: 'v', count: 1 },
+      ],
+    })
+    expect(() => parseXml('<a><b></a>')).toThrow()
   })
 })
 
@@ -425,6 +738,82 @@ describe('previews in the editor', () => {
     expect(within(preview).getByText('9,480 mm³')).toBeTruthy()
     expect(within(preview).getByText('WATERTIGHT')).toBeTruthy()
     expect(within(preview).getByText(/needs WebGL/)).toBeTruthy()
+  })
+
+  it('draws a DXF drawing and hides a layer', async () => {
+    mount()
+    const user = userEvent.setup()
+    await open(user, 'hardware', 'cad', 'front-panel.dxf')
+
+    const preview = await screen.findByRole('region', { name: 'Preview: CAD · DXF' })
+    expect(within(preview).getByRole('img', { name: 'Drawing' })).toBeTruthy()
+    expect(within(preview).getByText('80.0 × 56.0 mm')).toBeTruthy()
+    expect(preview.querySelector('[data-layer="HOLES"]')).not.toBeNull()
+    const holes = within(preview).getByRole('button', { name: /^HOLES/ })
+    expect(holes.getAttribute('aria-pressed')).toBe('true')
+    await user.click(holes)
+    expect(preview.querySelector('[data-layer="HOLES"]')).toBeNull()
+    expect(preview.querySelector('[data-layer="OUTLINE"]')).not.toBeNull()
+  })
+
+  it('draws an EDIF netlist as a diagram and traces a net', async () => {
+    mount()
+    const user = userEvent.setup()
+    await open(user, 'hardware', 'netlist', 'counter.edf')
+
+    const preview = await screen.findByRole('region', { name: 'Preview: EDA · EDIF NETLIST' })
+    const diagram = within(preview).getByRole('img', { name: 'Netlist diagram' })
+    expect(within(diagram).getByText('ff[0]')).toBeTruthy()
+    expect(within(diagram).getAllByText('FDC')).toHaveLength(2)
+    const clk = within(preview).getByRole('button', { name: /^clk/ })
+    await user.click(clk)
+    expect(clk.getAttribute('aria-pressed')).toBe('true')
+    await user.click(clk)
+    expect(clk.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('draws a KiCad XML netlist, and opens other XML as code with a structure view', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const files = memoryFiles({
+      'blinky.xml': sample('hardware/netlist/blinky.xml'),
+      'pom.xml':
+        '<project><modelVersion>4.0.0</modelVersion><dependencies><dependency id="a"><scope>test</scope></dependency></dependencies></project>',
+    })
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'repository' && e.id === 'r-gateway' ? { ...e, path: '/work/gateway' } : e,
+      ),
+    }
+    render(
+      <AstraApp
+        client={new MockClient({ seed, latency: 0 })}
+        platform="mac"
+        history={{ memory: '/code' }}
+        host={{ files }}
+      />,
+    )
+    void client
+    const user = userEvent.setup()
+
+    await open(user, 'blinky.xml')
+    const netlist = await screen.findByRole('region', { name: 'Preview: EDA · KICAD NETLIST XML' })
+    expect(
+      within(within(netlist).getByRole('img', { name: 'Netlist diagram' })).getByText('R · 4.7k'),
+    ).toBeTruthy()
+
+    // Ordinary XML is something people edit: it opens as code, with the structure a click away.
+    await open(user, 'pom.xml')
+    expect(await screen.findByLabelText('Contents of pom.xml')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'PREVIEW' }))
+    const structure = await screen.findByRole('region', { name: 'Preview: XML · STRUCTURE' })
+    const tree = within(structure).getByRole('list', { name: 'Document structure' })
+    expect(within(tree).getByText('modelVersion')).toBeTruthy()
+    expect(within(tree).getByText('4.0.0')).toBeTruthy()
+    // The first two levels start open; deeper ones open on request.
+    expect(within(tree).queryByText('scope')).toBeNull()
+    await user.click(within(tree).getByRole('button', { name: /^dependency/ }))
+    expect(within(tree).getByText('scope')).toBeTruthy()
   })
 
   it('keeps ordinary files as code', async () => {

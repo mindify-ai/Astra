@@ -1,9 +1,10 @@
 /** What the editor can draw a file as, besides code. */
-export type PreviewKind = 'mesh' | 'pcb' | 'schematic' | 'gerber' | 'spice'
+export type PreviewKind = 'mesh' | 'drawing' | 'pcb' | 'schematic' | 'gerber' | 'spice' | 'edif' | 'xml'
 
 const byExtension: Record<string, PreviewKind> = {
   stl: 'mesh',
   obj: 'mesh',
+  dxf: 'drawing',
   kicad_pcb: 'pcb',
   kicad_sch: 'schematic',
   gbr: 'gerber',
@@ -23,6 +24,10 @@ const byExtension: Record<string, PreviewKind> = {
   spi: 'spice',
   spice: 'spice',
   ckt: 'spice',
+  edf: 'edif',
+  edif: 'edif',
+  edn: 'edif',
+  xml: 'xml',
 }
 
 /** The file's extension, lower case, without the dot ('' when it has none). */
@@ -52,7 +57,29 @@ export function previewLabel(path: string): string {
       return `EDA · GERBER ${ext}`
     case 'spice':
       return 'EDA · SPICE NETLIST'
+    case 'drawing':
+      return 'CAD · DXF'
+    case 'edif':
+      return 'EDA · EDIF NETLIST'
+    case 'xml':
+      return 'XML'
     default:
       return ext
   }
+}
+
+/** Whether XML text looks like a netlist the preview can draw (checked on the head of the file only). */
+export function looksLikeNetlistXml(source: string): boolean {
+  return /<export[\s>]/.test(source.slice(0, 4096))
+}
+
+/**
+ * Whether a previewable file opens as its drawing rather than as code. Hardware formats do. XML is mostly
+ * configuration that people open to edit, so only a netlist export opens drawn; the rest opens as code with
+ * the structure view one click away.
+ */
+export function opensAsPreview(path: string, text: string): boolean {
+  const kind = previewKind(path)
+  if (kind === null) return false
+  return kind === 'xml' ? looksLikeNetlistXml(text) : true
 }

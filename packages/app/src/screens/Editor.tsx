@@ -18,7 +18,7 @@ import type { EditorView } from '@codemirror/view'
 import { Link } from '@tanstack/react-router'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useHost, useUi } from '../context'
-import { previewKind, previewLabel } from '../preview/formats'
+import { opensAsPreview, previewKind, previewLabel } from '../preview/formats'
 import { Preview } from '../preview/Preview'
 import { sampleFiles } from '../preview/samples'
 import {
@@ -204,6 +204,8 @@ interface Doc {
   error: string | null
   saving: boolean
   saveError: string | null
+  /** For a CAD or EDA file: whether it shows as its drawing rather than as code. Set when the file opens. */
+  preview: boolean
 }
 
 const isDirty = (d: Doc) => d.status === 'ready' && d.text !== d.saved
@@ -233,8 +235,6 @@ function Workspace({
   const [diff, setDiff] = useState<DiffCount | null>(null)
   /** Each open file's changes against its diff original, as last reported while it was showing. */
   const [changed, setChanged] = useState<Record<string, DiffCount | null>>({})
-  /** Per file: whether a CAD or EDA file shows as its drawing or as code. Drawings are the default. */
-  const [asCode, setAsCode] = useState<ReadonlySet<string>>(() => new Set())
   const toggleDiff = () => {
     setShowDiff((on) => {
       writePref('astra.editor.diff', on ? 'off' : 'on')
@@ -293,10 +293,19 @@ function Workspace({
     if (docsRef.current.some((d) => d.path === path)) return
     setDocs((ds) => [
       ...ds,
-      { path, status: 'loading', text: '', saved: '', error: null, saving: false, saveError: null },
+      {
+        path,
+        status: 'loading',
+        text: '',
+        saved: '',
+        error: null,
+        saving: false,
+        saveError: null,
+        preview: false,
+      },
     ])
     files.read(root, path).then(
-      (text) => patchDoc(path, { status: 'ready', text, saved: text }),
+      (text) => patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) }),
       (err: unknown) => patchDoc(path, { status: 'error', error: message(err) }),
     )
     files.base?.(root, path).then(
@@ -314,12 +323,6 @@ function Workspace({
     setArmedClose(null)
     states.delete(path)
     setChanged(({ [path]: _, ...others }) => others)
-    setAsCode((prev) => {
-      if (!prev.has(path)) return prev
-      const next = new Set(prev)
-      next.delete(path)
-      return next
-    })
     const rest = docsRef.current.filter((d) => d.path !== path)
     const at = docsRef.current.findIndex((d) => d.path === path)
     setDocs(rest)
@@ -344,16 +347,9 @@ function Workspace({
 
   const doc = docs.find((d) => d.path === active) ?? null
   const previewable = doc ? previewKind(doc.path) !== null : false
-  const previewing = previewable && doc !== null && !asCode.has(doc.path)
+  const previewing = previewable && doc?.preview === true
   const setPreviewing = (on: boolean) => {
-    if (!doc) return
-    const path = doc.path
-    setAsCode((prev) => {
-      const next = new Set(prev)
-      if (on) next.delete(path)
-      else next.add(path)
-      return next
-    })
+    if (doc) patchDoc(doc.path, { preview: on })
   }
 
   const edited = useMemo(() => {
