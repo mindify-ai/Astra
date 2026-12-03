@@ -200,84 +200,97 @@ fn terr(e: impl std::fmt::Display) -> SyncError {
 #[async_trait::async_trait]
 impl Connector for NoiseWsConnector {
     async fn connect(&self) -> astra_sync::Result<Transport> {
-        let (mut ws, _) = tokio_tungstenite::connect_async(self.url.as_str())
+        let (ws, _) = tokio_tungstenite::connect_async(self.url.as_str())
             .await
             .map_err(terr)?;
-        let mut hs = initiator(&self.key).map_err(terr)?;
-        ws.send(Message::Binary(hs_write(&mut hs).map_err(terr)?.into()))
-            .await
-            .map_err(terr)?;
-        let msg2 = loop {
-            match ws.next().await {
-                Some(Ok(Message::Binary(b))) => break b,
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                other => {
-                    return Err(SyncError::Transport(format!(
-                        "handshake: unexpected {other:?}"
-                    )));
-                }
-            }
-        };
-        hs_read(&mut hs, &msg2).map_err(terr)?;
-        let remote = hs.get_remote_static().map(fingerprint).unwrap_or_default();
-        if !remote.eq_ignore_ascii_case(&self.fingerprint) {
-            return Err(SyncError::Unauthorized(
-                "server key does not match the paired fingerprint".into(),
-            ));
-        }
-        ws.send(Message::Binary(hs_write(&mut hs).map_err(terr)?.into()))
-            .await
-            .map_err(terr)?;
-        let cipher = Arc::new(Mutex::new(Cipher::new(hs).map_err(terr)?));
-
-        let (sink, stream) = ws.split();
-        let seal = cipher.clone();
-        let sink = sink
-            .sink_map_err(terr)
-            .with_flat_map(move |frame: ClientFrame| {
-                let sealed: Vec<astra_sync::Result<Message>> =
-                    match codec::encode(Format::MsgPack, &frame).and_then(|b| {
-                        seal.lock()
-                            .map_err(|_| SyncError::Closed)?
-                            .seal(&b)
-                            .map_err(terr)
-                    }) {
-                        Ok(msgs) => msgs
-                            .into_iter()
-                            .map(|m| Ok(Message::Binary(m.into())))
-                            .collect(),
-                        Err(e) => vec![Err(e)],
-                    };
-                futures::stream::iter(sealed)
-            });
-        let stream = stream.filter_map(move |msg| {
-            let cipher = cipher.clone();
-            async move {
-                match msg {
-                    Ok(Message::Binary(b)) => {
-                        let opened = cipher
-                            .lock()
-                            .map_err(|_| SyncError::Closed)
-                            .and_then(|mut c| c.open(&b).map_err(terr));
-                        match opened {
-                            Ok(Some(frame)) => {
-                                Some(codec::decode::<ServerFrame>(Format::MsgPack, &frame))
-                            }
-                            Ok(None) => None,
-                            Err(e) => Some(Err(e)),
-                        }
-                    }
-                    Ok(Message::Close(_)) => Some(Err(SyncError::Closed)),
-                    Ok(_) => None,
-                    Err(e) => Some(Err(terr(e))),
-                }
-            }
-        });
-        Ok(Transport {
-            sink: Box::pin(sink),
-            stream: Box::pin(stream),
-        })
+        noise_transport(ws, &self.fingerprint, &self.key).await
     }
+}
+
+/// Runs the Noise handshake (initiator) over an open WebSocket, refusing a responder whose static key does not
+/// have the `expected` fingerprint, and returns a sync transport that seals and opens every frame.
+pub async fn noise_transport<S>(
+    mut ws: tokio_tungstenite::WebSocketStream<S>,
+    expected: &str,
+    key: &StaticKey,
+) -> astra_sync::Result<Transport>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let mut hs = initiator(key).map_err(terr)?;
+    ws.send(Message::Binary(hs_write(&mut hs).map_err(terr)?.into()))
+        .await
+        .map_err(terr)?;
+    let msg2 = loop {
+        match ws.next().await {
+            Some(Ok(Message::Binary(b))) => break b,
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+            other => {
+                return Err(SyncError::Transport(format!(
+                    "handshake: unexpected {other:?}"
+                )));
+            }
+        }
+    };
+    hs_read(&mut hs, &msg2).map_err(terr)?;
+    let remote = hs.get_remote_static().map(fingerprint).unwrap_or_default();
+    if !remote.eq_ignore_ascii_case(expected) {
+        return Err(SyncError::Unauthorized(
+            "server key does not match the paired fingerprint".into(),
+        ));
+    }
+    ws.send(Message::Binary(hs_write(&mut hs).map_err(terr)?.into()))
+        .await
+        .map_err(terr)?;
+    let cipher = Arc::new(Mutex::new(Cipher::new(hs).map_err(terr)?));
+
+    let (sink, stream) = ws.split();
+    let seal = cipher.clone();
+    let sink = sink
+        .sink_map_err(terr)
+        .with_flat_map(move |frame: ClientFrame| {
+            let sealed: Vec<astra_sync::Result<Message>> =
+                match codec::encode(Format::MsgPack, &frame).and_then(|b| {
+                    seal.lock()
+                        .map_err(|_| SyncError::Closed)?
+                        .seal(&b)
+                        .map_err(terr)
+                }) {
+                    Ok(msgs) => msgs
+                        .into_iter()
+                        .map(|m| Ok(Message::Binary(m.into())))
+                        .collect(),
+                    Err(e) => vec![Err(e)],
+                };
+            futures::stream::iter(sealed)
+        });
+    let stream = stream.filter_map(move |msg| {
+        let cipher = cipher.clone();
+        async move {
+            match msg {
+                Ok(Message::Binary(b)) => {
+                    let opened = cipher
+                        .lock()
+                        .map_err(|_| SyncError::Closed)
+                        .and_then(|mut c| c.open(&b).map_err(terr));
+                    match opened {
+                        Ok(Some(frame)) => {
+                            Some(codec::decode::<ServerFrame>(Format::MsgPack, &frame))
+                        }
+                        Ok(None) => None,
+                        Err(e) => Some(Err(e)),
+                    }
+                }
+                Ok(Message::Close(_)) => Some(Err(SyncError::Closed)),
+                Ok(_) => None,
+                Err(e) => Some(Err(terr(e))),
+            }
+        }
+    });
+    Ok(Transport {
+        sink: Box::pin(sink),
+        stream: Box::pin(stream),
+    })
 }
 
 #[cfg(test)]

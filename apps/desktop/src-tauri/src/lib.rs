@@ -18,6 +18,7 @@ mod github;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod gpu;
 mod loopback;
+mod remote_access;
 mod secrets;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod ssh;
@@ -43,6 +44,8 @@ struct NodeInfo {
     account: Option<Account>,
     /// The GitHub account this app signed in with directly (no sync server).
     github: Option<GithubIdentity>,
+    /// The computer this app is viewing through remote access (a phone on your laptop), or `None`.
+    viewing: Option<remote_access::Computer>,
 }
 
 /// Who signed in with GitHub from the app. Only the profile is kept; GitHub's token never is.
@@ -76,6 +79,8 @@ struct Settings {
     account: Option<Account>,
     /// Set by signing in with GitHub directly (`github_device_poll`).
     github: Option<GithubIdentity>,
+    /// Remote access: this computer's offer to your phone, or the computer this app views.
+    remote: remote_access::RemoteSettings,
 }
 
 /// A relay session from the device flow (`@astra/client` `Session`).
@@ -523,6 +528,22 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
     let settings = read_settings(&root);
     // One node id per install, whichever workspace it opens.
     let node_id = node_id(&root).map_err(|e| e.to_string())?;
+    // Viewing one of your computers (remote access): its workspace, synced through the relay, instead of ours.
+    if let Some(viewing) = settings.remote.viewing.clone() {
+        let node = remote_access::open_viewer(&root, &node_id, &viewing).await?;
+        let c = viewing.computer;
+        return Ok((
+            node,
+            NodeInfo {
+                node_id,
+                workspace_id: c.workspace_id.clone(),
+                me: c.person_id.clone(),
+                account: settings.account,
+                github: settings.github,
+                viewing: Some(c),
+            },
+        ));
+    }
     let workspace_id = settings
         .workspace_id
         .clone()
@@ -563,6 +584,7 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
             me,
             account: settings.account,
             github: settings.github,
+            viewing: None,
         },
     ))
 }
@@ -695,6 +717,14 @@ pub fn run() {
             let (node, info) = tauri::async_runtime::block_on(start_node(root.clone()))?;
             let node = Arc::new(node);
             forward_events(app.handle().clone(), node.clone());
+            if info.viewing.is_some() {
+                remote_access::remember_when_online(root.clone(), node.clone());
+            }
+            app.manage(remote_access::RemoteAccess::start(
+                app.handle().clone(),
+                &root,
+                node.clone(),
+            ));
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let settings = read_settings(&root);
@@ -780,6 +810,15 @@ pub fn run() {
             gpu::gpu_launch,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_terminate,
+            remote_access::remote_status,
+            remote_access::remote_sign_in,
+            remote_access::remote_enable,
+            remote_access::remote_disable,
+            remote_access::remote_pairing_key,
+            remote_access::remote_forget,
+            remote_access::remote_computers,
+            remote_access::remote_connect,
+            remote_access::remote_disconnect,
             secrets::agent_secret_set,
             secrets::agent_secret_has,
             files::files_base

@@ -13,6 +13,7 @@ pub mod billing;
 pub mod clerk;
 pub mod pg;
 pub mod ratelimit;
+pub mod remote;
 pub mod ws;
 
 use std::net::SocketAddr;
@@ -137,6 +138,8 @@ pub struct AppState {
     pub clerk_keys: Arc<clerk::ClerkKeys>,
     /// Who subscribed to Astra Pro.
     pub billing: Arc<billing::BillingStore>,
+    /// Computers offering remote access, and phones dialing them (in process).
+    pub remote: Arc<remote::RemoteRegistry>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -207,6 +210,7 @@ pub async fn build_state(
         oauth: Arc::new(auth::PendingCodes::default()),
         clerk_keys: Arc::new(clerk::ClerkKeys::default()),
         billing: Arc::new(billing),
+        remote: Arc::new(remote::RemoteRegistry::default()),
     })
 }
 
@@ -272,6 +276,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))
         .route("/v1/billing/webhook", post(billing::webhook))
+        .route("/v1/remote/hosts", get(remote::hosts))
+        .route("/v1/remote/listen", get(remote::listen))
+        .route("/v1/remote/dial", get(remote::dial))
+        .route("/v1/remote/accept", get(remote::accept))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             ratelimit::middleware,

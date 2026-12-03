@@ -22,6 +22,14 @@ export interface NodeInfo {
   account: DesktopAccount | null
   /** The GitHub account signed in on this app directly (no sync server), or null. */
   github: { login: string; name: string } | null
+  /** The computer this app is viewing through remote access (a phone on your laptop), or null. */
+  viewing: {
+    nodeId: string
+    name: string
+    fingerprint: string
+    workspaceId: string
+    personId: string
+  } | null
 }
 
 /**

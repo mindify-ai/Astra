@@ -33,6 +33,7 @@ import { Launch } from './screens/Launch'
 import { MapView } from './screens/Map'
 import { Merged } from './screens/Merged'
 import { PeopleDialog } from './screens/People'
+import { RemoteSignIn } from './screens/RemoteAccess'
 import { Remotes } from './screens/Remotes'
 import { Repo } from './screens/Repo'
 import { Review } from './screens/Review'
@@ -235,6 +236,11 @@ const thermalRoute = createRoute({
   ),
 })
 
+const remoteSignInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/remote/signin',
+  component: RemoteSignIn,
+})
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -264,6 +270,7 @@ const routeTree = rootRoute.addChildren([
   gpuRoute,
   thermalRoute,
   settingsRoute,
+  remoteSignInRoute,
 ])
 
 export type HistoryKind = 'browser' | 'hash' | { memory: string }

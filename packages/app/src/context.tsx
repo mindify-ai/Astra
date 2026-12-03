@@ -14,6 +14,7 @@ import {
   isPro,
   noTelemetry,
   type Person,
+  type RemoteAccessHost,
   type Session,
   type SshHost,
   type State,
@@ -167,6 +168,11 @@ export interface HostCapabilities {
   }
   /** Astra Pro through the sync server's Stripe billing (signed in to a sync server). */
   billing?: HostBilling
+  /**
+   * Remote access (Astra Pro): offer this computer's workspace to your phone, or open one of your computers
+   * from a phone, through the sync server (the desktop and mobile apps).
+   */
+  remoteAccess?: RemoteAccessHost
 }
 
 /** Subscribing to Astra Pro and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
