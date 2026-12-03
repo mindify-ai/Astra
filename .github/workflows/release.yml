@@ -6,9 +6,19 @@ on:
   push:
     tags: ["v*"]
 
+# Read-only by default; only the jobs that publish get more.
+permissions:
+  contents: read
+
+# Release builds start from clean toolchains and no caches, so a poisoned cache from another run can't reach
+# the installers. Keep RUST_TOOLCHAIN in step with rust-toolchain.toml (it overrides any other toolchain, so targets must be added to this one).
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+
 jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
+    permissions: { contents: write } # tauri-action creates the draft release and uploads installers
     strategy:
       fail-fast: false
       matrix:
@@ -19,16 +29,15 @@ jobs:
           - { name: Linux, os: ubuntu-22.04, args: "" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: apps/desktop/src-tauri }
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, package-manager-cache: false }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}", targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
       - run: pnpm install --frozen-lockfile
       # macOS signing. Tauri treats an empty APPLE_* variable as set: an empty APPLE_SIGNING_IDENTITY overrides
       # the ad-hoc identity ("-") in tauri.conf.json, and the app ships with no sealed bundle signature, which
@@ -113,35 +122,38 @@ jobs:
     name: Android
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: android-actions/setup-android@v3
       - run: sdkmanager "ndk;27.0.12077973"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
-          { targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android" }
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: "aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
       - name: Build APK
         env: { NDK_HOME: "${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973" }
         working-directory: apps/desktop
         run: pnpm tauri android init --ci && pnpm tauri android build --apk --ci
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: android, path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk }
 
   ios:
     name: iOS
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}", targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
       - name: Build for the simulator (device builds need APPLE_DEVELOPMENT_TEAM)
         working-directory: apps/desktop
@@ -153,7 +165,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: read, packages: write }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }

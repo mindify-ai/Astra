@@ -2,6 +2,7 @@ export * from './actions'
 export * from './agentSecrets'
 export * from './auth'
 export * from './billing'
+export * from './commandLine'
 export { type FileEntry, type FilesHost, HIDDEN_DIRS, memoryFiles, relativeSegments } from './files'
 export * from './git'
 export {

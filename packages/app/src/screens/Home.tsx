@@ -6,6 +6,7 @@ import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
+import { GettingStartedCard } from './Guide'
 
 const rowLink = 'flex flex-col gap-0.5 border-b border-line-subtle py-3 text-ink no-underline'
 const selectCls = 'h-8 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink'
@@ -101,6 +102,8 @@ export function Home() {
         <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
           Give one goal to every agent you have connected, from any vendor or harness.
         </p>
+
+        <GettingStartedCard />
 
         <form
           className="mt-8 flex flex-col rounded-sm border border-line-strong bg-surface-raised"

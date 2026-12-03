@@ -6,9 +6,12 @@ import {
   type CommandPolicy,
   connectAgent,
   defaultRunner,
+  formatCommandLine,
   type Id,
+  parseCommandLine,
   type RunnerNode,
   runnerNodes,
+  speaksAcp,
   testAgent,
   VIORANT_RUN_KEY,
   viorantEndpointProblem,
@@ -41,6 +44,12 @@ const sections: { title: string; category: AgentConnection['category'][] }[] = [
 ]
 
 const defaultAdapter = (a: AgentConnection): Adapter => {
+  if (a.adapter?.type === 'acp' || a.adapter?.type === 'command') {
+    // Read back through the parser, so empty arguments a stray space left are dropped when it is saved again,
+    // and an ACP server saved as a plain command (`opencode acp`) is shown, and saved, as ACP.
+    const { command, args } = parseCommandLine(formatCommandLine(a.adapter.command, a.adapter.args))
+    return { type: speaksAcp(command, args) ? 'acp' : a.adapter.type, command, args }
+  }
   if (a.adapter) return a.adapter
   if (a.category === 'local') return { type: 'builtin', provider: 'auto', model: null }
   if (a.transport.toLowerCase().includes('endpoint') || a.transport.toLowerCase().includes('url'))
@@ -114,6 +123,12 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const nodes = useRunnerOptions(agent.nodeId)
   const [name, setName] = useState(agent.name)
   const [adapter, setAdapter] = useState<Adapter>(() => defaultAdapter(agent))
+  // The command line as typed (spaces and all); the adapter holds it parsed.
+  const [commandLine, setCommandLine] = useState(() =>
+    adapter.type === 'acp' || adapter.type === 'command'
+      ? formatCommandLine(adapter.command, adapter.args)
+      : '',
+  )
   // Until you pick one: where it runs now, else the default (nodes may arrive after the form opens).
   const [picked, setNodeId] = useState<Id | null>(null)
   const nodeId = picked ?? (nodes.length === 0 ? null : (agent.nodeId ?? defaultRunner(state, client.nodeId)))
@@ -287,20 +302,37 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         </>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
-        <Field label={adapter.type === 'acp' ? 'Command (Agent Client Protocol)' : 'Command'}>
-          {(id) => (
-            <TextInput
-              id={id}
-              mono
-              value={[adapter.command, ...adapter.args].join(' ')}
-              placeholder="my-agent --stdio"
-              onChange={(e) => {
-                const [command = '', ...args] = e.target.value.split(' ')
-                setAdapter({ ...adapter, command, args })
-              }}
-            />
-          )}
-        </Field>
+        <>
+          <Field label="Command">
+            {(id) => (
+              <TextInput
+                id={id}
+                mono
+                value={commandLine}
+                placeholder={adapter.type === 'acp' ? 'opencode acp' : 'my-agent --once'}
+                onChange={(e) => {
+                  setCommandLine(e.target.value)
+                  const { command, args } = parseCommandLine(e.target.value)
+                  // An ACP server can only be spoken to over ACP.
+                  const type = speaksAcp(command, args) ? 'acp' : adapter.type
+                  setAdapter({ type, command, args })
+                }}
+              />
+            )}
+          </Field>
+          <Field label="Speaks">
+            {(id) => (
+              <Select
+                id={id}
+                value={adapter.type}
+                onChange={(e) => setAdapter({ ...adapter, type: e.target.value as 'acp' | 'command' })}
+              >
+                <option value="acp">Agent Client Protocol (a session over stdio)</option>
+                <option value="command">Plain command (the prompt on stdin, once per message)</option>
+              </Select>
+            )}
+          </Field>
+        </>
       ) : null}
       {adapter.type === 'builtin' ? (
         <>

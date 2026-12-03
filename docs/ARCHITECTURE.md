@@ -129,10 +129,13 @@ commands.
     endpoint, so the runner treats it as untrusted: both a run and the check refuse anything but
     `https://<name>.agents.viorant.io` on the default port, with no user info, query or fragment, and send with
     redirects off (`check_endpoint` in `adapters/viorant.rs`). The Connect screen explains a refused endpoint.
-  - **Custom command**: prompt on stdin, text on stdout.
+  - **Custom command**: prompt on stdin, text on stdout. A command line that starts an ACP server
+    (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
+    plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
   - **Built-in Astra agent.**
 - **Isolation.**
-  - Each mission agent works in its own git worktree on `astra/<slug>`.
+  - Each mission agent works in its own git worktree on `astra/<slug>`. A mission whose slug another mission
+    on the repository already uses gets `astra/<slug>-2`, `-3`, and so on: git checks a branch out only once.
   - Race entrants get `-a`, `-b`, and so on.
   - Losing branches are kept after a merge.
 - **Orchestration.**

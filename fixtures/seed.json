@@ -160,7 +160,11 @@
       "vendor": "OPEN SOURCE",
       "category": "codingAgent",
       "transport": "CLI on this machine",
-      "adapter": null,
+      "adapter": {
+        "type": "acp",
+        "command": "opencode",
+        "args": ["acp"]
+      },
       "runsOn": "local",
       "nodeId": null,
       "commandPolicy": "askMe",

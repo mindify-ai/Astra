@@ -1,6 +1,6 @@
 [package]
 name = "astra-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Astra — every agent, one workspace (desktop, iOS and Android shell)"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"

@@ -80,8 +80,14 @@ fn resolve_with(
     if command.is_empty() {
         return Err("no command configured".into());
     }
+    // Empty arguments are what a stray space in the Connect form's command line leaves; no agent wants one.
+    let args: Vec<String> = args
+        .iter()
+        .filter(|a| !a.trim().is_empty())
+        .cloned()
+        .collect();
     if let Some(path) = find(command) {
-        return Ok((path, args.to_vec()));
+        return Ok((path, args));
     }
     let Some((_, package)) = KNOWN_BRIDGES.iter().find(|(name, _)| *name == command) else {
         return Err(format!("`{command}` was not found on PATH"));
@@ -92,8 +98,23 @@ fn resolve_with(
         ));
     };
     let mut argv = vec!["-y".to_string(), (*package).to_string()];
-    argv.extend(args.iter().cloned());
+    argv.extend(args);
     Ok((npx, argv))
+}
+
+/// Whether `command args` starts an Agent Client Protocol server rather than a one-shot command: a known
+/// bridge, a `*-acp` program, `opencode acp`, or an `--acp`/`--experimental-acp` flag. An agent set up as a plain
+/// command with one of these would get the prompt as JSON-RPC input and fail, so it runs as ACP instead.
+pub fn speaks_acp(command: &str, args: &[String]) -> bool {
+    let program = Path::new(command.trim())
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mut args = args.iter().map(|a| a.trim()).filter(|a| !a.is_empty());
+    program.ends_with("-acp")
+        || KNOWN_BRIDGES.iter().any(|(name, _)| *name == program)
+        || (program == "opencode" && args.clone().next() == Some("acp"))
+        || args.any(|a| a == "--acp" || a == "--experimental-acp")
 }
 
 /// A child in its own process group; the whole group is killed when this is dropped.
@@ -214,5 +235,28 @@ mod resolve_tests {
         let e = resolve_with("my-agent", &[], found(&["npx"])).unwrap_err();
         assert_eq!(e, "`my-agent` was not found on PATH");
         assert!(resolve_with(" ", &[], found(&["npx"])).is_err());
+    }
+
+    #[test]
+    fn empty_arguments_are_dropped() {
+        let args = vec!["acp".to_string(), String::new(), " ".to_string()];
+        let (_, a) = resolve_with("opencode", &args, found(&["opencode"])).unwrap();
+        assert_eq!(a, vec!["acp".to_string()]);
+    }
+
+    #[test]
+    fn acp_servers_are_recognised_by_their_command_line() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(speaks_acp("opencode", &args(&["acp"])));
+        assert!(speaks_acp(
+            "/Users/me/.opencode/bin/opencode",
+            &args(&["", "acp"])
+        ));
+        assert!(speaks_acp("gemini", &args(&["--experimental-acp"])));
+        assert!(speaks_acp("codex-acp", &[]));
+        assert!(speaks_acp("claude-code-acp", &[]));
+        assert!(!speaks_acp("opencode", &args(&["run"])));
+        assert!(!speaks_acp("python", &args(&["agent.py", "acp"])));
+        assert!(!speaks_acp("my-agent", &[]));
     }
 }

@@ -118,6 +118,9 @@ function AppMenu() {
           >
             Settings
           </Link>
+          <Link role="menuitem" to="/guide" className={item} onClick={() => setOpen(false)}>
+            Getting started
+          </Link>
           {host.account && !host.account.person ? (
             <Link
               role="menuitem"

@@ -34,7 +34,7 @@ gcloud storage buckets update gs://YOUR_PROJECT-astra-tfstate --versioning
 cp backend.hcl.example backend.hcl && cp terraform.tfvars.example terraform.tfvars
 ```
 
-**3. Apply.** The first apply runs the relay with a placeholder image until CI deploys the real one.
+**3. Apply.** The first apply runs the relay with a placeholder image until the first deploy (step 6) replaces it.
 
 ```bash
 terraform init -backend-config=backend.hcl
@@ -49,19 +49,37 @@ minutes.
 terraform output load_balancer_ip
 ```
 
-**5. GitHub variables.** Copy every entry of this output into the repository's **Settings → Secrets and variables →
-Actions → Variables**: `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_IMAGE_REPO`,
-`GCP_RELAY`, `GCP_WEB_BUCKET`, `GCP_URL_MAP` and `ASTRA_RELAY_URL`. None of them is a secret; deploys use Workload
-Identity Federation, so no keys exist.
+**5. Deploy values.** The deploy below reads the project, region, image repository, relay service, web bucket, URL
+map and relay URL from this output (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_IMAGE_REPO`, `GCP_RELAY`, `GCP_WEB_BUCKET`,
+`GCP_URL_MAP`, `ASTRA_RELAY_URL`). None of them is a secret.
 
 ```bash
 terraform output github_actions_variables
 ```
 
-**6. Deploy.** Run **Deploy to GCP** by hand from the Actions tab, on `main`. After that, every push to `main` that
-changes the app (`crates/`, `apps/web/`, `packages/`, `fixtures/`, `Cargo.*` or `pnpm-lock.yaml`) deploys on its own.
-`.github/workflows/deploy-gcp.yml` builds the relay image, rolls it out to Cloud Run, builds the web app against
-`ASTRA_RELAY_URL`, uploads it and invalidates the CDN.
+**6. Deploy.** There is no deploy workflow in this repository; roll out from a machine signed in with `gcloud`, at the
+repository root, with the values above exported as shell variables:
+
+```bash
+# Relay → Cloud Run
+gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
+tag="$GCP_IMAGE_REPO/astra-server:$(git rev-parse HEAD)"
+docker build -f crates/astra-server/Dockerfile -t "$tag" . && docker push "$tag"
+gcloud run deploy "$GCP_RELAY" --image "$tag" --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --quiet
+
+# Web → Cloud Storage + CDN
+VITE_ASTRA_RELAY_URL="$ASTRA_RELAY_URL" pnpm --filter @astra/web build
+(cd apps/web/dist && gcloud storage rsync . "gs://$GCP_WEB_BUCKET" --recursive \
+  --delete-unmatched-destination-objects --cache-control="public, max-age=31536000, immutable")
+for f in index.html sw.js manifest.webmanifest favicon.svg favicon.ico; do
+  gcloud storage objects update "gs://$GCP_WEB_BUCKET/$f" --cache-control="no-cache"
+done
+gcloud compute url-maps invalidate-cdn-cache "$GCP_URL_MAP" --path "/*" --async --project "$GCP_PROJECT_ID"
+```
+
+Hashed assets are immutable; the shell, service worker and manifest must always revalidate. The Terraform still
+creates a Workload Identity Federation provider and deploy service account, so a CI deploy can be added back later
+without keys.
 
 ## Optional: GitHub sign-in
 

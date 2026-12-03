@@ -1,0 +1,104 @@
+# Getting started with Astra
+
+This guide takes you from a first launch to your first merged result in about fifteen minutes. The app has the same
+guide built in: open **Getting started** from the command palette (⌘K, or Ctrl K on Windows and Linux) or from
+Settings. On Home, a card shows how far you've got and the next step to take. Steps tick themselves off as you do
+them, on any device, because they are read from your workspace rather than from a checklist.
+
+## Before you start
+
+- **Desktop app** (macOS, Windows, Linux): agents run on your machine and their keys stay there. Install it, or
+  run it from source with `pnpm --filter @astra/desktop app:dev`.
+- **Web app**: with no relay configured (`pnpm dev`), it opens a demo workspace in your browser, so you can try
+  everything without connecting anything. Signed in to a relay, agents run on a runner node (the desktop app or
+  `astrad`).
+- **Phones** (iOS, Android) show the same workspace, so you can follow missions and approve commands away from
+  your desk.
+
+## 1. Add a repository
+
+Agents work on a real repository. Astra never copies your code anywhere: each agent gets its own git worktree on
+the machine that runs it.
+
+1. On Welcome, choose **Continue with GitHub** to pick one of your repositories, or **Open a local folder**.
+2. Astra detects the default branch. Missions branch from it.
+3. Switch repositories at any time from the selector in the top bar.
+
+## 2. Connect an agent
+
+Astra runs agents from any vendor or harness side by side: Claude Code, Codex, Gemini CLI, LangGraph, a local
+model (Ollama, LM Studio, llama.cpp), or your own command.
+
+1. Open **Connect agents** and pick an agent from the catalog.
+2. Choose where it runs: this machine, or a runner node on a server.
+3. Choose when it may run commands: **Ask me**, **Ask anyone who can steer**, or **Run without asking**.
+
+Connect two or more agents to split work between them or race them against each other.
+
+## 3. Start your first mission
+
+A mission is one goal you give your agents. Astra plans it, gives each agent a role (planner, builder, tester,
+reviewer, writer), and tracks everything in one thread.
+
+1. On Home, describe the goal in plain words, as you would to a teammate.
+2. Pick **Split the work** to divide it between agents, or **Race** to have each one attempt the whole goal.
+3. Press **Start mission**, or ⌘ Enter (Ctrl Enter) from the goal box. **More options** opens the full launch
+   screen, where you choose the team and the base branch.
+
+Start small: a bug fix or a focused feature shows you the whole loop in a few minutes.
+
+## 4. Steer an agent
+
+You stay in charge while agents work. A message in the thread changes course without starting over.
+
+1. Open the mission thread and watch each agent post its plan and log.
+2. Type `@` to address one agent, or write to all of them.
+3. Type `/btw` to ask a side question without interrupting the work.
+
+The **Map** view shows every agent, task and dependency of a mission at a glance.
+
+## 5. Approve or deny a command
+
+Agents ask before they run anything you have not allowed. Requests wait under **Needs you** until someone who may
+decide answers.
+
+1. Find the request on Home under **Needs you**, or in the mission thread.
+2. Read the command the agent wants to run.
+3. Press **Approve** to let it run, or **Deny** and tell the agent what to do instead.
+
+## 6. Review and merge the result
+
+When agents finish, you compare their results, read the diff and the test checks, and merge the one you want.
+
+1. Open the review. A raced mission shows each result side by side, with the reviewer agent's pick marked.
+2. Open the code review to read the diff file by file and comment on lines.
+3. Press **Merge** on the result you want, or request changes.
+
+The **Git** screen shows branches, pull requests and conflicts for everything your agents touched.
+
+## Words worth knowing
+
+| Term           | Meaning                                                                            |
+| -------------- | ---------------------------------------------------------------------------------- |
+| Mission        | One goal for your agents, on one repository and branch.                            |
+| Split the work | Agents take roles (plan, build, test, review) and share the goal.                  |
+| Race           | Each agent attempts the whole goal; you pick the best result.                      |
+| Steer          | Message agents mid-mission to change course without starting over.                 |
+| Needs you      | Approvals and choices waiting on you, on every device.                             |
+| Runner node    | The machine that runs agents and keeps their keys: the desktop app, or `astrad`.   |
+| Relay          | The sync server (`astra-server`). It passes ops between devices and holds no keys. |
+
+## Shortcuts
+
+| Action                                  | macOS  | Windows and Linux |
+| --------------------------------------- | ------ | ----------------- |
+| Go to anything, run any action          | ⌘K     | Ctrl K            |
+| Start the mission you are typing        | ⌘ ↵    | Ctrl Enter        |
+| Open Settings                           | ⌘,     | Ctrl ,            |
+| Show or hide the terminal (desktop app) | Ctrl ` | Ctrl `            |
+
+## Next
+
+- Add a server as a runner node: see _Full stack locally_ in the [README](../README.md).
+- Host the relay and web app yourself: [DEPLOY-GCP.md](DEPLOY-GCP.md).
+- How it all works: [ARCHITECTURE.md](ARCHITECTURE.md).

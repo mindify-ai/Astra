@@ -104,6 +104,13 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
             command: command.clone(),
             args: args.clone(),
         }),
+        // Saved as a plain command, but it is an ACP server (`opencode acp`): speak ACP to it.
+        Adapter::Command { command, args } if crate::process::speaks_acp(command, args) => {
+            Box::new(acp::AcpAdapter {
+                command: command.clone(),
+                args: args.clone(),
+            })
+        }
         Adapter::Command { command, args } => Box::new(command::CommandAdapter {
             command: command.clone(),
             args: args.clone(),

@@ -1,0 +1,106 @@
+name: Security
+
+# Dependency advisories, leaked credentials and static analysis. Runs on every pull request and push to main, and
+# weekly so new advisories against unchanged code still surface.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-audit:
+    name: Rust advisories (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-audit }
+      # Fails on known vulnerabilities. Unmaintained or yanked crates are reported as warnings.
+      - name: Workspace (relay, runner, core)
+        run: cargo audit --file Cargo.lock
+      - name: Desktop and mobile shell
+        run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+
+  node-audit:
+    name: npm advisories (pnpm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      # Reads pnpm-lock.yaml only; nothing is installed or run.
+      - run: pnpm audit --audit-level high
+
+  secrets:
+    name: Leaked credentials (TruffleHog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0, persist-credentials: false }
+      # Scans the commits in the push or pull request (the whole history on schedule or manual runs) and fails on
+      # credentials TruffleHog verifies as live, so placeholder tokens in tests and docs don't trip it.
+      - uses: trufflesecurity/trufflehog@v3.100.1
+        with: { extra_args: --results=verified }
+
+  workflows:
+    name: Workflow security (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      # Script injection, excessive permissions, credential persistence, cache poisoning and unpinned actions in
+      # .github/workflows. Rules are configured in .github/zizmor.yml.
+      - run: pipx run zizmor==1.33.1 --offline --min-severity medium .
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, rust, actions]
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+        with: { category: "/language:${{ matrix.language }}" }
+
+  dependency-review:
+    name: New dependencies (pull requests)
+    # Needs the repository's dependency graph (Settings → Advanced Security → Dependency graph). Once it is on, set
+    # the repository variable DEPENDENCY_REVIEW to "true". Until then the audits above cover the lockfiles.
+    if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/dependency-review-action@v4
+        with: { fail-on-severity: high }

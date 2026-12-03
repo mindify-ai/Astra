@@ -1,0 +1,6 @@
+# Pin Rust so local runs and CI format and lint the same way. Bump deliberately: update `channel` here and
+# `toolchain` in .github/workflows/*.yml together, then run `cargo fmt --all` and clippy.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

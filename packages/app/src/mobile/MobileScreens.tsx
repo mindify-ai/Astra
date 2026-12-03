@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
+import { GettingStartedCard } from '../screens/Guide'
 import { useNeedsYou } from '../screens/Home'
 import { checksStatus, resultsOf, useVerdict } from '../screens/Review'
 import {
@@ -96,6 +97,7 @@ export function MobileHome() {
         <Eyebrow>Welcome back, {me?.name}</Eyebrow>
         <h1 className="m-0 text-display-sm uppercase">Start a mission.</h1>
       </div>
+      <GettingStartedCard mobile />
       <form
         className="flex flex-col rounded-sm border border-line-strong bg-surface-raised"
         onSubmit={(e) => {

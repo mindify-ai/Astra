@@ -1,5 +1,5 @@
 import { demoSeed, MockAuth, MockClient, MockGithub, type Session, starterSeed } from '@astra/client'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AstraApp, type HostAccount } from '../src'
@@ -33,6 +33,54 @@ describe('attaching agents to runner nodes', () => {
     expect(await screen.findByRole('button', { name: 'Claude Code' })).toBeTruthy()
     expect(screen.getByText(/No runner node has joined this workspace yet/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Connect agent' })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('command agents on the Connect screen', () => {
+  it('shows an ACP server saved as a plain command as ACP, and saves it that way', async () => {
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'agent' && e.id === 'a-opencode'
+          ? { ...e, adapter: { type: 'command' as const, command: 'opencode', args: ['acp', ''] } }
+          : e,
+      ),
+    }
+    const client = new MockClient({ seed, latency: 0, nodeId: 'n-mark-desktop' })
+    render(<AstraApp client={client} platform="mac" history={{ memory: '/setup/agents' }} />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'OpenCode' }))
+    expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe('opencode acp')
+    expect((screen.getByLabelText('Speaks') as HTMLSelectElement).value).toBe('acp')
+    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    await waitFor(() => expect(client.getState().agents['a-opencode']?.status).toBe('connected'))
+    expect(client.getState().agents['a-opencode']?.adapter).toEqual({
+      type: 'acp',
+      command: 'opencode',
+      args: ['acp'],
+    })
+  })
+
+  it('keeps what you type, spaces and all, and switches to ACP for an ACP server', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
+    render(<AstraApp client={client} platform="mac" history={{ memory: '/setup/agents' }} />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Custom command' }))
+    await user.selectOptions(screen.getByLabelText('Speaks'), 'command')
+    const input = screen.getByLabelText('Command') as HTMLInputElement
+    await user.clear(input)
+    await user.type(input, 'gemini  --experimental-acp ')
+    expect(input.value).toBe('gemini  --experimental-acp ')
+    expect((screen.getByLabelText('Speaks') as HTMLSelectElement).value).toBe('acp')
+    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    await waitFor(() => expect(client.getState().agents['a-custom']?.status).toBe('connected'))
+    expect(client.getState().agents['a-custom']?.adapter).toEqual({
+      type: 'acp',
+      command: 'gemini',
+      args: ['--experimental-acp'],
+    })
   })
 })
 
