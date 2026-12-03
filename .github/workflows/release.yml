@@ -1,8 +1,15 @@
 name: Release apps
 
 # Builds installers for every platform. Run by hand, or push a tag like v0.1.0.
+# Every run uploads the installers as workflow artifacts: open the run in the Actions tab and download them under
+# "Artifacts" (kept 30 days). A tag also attaches the desktop installers to a draft GitHub release.
 on:
   workflow_dispatch:
+    inputs:
+      macos_signing:
+        description: Sign the macOS app with the Developer ID secrets (off = ad-hoc signed test build)
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
@@ -23,10 +30,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-latest, args: "--target aarch64-apple-darwin" }
-          - { name: macOS (Intel), os: macos-latest, args: "--target x86_64-apple-darwin" }
-          - { name: Windows, os: windows-latest, args: "" }
-          - { name: Linux, os: ubuntu-22.04, args: "" }
+          - { name: macOS (Apple silicon), artifact: macos-arm64, os: macos-latest, args: "--target aarch64-apple-darwin" }
+          - { name: macOS (Intel), artifact: macos-x64, os: macos-latest, args: "--target x86_64-apple-darwin" }
+          - { name: Windows, artifact: windows, os: windows-latest, args: "" }
+          - { name: Linux, artifact: linux, os: ubuntu-22.04, args: "" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -53,7 +60,13 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Empty on tag pushes, which always sign.
+          MACOS_SIGNING: ${{ inputs.macos_signing }}
         run: |
+          if [ "$MACOS_SIGNING" = "false" ]; then
+            echo "::warning::macOS signing turned off for this run: the app is ad-hoc signed."
+            exit 0
+          fi
           put() { { echo "$1<<__ASTRA_EOF__"; printenv "$1"; echo "__ASTRA_EOF__"; } >> "$GITHUB_ENV"; }
           if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
             put APPLE_CERTIFICATE; put APPLE_CERTIFICATE_PASSWORD; put APPLE_SIGNING_IDENTITY
@@ -117,6 +130,19 @@ jobs:
           if [ "${ASTRA_MAC_SIGNED:-}" = "1" ] && [ -n "${APPLE_ID:-}" ]; then
             spctl --assess --type execute --verbose=2 "$app"
           fi
+      # Installers only: a zipped .app loses its executable bits and symlinks, so macOS ships as the .dmg.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.artifact }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            apps/desktop/src-tauri/target/**/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi
+            apps/desktop/src-tauri/target/**/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/**/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/**/release/bundle/rpm/*.rpm
+            apps/desktop/src-tauri/target/**/release/bundle/appimage/*.AppImage
 
   android:
     name: Android
@@ -127,6 +153,8 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: android-actions/setup-android@v3
+        # The default also asks for the "tools" package, which the SDK no longer has, and sdkmanager fails.
+        with: { packages: platform-tools }
       - run: sdkmanager "ndk;27.0.12077973"
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -140,8 +168,36 @@ jobs:
         env: { NDK_HOME: "${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973" }
         working-directory: apps/desktop
         run: pnpm tauri android init --ci && pnpm tauri android build --apk --ci
+      # Gradle leaves the release APK unsigned, and Android refuses to install that. Sign it with the release
+      # keystore when the ANDROID_KEYSTORE secrets exist (base64 .jks or .keystore, its password, the key alias);
+      # otherwise with a key made for this run, which installs fine but can't update a build signed with another key.
+      - name: Sign APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/astra.keystore"
+          if [ -n "$ANDROID_KEYSTORE" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            printenv ANDROID_KEYSTORE | base64 --decode > "$keystore"
+            pass="$ANDROID_KEYSTORE_PASSWORD"; alias="$ANDROID_KEY_ALIAS"
+          else
+            echo "::warning::No ANDROID_KEYSTORE secrets: the APK is signed with a key made for this run."
+            pass=$(openssl rand -hex 16); alias=astra
+            keytool -genkeypair -keystore "$keystore" -storepass "$pass" -keypass "$pass" -alias "$alias" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Astra test build" -noprompt
+          fi
+          apksigner=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -n1)apksigner
+          mkdir -p "$RUNNER_TEMP/apk"
+          find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | while read -r apk; do
+            out="$RUNNER_TEMP/apk/$(basename "${apk%-unsigned.apk}").apk"
+            "$apksigner" sign --ks "$keystore" --ks-pass "pass:$pass" --ks-key-alias "$alias" --out "$out" "$apk"
+            "$apksigner" verify "$out"
+          done
+          rm -f "$keystore"
       - uses: actions/upload-artifact@v6
-        with: { name: android, path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk }
+        with: { name: android, path: "${{ runner.temp }}/apk/*.apk", retention-days: 30, if-no-files-found: error }
 
   ios:
     name: iOS
@@ -157,8 +213,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build for the simulator (device builds need APPLE_DEVELOPMENT_TEAM)
         working-directory: apps/desktop
-        env: { APPLE_DEVELOPMENT_TEAM: "${{ secrets.APPLE_TEAM_ID }}" }
-        run: pnpm tauri ios init --ci && pnpm tauri ios build --target aarch64-sim --ci
+        env: { APPLE_TEAM_ID: "${{ secrets.APPLE_TEAM_ID }}" }
+        # Tauri rejects an empty APPLE_DEVELOPMENT_TEAM, so set it only when the secret exists.
+        run: |
+          if [ -n "$APPLE_TEAM_ID" ]; then export APPLE_DEVELOPMENT_TEAM="$APPLE_TEAM_ID"; fi
+          pnpm tauri ios init --ci && pnpm tauri ios build --target aarch64-sim --ci
+      # A tarball keeps the .app's executable bits. Drag the extracted Astra.app onto a booted simulator.
+      - name: Package the simulator app
+        run: |
+          set -euo pipefail
+          app=$(find apps/desktop/src-tauri/gen/apple/build -type d -name '*.app' -path '*sim*' | head -n1)
+          [ -n "$app" ] || { echo "::error::No simulator .app found"; exit 1; }
+          tar -czf "$RUNNER_TEMP/astra-ios-simulator.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
+      - uses: actions/upload-artifact@v6
+        with: { name: ios-simulator, path: "${{ runner.temp }}/astra-ios-simulator.tar.gz", retention-days: 30 }
 
   server-image:
     name: Server container
@@ -175,4 +243,5 @@ jobs:
           context: .
           file: crates/astra-server/Dockerfile
           push: ${{ github.ref_type == 'tag' }}
-          tags: ghcr.io/${{ github.repository_owner }}/astra-server:${{ github.ref_name }}
+          # Branch names can hold "/", which an image tag can't; untagged runs only build, so the commit is enough.
+          tags: ghcr.io/${{ github.repository_owner }}/astra-server:${{ github.ref_type == 'tag' && github.ref_name || github.sha }}

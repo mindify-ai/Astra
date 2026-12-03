@@ -134,6 +134,13 @@ permission requests to approvals, confine file and terminal access to the worktr
 `{verb, target}`. Then add a seed or connect row (an `agent` entity with `category` and `transport`) so it shows
 on the Connect screen.
 
+**New hardware preview (CAD/EDA).** Previews live in `packages/app/src/preview/`: map the extension in
+`formats.ts`, write a pure parser (text in, plain data out, throws a readable error), a view built on
+`PreviewFrame`, and a case in `Preview.tsx`. Draw with token classes (`stroke-warning`, `fill-chart-3`), never
+hex; a WebGL view reads tokens with `getComputedStyle`. Heavy libraries go behind `lazy()` like `MeshViewer`.
+Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
+`samples.ts` and tests to `packages/app/test/preview.test.tsx`.
+
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface
 that has a mock.
