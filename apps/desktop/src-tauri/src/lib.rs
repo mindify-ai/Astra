@@ -668,6 +668,8 @@ fn oauth_loopback(app: AppHandle) -> Result<u16, String> {
             serde_json::json!({ "port": port, "query": query }),
         );
         if let Some(w) = app.get_webview_window("main") {
+            // Mobile windows can't be minimized, and the method doesn't exist there.
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
