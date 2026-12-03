@@ -250,6 +250,13 @@ export function CommandPalette() {
         keywords: 'files source edit explorer',
         run: go('/code'),
       },
+      {
+        id: 'thermal',
+        group: 'Go to',
+        label: 'Thermal design',
+        keywords: 'fluid heat simulation cfd flow temperature lighten lightweight heat sink physics',
+        run: go('/thermal'),
+      },
     )
     if (cm) {
       const p = { missionId: cm.id }

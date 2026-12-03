@@ -8,7 +8,7 @@ import {
   type RouterHistory,
   useNavigate,
 } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useAstraState, usePlatform } from './context'
 import { MobileGpu, MobileRobotics } from './mobile/MobileRobotics'
 import {
@@ -222,6 +222,19 @@ const gpuRoute = createRoute({
   component: () => <Adaptive desktop={<Gpu />} mobile={<MobileGpu />} />,
 })
 
+// Loaded on demand: the solver and its screen stay out of the first download.
+const Thermal = lazy(() => import('./screens/Thermal').then((m) => ({ default: m.Thermal })))
+const MobileThermal = lazy(() => import('./screens/Thermal').then((m) => ({ default: m.MobileThermal })))
+const thermalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/thermal',
+  component: () => (
+    <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
+      <Adaptive desktop={<Thermal />} mobile={<MobileThermal />} />
+    </Suspense>
+  ),
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -249,6 +262,7 @@ const routeTree = rootRoute.addChildren([
   remotesRoute,
   roboticsRoute,
   gpuRoute,
+  thermalRoute,
   settingsRoute,
 ])
 

@@ -92,6 +92,9 @@ function AppMenu() {
           <Link role="menuitem" to="/code" className={item} onClick={() => setOpen(false)}>
             Code editor
           </Link>
+          <Link role="menuitem" to="/thermal" className={item} onClick={() => setOpen(false)}>
+            Thermal design
+          </Link>
           <button
             type="button"
             role="menuitem"

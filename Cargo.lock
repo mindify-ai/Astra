@@ -189,6 +189,7 @@ name = "astra-llm"
 version = "0.2.0"
 dependencies = [
  "astra-biosim",
+ "astra-thermal",
  "async-trait",
  "bytes",
  "futures",
@@ -260,6 +261,7 @@ version = "0.2.0"
 dependencies = [
  "astra-llm",
  "astra-protocol",
+ "astra-thermal",
  "async-trait",
  "chrono",
  "futures",
@@ -343,6 +345,23 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "astra-thermal"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "astra-thermal-wasm"
+version = "0.2.0"
+dependencies = [
+ "astra-thermal",
+ "serde_json",
 ]
 
 [[package]]

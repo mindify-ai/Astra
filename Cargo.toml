@@ -12,6 +12,8 @@ members = [
   "crates/astra-server",
   "crates/astra-remote",
   "crates/astra-gpu",
+  "crates/astra-thermal",
+  "crates/astra-thermal-wasm",
 ]
 # apps/desktop/src-tauri is a separate workspace-less crate built by the Tauri CLI
 # (it needs webkit2gtk on Linux, so it is not part of the default `cargo test`).
@@ -30,6 +32,10 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# The solver is a tight numeric loop: unoptimised, its tests take minutes instead of seconds.
+[profile.dev.package.astra-thermal]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -46,6 +52,7 @@ astra-node = { path = "crates/astra-node", default-features = false }
 astra-server = { path = "crates/astra-server" }
 astra-remote = { path = "crates/astra-remote" }
 astra-gpu = { path = "crates/astra-gpu" }
+astra-thermal = { path = "crates/astra-thermal" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -88,3 +95,11 @@ base64 = "0.23"
 getrandom = "0.4"
 url = "2"
 bytes = "1"
+
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+
+[profile.wasm.package.astra-thermal]
+opt-level = 3

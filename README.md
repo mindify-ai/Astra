@@ -14,6 +14,8 @@ them with your team, approve what they run, and merge the result.
   [docs/SIMULATION.md](docs/SIMULATION.md).
 - **Robotics and GPUs:** read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
   simulation and training missions; rent a GPU from Lambda, Google Cloud or Glows.AI and attach it as a runner node.
+- **Thermal design:** a small fluid and heat solver for lightweight parts, for people (a screen) and for agents
+  (a tool). See [docs/THERMAL.md](docs/THERMAL.md).
 
 New here? Start with [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md), a step-by-step tour from first launch
 to your first merge (the app has the same guide built in). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the sync
@@ -144,11 +146,13 @@ now.
 | `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                          |
 | `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                       |
 | `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                          |
+| `packages/thermal`                          | The fluid and heat solver as WebAssembly, for the Thermal design screen                     |
 | `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`    |
+| `crates/astra-thermal{,-wasm}`              | Fluid and heat solver with lightening; its `astra-thermal` command and browser build        |
 | `infra/gcp`                                 | Terraform for Google Cloud: Cloud Run relay, Cloud SQL, CDN-hosted web app, keyless deploys |
 | `docs/DEPLOY-GCP.md`                        | One-page guide to deploying on Google Cloud                                                 |
 | `docs/SECURITY-REVIEW.md`                   | Security review: findings, their status, and what was checked                               |
-| `fixtures/`                                 | Demo workspace, reducer conformance cases and example models shared by Rust and TypeScript  |
+| `fixtures/`                                 | Demo workspace, conformance cases (reducer, thermal solver) and example models, Rust and TS |
 
 ## Phones
 
