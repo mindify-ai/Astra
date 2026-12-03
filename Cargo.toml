@@ -10,6 +10,7 @@ members = [
   "crates/astrad",
   "crates/astra-server",
   "crates/astra-remote",
+  "crates/astra-gpu",
 ]
 # apps/desktop/src-tauri is a separate workspace-less crate built by the Tauri CLI
 # (it needs webkit2gtk on Linux, so it is not part of the default `cargo test`).
@@ -42,6 +43,7 @@ astra-runtime = { path = "crates/astra-runtime" }
 astra-node = { path = "crates/astra-node", default-features = false }
 astra-server = { path = "crates/astra-server" }
 astra-remote = { path = "crates/astra-remote" }
+astra-gpu = { path = "crates/astra-gpu" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

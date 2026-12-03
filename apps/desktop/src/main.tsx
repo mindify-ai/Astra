@@ -13,6 +13,7 @@ import {
   tauriFiles,
   tauriGit,
   tauriGithub,
+  tauriGpu,
   tauriLoopback,
   tauriSsh,
   tauriTerminal,
@@ -148,6 +149,8 @@ function startNode() {
               agentSecrets: desktop ? tauriAgentSecrets : undefined,
               // A local-only workspace syncs through the one host it is connected to: one SSH host at a time.
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
+              // Cloud GPUs to rent and attach over SSH; the provider keys stay in this machine's keychain.
+              gpu: desktop ? tauriGpu : undefined,
               appVersion: __ASTRA_VERSION__,
             }}
           />

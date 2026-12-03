@@ -63,6 +63,8 @@ export function WithTerminal({ children }: { children: ReactNode }) {
 interface Tab {
   key: number
   cwd: string | null
+  /** Typed into the shell once it starts. */
+  command?: string
 }
 
 /**
@@ -124,11 +126,12 @@ function TerminalDock({
   })
   const right = edge === 'right'
 
-  const add = () => {
-    const tab = { key: next.current++, cwd }
+  const add = (command?: string) => {
+    const tab = { key: next.current++, cwd, command }
     setTabs((t) => [...t, tab])
     setActive(tab.key)
   }
+  const ran = useRef(0)
   const remove = (key: number) => {
     setTabs((t) => {
       const rest = t.filter((x) => x.key !== key)
@@ -138,11 +141,16 @@ function TerminalDock({
     })
   }
 
-  // Opening the dock with no shell starts one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the dock opens
+  // A command sent to the dock runs once, in a shell of its own. Otherwise, opening the dock with no shell
+  // starts one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the dock opens or a command arrives
   useEffect(() => {
-    if (open && tabs.length === 0) add()
-  }, [open])
+    const run = ui.terminalRun
+    if (run && run.id !== ran.current) {
+      ran.current = run.id
+      add(run.command)
+    } else if (open && tabs.length === 0) add()
+  }, [open, ui.terminalRun])
 
   return (
     <section
@@ -192,7 +200,7 @@ function TerminalDock({
             aria-label="New shell"
             title={cwd ? `New shell in ${cwd}` : 'New shell'}
             className="h-7 border-0 bg-transparent px-2 text-ink-muted hover:text-ink"
-            onClick={add}
+            onClick={() => add()}
           >
             +
           </button>
@@ -216,6 +224,7 @@ function TerminalDock({
             key={t.key}
             host={host}
             cwd={t.cwd}
+            command={t.command}
             visible={open && t.key === active}
             onExit={() => remove(t.key)}
           />
@@ -232,11 +241,14 @@ const cssVar = (name: string, fallback: string) =>
 function Shell({
   host,
   cwd,
+  command,
   visible,
   onExit,
 }: {
   host: TerminalHost
   cwd: string | null
+  /** Typed into the shell once it starts, then Enter. */
+  command?: string
   visible: boolean
   onExit: () => void
 }) {
@@ -299,6 +311,7 @@ function Shell({
       observer = new ResizeObserver(refit)
       observer.observe(el.current)
       term.focus()
+      if (command) s.write(`${command}\r`)
     })().catch(() => {
       /* the view could not load (no canvas/fonts); the dock stays usable for other shells */
     })

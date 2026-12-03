@@ -22,6 +22,15 @@
           "url": "https://github.com/*"
         },
         {
+          "url": "https://cloud.lambda.com/api-keys"
+        },
+        {
+          "url": "https://platform.glows.ai/profile"
+        },
+        {
+          "url": "https://cloud.google.com/sdk/docs/install"
+        },
+        {
           "url": "https://*/v1/auth/clerk/begin*"
         },
         {
