@@ -1,0 +1,28 @@
+#!/bin/bash
+# Opens Unreal Editor on Vulkan, with UE_PROJECT (a .uproject) when it is set and no project is given.
+#   unreal-editor [--if-installed] [path/to/Game.uproject] [editor arguments…]
+# --if-installed exits quietly when there is no engine (the session's autostart uses it).
+set -euo pipefail
+
+quiet=false
+if [ "${1:-}" = "--if-installed" ]; then
+  quiet=true
+  shift
+fi
+
+root="${UE_ROOT:-/opt/unreal-engine}"
+editor="${root}/Engine/Binaries/Linux/UnrealEditor"
+if [ ! -x "${editor}" ]; then
+  "${quiet}" && exit 0
+  message="No Unreal Engine at ${root}. Open a terminal and run ue-install to build it from Epic's GitHub repository, or mount a built engine there."
+  echo "${message}" >&2
+  command -v notify-send >/dev/null && notify-send "Unreal Editor" "${message}" || true
+  exit 1
+fi
+
+if [ "$#" -eq 0 ] && [ -n "${UE_PROJECT:-}" ]; then
+  set -- "${UE_PROJECT}"
+fi
+# The editor's own frame pacing decides the frame rate; the display's vsync would cap it below the stream's.
+export __GL_SYNC_TO_VBLANK=0
+exec "${editor}" "$@" -vulkan

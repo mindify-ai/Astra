@@ -367,6 +367,7 @@ fn to_instance(vm: Vm, fallback_user: &str) -> Instance {
         destination,
         detail,
         created_at: vm.creation_timestamp.filter(|t| !t.is_empty()),
+        web: Vec::new(),
     }
 }
 
@@ -556,6 +557,7 @@ impl<C: Cli> Gcloud<C> {
                 destination: None,
                 detail: Some("PROVISIONING".into()),
                 created_at: None,
+                web: Vec::new(),
             },
         })
     }
@@ -855,6 +857,7 @@ mod tests {
                 destination: None,
                 detail: Some("PROVISIONING".into()),
                 created_at: Some("2026-01-02T03:04:05.678-08:00".into()),
+                web: Vec::new(),
             }
         );
     }
@@ -989,6 +992,7 @@ mod tests {
                 destination: Some("me@203.0.113.7".into()),
                 detail: None,
                 created_at: Some("2026-01-02T03:04:05.678-08:00".into()),
+                web: Vec::new(),
             }
         );
         let seen: Vec<Row> = instances

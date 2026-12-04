@@ -234,6 +234,7 @@ fn to_instance(dto: InstanceDto) -> Instance {
         destination,
         detail: (!running && !dto.status.is_empty()).then_some(dto.status),
         created_at: None,
+        web: Vec::new(),
     }
 }
 
@@ -425,6 +426,7 @@ impl Lambda {
             destination: None,
             detail: Some("booting".into()),
             created_at: None,
+            web: Vec::new(),
         }
     }
 
@@ -783,6 +785,7 @@ mod tests {
                 destination: None,
                 detail: Some("booting".into()),
                 created_at: None,
+                web: Vec::new(),
             }
         );
     }

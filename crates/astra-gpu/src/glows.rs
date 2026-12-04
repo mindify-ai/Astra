@@ -22,8 +22,8 @@ use serde_json::{Map, Value, json};
 use crate::http::{self, lenient};
 use crate::{
     Extra, GpuError, Image, Instance, InstanceState, Launch, MAX_ENV_CHARS, MachineKind, Offer,
-    OfferQuery, Provider, Region, Result, Runtime, Source, SourceKind, check_launch, destination,
-    key_parts, sort_offers, valid_image_link,
+    OfferQuery, Provider, Region, Result, Runtime, Source, SourceKind, WebAccess, check_launch,
+    destination, key_parts, sort_offers, valid_image_link,
 };
 
 const BASE_URL: &str = "https://a.glows.ai/sdk/v1";
@@ -334,6 +334,8 @@ struct SshCred {
 struct Access {
     #[serde(deserialize_with = "lenient::string")]
     protocol: String,
+    #[serde(rename = "listenPort", deserialize_with = "lenient::u32")]
+    listen_port: u32,
     #[serde(deserialize_with = "lenient::string")]
     url: String,
 }
@@ -611,6 +613,21 @@ fn ssh_address(url: &str) -> Option<(&str, Option<u16>)> {
     }
 }
 
+/// A published port's address as a page can open it: `http(s)://host[:port][/path]`, with no credentials.
+fn web_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let ok = !authority.is_empty()
+        && !authority.contains('@')
+        && url
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\' | '`'));
+    ok.then(|| url.to_string())
+}
+
 fn state_of(status: &str) -> InstanceState {
     match status {
         "Running" => InstanceState::Running,
@@ -647,6 +664,17 @@ fn to_instance(dto: InstanceDto) -> Option<Instance> {
             let (host, port) = ssh_address(&a.url)?;
             destination(user, host, port)
         });
+    let web = dto
+        .accesses
+        .iter()
+        .filter(|a| running && a.protocol.eq_ignore_ascii_case("http"))
+        .filter_map(|a| {
+            Some(WebAccess {
+                port: u16::try_from(a.listen_port).ok().filter(|p| *p > 0)?,
+                url: web_url(&a.url)?,
+            })
+        })
+        .collect();
     let remark = dto.remark.trim();
     Some(Instance {
         provider: Provider::Glows,
@@ -664,6 +692,7 @@ fn to_instance(dto: InstanceDto) -> Option<Instance> {
         destination,
         detail: (!running && !status.is_empty()).then(|| status.to_string()),
         created_at: created_at(dto.create_time.as_ref()),
+        web,
     })
 }
 
@@ -1699,6 +1728,10 @@ mod tests {
                 destination: Some("root@access.example.com:15692".into()),
                 detail: None,
                 created_at: Some("2024-09-20T05:42:24Z".into()),
+                web: vec![WebAccess {
+                    port: 8888,
+                    url: "https://access.example.com:15693".into(),
+                }],
             }
         );
         let seen: Vec<(&str, InstanceState, Option<&str>, Option<&str>)> = instances
@@ -1845,6 +1878,7 @@ mod tests {
                 destination: None,
                 detail: Some("SchedQueued".into()),
                 created_at: None,
+                web: Vec::new(),
             }
         );
 
@@ -2102,5 +2136,24 @@ mod tests {
 
         let err = client(&server).instances().await.unwrap_err();
         assert_eq!(err.to_string(), "Glows.AI answered HTTP 307.");
+    }
+
+    #[test]
+    fn a_published_port_is_a_plain_web_address_or_nothing() {
+        assert_eq!(
+            web_url(" https://access.example.com:15693/ ").as_deref(),
+            Some("https://access.example.com:15693/")
+        );
+        assert_eq!(
+            web_url("http://10.0.0.2:8080").as_deref(),
+            Some("http://10.0.0.2:8080")
+        );
+        // No credentials in the address, no other schemes, nothing a page would read as markup.
+        assert_eq!(web_url("https://user:pw@access.example.com"), None);
+        assert_eq!(web_url("javascript:alert(1)"), None);
+        assert_eq!(web_url("ssh://access.example.com:22"), None);
+        assert_eq!(web_url("https://"), None);
+        assert_eq!(web_url("https://a.example.com/\"x"), None);
+        assert_eq!(web_url(""), None);
     }
 }

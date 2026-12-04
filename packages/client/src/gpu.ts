@@ -226,6 +226,36 @@ export interface GpuInstance {
   detail: string | null
   /** ISO 8601; null when the provider does not say. */
   createdAt: string | null
+  /** The machine's ports the provider publishes at a web address (Glows.AI's HTTP ports). */
+  web: GpuWebAccess[]
+}
+
+/** A port on a machine that its provider publishes at a web address (`WebAccess` in `astra-gpu`). */
+export interface GpuWebAccess {
+  port: number
+  /** `https://…` where the provider serves it. */
+  url: string
+}
+
+/** Where the desktop viewer reaches a streamed desktop over SSH. */
+export interface DesktopTarget {
+  /** `user@host[:port]`, or a `Host` alias from your SSH config. */
+  destination: string
+  /** The desktop's port on the machine's loopback. */
+  port: number
+  /** A machine Astra rented: its first host key is accepted. */
+  rented: boolean
+}
+
+/** An open port forward to a streamed desktop (`DesktopView` in `astra-remote`). */
+export interface DesktopView {
+  /** Names the forward, for closing it. */
+  id: string
+  /** `http://127.0.0.1:<localPort>/`: the page the viewer shows. */
+  url: string
+  localPort: number
+  /** Whether the desktop answered its health check; false while its session is still starting. */
+  ready: boolean
 }
 
 export interface GpuHost {
@@ -247,6 +277,33 @@ export interface GpuHost {
   launch(request: GpuLaunch): Promise<GpuInstance>
   /** Terminates a machine for good: its disk is deleted and billing stops. */
   terminate(provider: GpuProvider, id: string): Promise<void>
+  /**
+   * Opens an SSH port forward to a streamed desktop that listens on a machine's loopback (the Astra game-dev
+   * image), or reuses the one already open. Rejects with ssh's message when the machine can't be reached.
+   */
+  openDesktop(target: DesktopTarget): Promise<DesktopView>
+  /** Closes a forward `openDesktop` opened. */
+  closeDesktop(id: string): Promise<void>
+}
+
+/** Where a streamed desktop listens: the Selkies default, and the Astra game-dev image's. */
+export const DESKTOP_PORT = 8080
+
+/** One way the viewer can reach a machine's desktop. */
+export type GpuDesktopRoute = { kind: 'tunnel'; destination: string } | { kind: 'web'; url: string }
+
+/**
+ * How the desktop viewer can reach a machine's desktop on `port`, best first: an SSH port forward (no login, and
+ * encrypted by SSH), then the address the provider publishes the port at (the desktop asks for its own login
+ * there). Empty until the machine runs and can be reached.
+ */
+export function gpuDesktopRoutes(instance: GpuInstance, port = DESKTOP_PORT): GpuDesktopRoute[] {
+  if (instance.state !== 'running') return []
+  const routes: GpuDesktopRoute[] = []
+  if (instance.destination) routes.push({ kind: 'tunnel', destination: instance.destination })
+  const web = instance.web.find((w) => w.port === port && /^https?:\/\//.test(w.url))
+  if (web) routes.push({ kind: 'web', url: web.url })
+  return routes
 }
 
 /** A name every provider accepts: 2 to 32 lowercase letters, digits and hyphens, starting with a letter. */
@@ -446,6 +503,8 @@ export const tauriGpu: GpuHost = (() => {
     instances: (provider) => invoke<GpuInstance[]>('gpu_instances', { provider }),
     launch: (request) => invoke<GpuInstance>('gpu_launch', { request }),
     terminate: (provider, id) => invoke<void>('gpu_terminate', { provider, id }),
+    openDesktop: (target) => invoke<DesktopView>('desktop_open', { ...target }),
+    closeDesktop: (id) => invoke<void>('desktop_close', { id }),
   }
 })()
 
@@ -647,6 +706,10 @@ export class MockGpuHost implements GpuHost {
   readonly calls: string[] = []
   private ready: Set<GpuProvider>
   private machines: GpuInstance[] = []
+  /** The HTTP ports each machine was launched with, which Glows.AI publishes once it runs. */
+  private published = new Map<string, number[]>()
+  /** Port forwards the viewer has open, by id. */
+  readonly desktops = new Set<string>()
   private imageList: GpuImage[] = demoImages.map((i) => ({ ...i }))
   private next = 1
 
@@ -742,6 +805,13 @@ export class MockGpuHost implements GpuHost {
               state: 'running',
               detail: null,
               destination: `${provider === 'glows' ? 'root' : 'ubuntu'}@${m.name}.gpu.example`,
+              web:
+                provider === 'glows'
+                  ? (this.published.get(m.id) ?? []).map((port) => ({
+                      port,
+                      url: `https://${m.name}-${port}.access.example`,
+                    }))
+                  : [],
             }
           : m,
       )
@@ -789,7 +859,9 @@ export class MockGpuHost implements GpuHost {
       destination: null,
       detail: 'booting',
       createdAt: this.now(),
+      web: [],
     }
+    this.published.set(instance.id, request.httpPorts)
     this.machines.push(instance)
     return { ...instance }
   }
@@ -801,8 +873,23 @@ export class MockGpuHost implements GpuHost {
       throw new Error(`No such machine: ${id}`)
     this.machines = this.machines.map((m) =>
       m.provider === provider && m.id === id
-        ? { ...m, state: 'stopping', detail: 'terminating', destination: null }
+        ? { ...m, state: 'stopping', detail: 'terminating', destination: null, web: [] }
         : m,
     )
+  }
+
+  /** A forward that opens at once onto an empty page; a destination with `fail` in it can't be reached. */
+  async openDesktop(target: DesktopTarget): Promise<DesktopView> {
+    this.calls.push(`desktop ${target.destination} ${target.port}${target.rented ? ' rented' : ''}`)
+    if (target.destination.includes('fail'))
+      throw new Error(`ssh: connect to host ${target.destination}: Connection timed out`)
+    const id = `${target.destination}|${target.port}`
+    this.desktops.add(id)
+    return { id, url: 'about:blank', localPort: 0, ready: !target.destination.includes('slow') }
+  }
+
+  async closeDesktop(id: string) {
+    this.calls.push(`close desktop ${id}`)
+    this.desktops.delete(id)
   }
 }

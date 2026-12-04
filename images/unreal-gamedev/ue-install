@@ -1,0 +1,60 @@
+#!/bin/bash
+# Builds Unreal Engine from Epic's GitHub repository into UE_ROOT (/opt/unreal-engine), on the machine itself.
+#
+#   ue-install [branch-or-tag]          e.g. ue-install 5.6   (default: UE_VERSION, else 5.6)
+#
+# Epic's repository is private to GitHub accounts linked to an Epic Games account
+# (https://www.unrealengine.com/ue-on-github). Give a token that can read it in GITHUB_TOKEN, or type it when
+# asked. The token is handed to git for this run only: it is not written to the clone's config, the shell's
+# history, or the image.
+#
+# Expect about 150 GB of disk and an hour or more on a 16-core machine. Put UE_ROOT on a volume you keep (a
+# snapshot on Glows.AI, a persistent disk elsewhere), or the build goes with the machine.
+set -euo pipefail
+
+ref="${1:-${UE_VERSION:-5.6}}"
+root="${UE_ROOT:-/opt/unreal-engine}"
+repo="https://github.com/EpicGames/UnrealEngine.git"
+
+if [ -x "${root}/Engine/Binaries/Linux/UnrealEditor" ]; then
+  echo "Unreal Engine is already built at ${root}. Remove it first to build another version."
+  exit 0
+fi
+if [ -n "$(ls -A "${root}" 2>/dev/null)" ] && [ ! -d "${root}/.git" ]; then
+  echo "${root} is not empty and is not a clone of Unreal Engine; refusing to build over it." >&2
+  exit 1
+fi
+
+token="${GITHUB_TOKEN:-}"
+if [ -z "${token}" ]; then
+  if [ ! -t 0 ]; then
+    echo "Set GITHUB_TOKEN to a token whose GitHub account is linked to Epic Games." >&2
+    exit 1
+  fi
+  read -r -s -p "GitHub token (its account linked to Epic Games): " token
+  echo
+fi
+
+# git asks this helper for the password; the token never appears in a URL, an argument or a file.
+askpass="$(mktemp)"
+trap 'rm -f "${askpass}"' EXIT
+printf '#!/bin/sh\ncase "$1" in Username*) echo x-access-token ;; *) printf "%%s\\n" "$ASTRA_UE_TOKEN" ;; esac\n' >"${askpass}"
+chmod 700 "${askpass}"
+
+if [ ! -d "${root}/.git" ]; then
+  echo "Cloning ${ref} (shallow) into ${root}…"
+  if ! ASTRA_UE_TOKEN="${token}" GIT_ASKPASS="${askpass}" GIT_TERMINAL_PROMPT=0 \
+    git clone --depth 1 --branch "${ref}" "${repo}" "${root}"; then
+    echo "Could not clone ${repo} at ${ref}. Check that the token's account is linked to Epic Games and that ${ref} is a branch or tag there." >&2
+    exit 1
+  fi
+fi
+unset token
+
+cd "${root}"
+echo "Downloading the engine's binary dependencies…"
+./Setup.sh
+./GenerateProjectFiles.sh
+echo "Building the editor with $(nproc) jobs…"
+make -j"$(nproc)" UnrealEditor ShaderCompileWorker
+echo "Done. Open Unreal Editor from the start menu, or run unreal-editor."

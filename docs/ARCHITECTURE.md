@@ -94,6 +94,15 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
   key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
   saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+- **Desktop.** A running machine's _Desktop_ opens its streamed desktop inside the app (`/gpu/desktop`): the
+  Selkies web client the machine serves, NVENC video at up to 240 fps over WebSockets, in a frame that takes the
+  keyboard, mouse, pointer lock, gamepads and the clipboard but never the app's origin. The desktop app reaches it
+  through an `ssh -L` it opens to `127.0.0.1:8080` on the machine (`astra_remote::Desktops`, the
+  `desktop_open`/`desktop_close` commands), so the desktop listens on the machine's loopback only and needs no
+  login: the SSH sign-in is the way in, and SSH encrypts the stream. Where the provider publishes the port
+  (a Glows.AI HTTP port), the viewer can use that address instead, and the desktop asks for its own login there.
+  The forward closes when the viewer does. `images/unreal-gamedev` is an image that serves such a desktop, with
+  the Unreal Engine toolchain.
 - **Train.** A mission runs on the node of its first enabled agent, so a training mission is an ordinary mission
   whose first agent runs on the GPU machine.
 - **Terminate.** A rented machine is billed by its provider until it is terminated, here or on the provider's

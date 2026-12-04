@@ -361,6 +361,20 @@ pub struct Instance {
     pub detail: Option<String>,
     /// RFC 3339.
     pub created_at: Option<String>,
+    /// The machine's ports the provider publishes over the web, such as a streamed desktop's. Empty where the
+    /// provider publishes none (reach those over SSH instead).
+    #[serde(default)]
+    pub web: Vec<WebAccess>,
+}
+
+/// A port on a machine that its provider publishes at a web address (`GpuWebAccess`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebAccess {
+    /// The port on the machine.
+    pub port: u16,
+    /// `https://…` (or `http://…`) where the provider serves it.
+    pub url: String,
 }
 
 /// A name every provider accepts: 2 to 32 lowercase letters, digits and hyphens, starting with a letter and
@@ -624,6 +638,7 @@ mod tests {
             destination: None,
             detail: Some("booting".into()),
             created_at: None,
+            web: Vec::new(),
         };
         assert_eq!(
             serde_json::to_value(&instance).unwrap(),
@@ -639,6 +654,7 @@ mod tests {
                 "destination": null,
                 "detail": "booting",
                 "createdAt": null,
+                "web": [],
             })
         );
         instance.provider = Provider::Glows;

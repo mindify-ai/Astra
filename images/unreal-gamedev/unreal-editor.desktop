@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Unreal Editor
+Comment=Unreal Engine editor on Vulkan
+Exec=unreal-editor %f
+Icon=applications-games
+Terminal=false
+Categories=Development;Graphics;3DGraphics;
+MimeType=application/x-uproject;
+StartupWMClass=UnrealEditor

@@ -11,6 +11,8 @@ use astra_protocol::{Op, Presence, Snapshot};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod desktop;
 mod files;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod git;
@@ -738,6 +740,7 @@ pub fn run() {
                     relay,
                 ));
                 app.manage(gpu::Gpu::default());
+                app.manage(astra_remote::Desktops::default());
             }
             app.manage(AppState { node, info, root });
             Ok(())
@@ -817,6 +820,10 @@ pub fn run() {
             gpu::gpu_launch,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_terminate,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            desktop::desktop_open,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            desktop::desktop_close,
             remote_access::remote_status,
             remote_access::remote_sign_in,
             remote_access::remote_enable,

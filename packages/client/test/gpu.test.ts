@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   basicGpuLaunch,
   DEFAULT_GPU_FILTER,
+  DESKTOP_PORT,
   filterGpuOffers,
   formatUsd,
   GPU_PROVIDERS,
+  type GpuInstance,
   type GpuOffer,
   gpuBilling,
+  gpuDesktopRoutes,
   gpuLaunchCents,
   gpuMaxUnits,
   gpuOfferRegions,
@@ -267,5 +270,86 @@ describe('choosing a machine', () => {
     expect(ids({ minMemoryGib: 64 })).toEqual(['h100'])
     expect(ids({ region: 'B' })).toEqual(['l4'])
     expect(gpuOfferRegions(all).map((r) => r.id)).toEqual(['A', 'B'])
+  })
+})
+
+describe('the desktop viewer', () => {
+  const machine = (over: Partial<GpuInstance> = {}): GpuInstance => ({
+    provider: 'glows',
+    id: 'ins-1',
+    name: 'astra-ue',
+    state: 'running',
+    gpu: 'NVIDIA GeForce RTX 4090',
+    gpuCount: 1,
+    region: 'TW-04',
+    priceCentsPerHour: 49,
+    destination: 'root@access.example.com:15692',
+    detail: null,
+    createdAt: null,
+    web: [],
+    ...over,
+  })
+
+  it('reaches a desktop over an SSH tunnel first, then at the published port', () => {
+    expect(DESKTOP_PORT).toBe(8080)
+    expect(gpuDesktopRoutes(machine())).toEqual([
+      { kind: 'tunnel', destination: 'root@access.example.com:15692' },
+    ])
+    const published = machine({
+      web: [
+        { port: 6006, url: 'https://a.example/6006' },
+        { port: 8080, url: 'https://a.example/8080' },
+      ],
+    })
+    expect(gpuDesktopRoutes(published)).toEqual([
+      { kind: 'tunnel', destination: 'root@access.example.com:15692' },
+      { kind: 'web', url: 'https://a.example/8080' },
+    ])
+    expect(gpuDesktopRoutes(published, 6006)[1]).toEqual({ kind: 'web', url: 'https://a.example/6006' })
+    expect(gpuDesktopRoutes(machine({ destination: null, web: published.web }))).toEqual([
+      { kind: 'web', url: 'https://a.example/8080' },
+    ])
+    // Not running, or nothing to reach: no desktop. An address that is not a web page is never framed.
+    expect(gpuDesktopRoutes(machine({ state: 'starting' }))).toEqual([])
+    expect(gpuDesktopRoutes(machine({ destination: null }))).toEqual([])
+    expect(
+      gpuDesktopRoutes(machine({ destination: null, web: [{ port: 8080, url: 'javascript:alert(1)' }] })),
+    ).toEqual([])
+  })
+
+  it('the mock publishes Glows.AI ports once a machine runs, and opens and closes forwards', async () => {
+    const gpu = new MockGpuHost(['glows'])
+    const m = await gpu.launch({
+      ...basicGpuLaunch({
+        provider: 'glows',
+        offerId: 'gpu|cnR4NDA5MC0xZ3B1|NVIDIA GeForce RTX 4090',
+        region: 'TW-04',
+        name: 'astra-ue',
+      }),
+      httpPorts: [8080],
+    })
+    expect(m.web).toEqual([])
+    await gpu.instances('glows')
+    const [up] = await gpu.instances('glows')
+    expect(up?.web).toEqual([{ port: 8080, url: 'https://astra-ue-8080.access.example' }])
+
+    const view = await gpu.openDesktop({ destination: up?.destination ?? '', port: 8080, rented: true })
+    expect(view).toEqual({
+      id: 'root@astra-ue.gpu.example|8080',
+      url: 'about:blank',
+      localPort: 0,
+      ready: true,
+    })
+    expect(gpu.desktops.has(view.id)).toBe(true)
+    await gpu.closeDesktop(view.id)
+    expect(gpu.desktops.size).toBe(0)
+    await expect(gpu.openDesktop({ destination: 'fail@x', port: 8080, rented: false })).rejects.toThrow(
+      /Connection timed out/,
+    )
+    expect(gpu.calls.slice(-3)).toEqual([
+      'desktop root@astra-ue.gpu.example 8080 rented',
+      'close desktop root@astra-ue.gpu.example|8080',
+      'desktop fail@x 8080',
+    ])
   })
 })

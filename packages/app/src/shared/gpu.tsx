@@ -1,5 +1,7 @@
 import {
   DEFAULT_GPU_QUERY,
+  type DesktopTarget,
+  type DesktopView,
   GPU_PROVIDERS,
   type GpuHost,
   type GpuImage,
@@ -74,6 +76,10 @@ export interface GpuApi {
   launch: (request: GpuLaunch) => Promise<GpuInstance>
   /** Terminates a machine. Rejects with the provider's message. */
   terminate: (provider: GpuProvider, id: string) => Promise<void>
+  /** Opens (or reuses) an SSH port forward to a machine's streamed desktop. Rejects with ssh's message. */
+  openDesktop: (target: DesktopTarget) => Promise<DesktopView>
+  /** Closes a forward `openDesktop` opened. */
+  closeDesktop: (id: string) => Promise<void>
 }
 
 const GpuContext = createContext<GpuApi | null>(null)
@@ -263,6 +269,8 @@ export function GpuProviderContext({
         })
         return instance
       },
+      openDesktop: (target) => gpu.openDesktop(target),
+      closeDesktop: (id) => gpu.closeDesktop(id),
       terminate: async (provider, id) => {
         await gpu.terminate(provider, id)
         setInstances((m) => {

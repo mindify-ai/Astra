@@ -17,6 +17,7 @@ import {
   type GpuProviderStatus,
   type GpuRuntime,
   type GpuSource,
+  gpuDesktopRoutes,
   gpuLaunchCents,
   gpuMachineKindLabel,
   gpuMaxUnits,
@@ -35,6 +36,7 @@ import {
 import {
   Badge,
   Button,
+  buttonClass,
   CloseIcon,
   cx,
   Eyebrow,
@@ -247,7 +249,7 @@ function ProviderPanel({
 }
 
 /** A small row of toggle buttons (the desktop form of `Segmented`): bordered, the chosen one an invert fill. */
-function Toggles<T extends string>({
+export function Toggles<T extends string>({
   label,
   options,
   value,
@@ -1190,7 +1192,10 @@ function Offers({ gpu, provider }: { gpu: GpuApi; provider: GpuProvider }) {
   )
 }
 
-/** One of your machines: its state, ATTACH once it can be reached, and TERMINATE behind a second click. */
+/**
+ * One of your machines: its state, DESKTOP and ATTACH once it can be reached, and TERMINATE behind a second
+ * click.
+ */
 function InstanceRow({ gpu, instance }: { gpu: GpuApi; instance: GpuInstance }) {
   const state = useAstraState()
   const ssh = useSsh()
@@ -1235,6 +1240,17 @@ function InstanceRow({ gpu, instance }: { gpu: GpuApi; instance: GpuInstance }) 
           {priceLabel(instance.priceCentsPerHour)}
         </span>
         <span className="flex flex-[0_0_auto] items-center justify-end gap-4">
+          {gpuDesktopRoutes(instance).length > 0 ? (
+            <Link
+              to="/gpu/desktop"
+              search={{ provider: instance.provider, id: instance.id }}
+              aria-label={`Desktop of ${n}`}
+              title="Open its streamed desktop here (the Astra game-dev image serves one on port 8080)"
+              className={buttonClass('outline', 'sm')}
+            >
+              Desktop
+            </Link>
+          ) : null}
           {ssh && dest && instance.state === 'running' && !attached ? (
             <Button
               variant="outline"

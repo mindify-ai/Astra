@@ -21,10 +21,12 @@ use astra_node::noise::{self, NoiseWsConnector, StaticKey};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
+mod desktop;
 mod hosts;
 mod script;
 mod transport;
 
+pub use desktop::{DEFAULT_DESKTOP_PORT, DesktopView, Desktops};
 pub use hosts::{
     Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
 };
