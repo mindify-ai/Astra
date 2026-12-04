@@ -42,6 +42,7 @@ It works remotely or fully locally, with or without internet.
 | **Connected**   | Desktop runner + relay, so phone, web and teammates join. | For remote clients             |
 | **Your server** | `astrad` on a box you own runs agents; any client steers. | Between clients and the server |
 | **LAN**         | Phone pairs directly with the desktop by QR code.         | No                             |
+| **Remote**      | Phone opens your computer's workspace through the relay.  | Yes; Astra Pro                 |
 
 **Attaching a runner node.** Every runner node puts a `node` entity when it starts. On the Connect screen, _Runs
 on_ lists them (this machine first), and picking one attaches the agent there: its commands go to that node, which
@@ -62,6 +63,17 @@ commands.
   The session token reaches it over ssh's stdin and its environment, never a command line.
 - **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
   through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
+
+**Remote access (Astra Pro).** Your phone opens a computer's workspace from anywhere, local-only workspaces
+included: missions, threads, side threads, approvals, steering, review and merge. The computer turns it on in
+Settings, signed in to your Astra account without leaving its workspace. It keeps a WebSocket open to the relay
+(`/v1/remote/listen`, `RemoteHost` in `astra-node`). A phone signed in as the same person lists your computers,
+pairs once with the key the computer shows, and reopens on a replica of that workspace in its own store
+(`remotes/<node-id>`), with no agents and no starter data. The relay splices the phone's socket to the computer's
+and the two run the LAN protocol inside them, so the relay passes only Noise ciphertext (the hub session is
+`astra_node::hub`, shared with `astrad --serve-lan`). The phone shows _ON <computer>_ in its brand bar, and
+_Back to this phone_ in Settings. Agents keep running on the computer, which must be awake with Astra open. Files,
+the terminal and git on the computer are not reachable from the phone yet. See docs/PROTOCOL.md "Remote access".
 
 **Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
 Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
@@ -208,9 +220,9 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
 
-## Hardware previews (CAD and EDA)
+## File previews (CAD, EDA and genomics)
 
-The code editor draws hardware files as well as showing their text. A file whose extension
+The code editor draws hardware and genomics files as well as showing their text. A file whose extension
 `packages/app/src/preview/formats.ts` recognises opens as its drawing (`opensAsPreview`; XML only when it is a
 netlist), with PREVIEW / CODE in the status bar to switch; edits made in CODE redraw the preview. Everything is computed in the client from the file's text, so it
 works offline and on every platform, and nothing is sent anywhere.
@@ -225,6 +237,8 @@ works offline and on every platform, and nothing is sent anywhere.
 | `.cir` `.sp` `.spice` `.ckt`               | Waveform charts and a measurements table                                                                                                        | SPICE-subset circuit simulation: operating point and transient (`preview/spice.ts`)           |
 | `.edf` `.edif` `.edn`                      | EDIF 2 0 0 netlist as a block diagram: ports, instances with their pins, nets you can select to trace; cell use                                 |                                                                                               |
 | `.xml`                                     | A KiCad netlist export draws as the same block diagram. Any other XML shows its structure as a tree, and opens as code first                    |                                                                                               |
+| `.vcf`, `.maf`                             | Variant table: variants along the genome, filter by text, chromosome, type and PASS, sort by any column; a summary or the selected record       | Editing: change a field, duplicate or delete a record, sort the file into genome order        |
+| `.vcf.gz`, `.vcf.bgz`, `.maf.gz`           | The same table, read only, decompressed in the browser (BGZF or plain gzip)                                                                     |                                                                                               |
 
 - **Physics.** `preview/physics.ts` builds the part's convex hull, gives it mass from the mesh volume and a
   material density, and steps cannon-es at a fixed 1/600 s. It has no renderer, so tests step it directly.
@@ -237,18 +251,75 @@ works offline and on every platform, and nothing is sent anywhere.
   and a wire that would cross a block goes around the diagram instead of behind it. Parts without pin
   directions face each pin towards what it connects to. A diagram too wide for the pane opens at a readable
   zoom on its inputs; FIT shows all of it.
+- **Genomics.** `preview/variants.ts` reads VCF 4.x (header INFO, FORMAT, FILTER and contig lines, records,
+  genotypes, the gene and consequence from VEP `CSQ`, SnpEff `ANN`, `GENE` or `GENEINFO`) and the GDC/TCGA MAF
+  (any column order; only Hugo_Symbol, Chromosome and Start_Position are required) into one `VariantFile`. It
+  classifies variants (SNV, MNV, insertion, deletion, complex, structural), and summarises Ti/Tv, filters, the
+  most mutated genes, classifications and calls per sample. Rows it can't read are listed with the reason, not
+  dropped silently. It is the one preview that edits: `Preview` takes an `onChange`, and every edit rewrites
+  only the line it touches (`setField`, `deleteRecord`, `duplicateRecord`, `sortRecords`), so the rest of the
+  file, CRLF line ends included, stays byte for byte; the tab turns UNSAVED and ⌘S saves as for code. A value
+  is checked against its column first (POS a whole number, REF bases, ALT alleles, no tabs). A `.maf` that is
+  UCSC's multiple alignment format, which shares the extension, opens as code.
 - **Cost.** three.js and cannon-es load in their own chunk the first time a model is opened; the 2D views and
   the circuit solver are plain SVG and TypeScript in the app bundle.
 - **Binary files.** The editor reads files as UTF-8 text (`FilesHost.read`, up to 2 MB). A format with a
   binary form (STL) opens from its bytes instead (`FilesHost.readBytes`, up to 32 MB): text opens as text to
   edit, and a binary file is drawn read only, with no CODE view and nothing to save.
-- **Limits.** STEP and other binary CAD formats are not drawn.
+- **Limits.** STEP and other binary CAD formats are not drawn. BCF (binary VCF) is not read. Variant files
+  open from their bytes (`readBytes`, up to 32 MB): up to 2 MB of UTF-8 they are edited as text; a larger one,
+  and every `.gz`, is shown read only (compressed files decompress up to 64 MB). The table shows 200 rows a page.
   Gerber aperture macros are skipped and counted. The drop test collides the convex hull, not the exact mesh.
   Binary DXF is not read; DXF hatches, 3D solids and images are skipped and counted. Netlist diagrams draw
   up to 400 instances (larger designs list their cells and nets), and show one level of an EDIF hierarchy:
   the top cell. Among XML netlists only KiCad's export is drawn.
 
-The web demo carries sample files under `hardware/` (`preview/samples.ts`).
+The web demo carries sample files under `hardware/` (`preview/samples.ts`) and synthetic variant files under
+`genomics/` (`preview/genomicsSamples.ts`).
+
+## Documents (office files, PDF, e-books, mail)
+
+The same editor opens documents that are not text. `documentKind()` in `preview/formats.ts` maps the
+extension; the editor then reads the file as bytes (`FilesHost.readBytes`, up to 32 MB, the same call a binary
+mesh opens with) and hands them to `preview/docs/document.ts`, which sniffs the content, so a renamed or
+damaged file gets a readable message instead of a wrong parser. A save goes back through `writeBytes`, which
+crosses the desktop IPC as base64. Everything is parsed and drawn in the client: nothing is
+uploaded, no server converts anything, and it works offline.
+
+| Files                                         | Opens as                                                                                  | Editing                                                                         |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `.docx` `.docm` `.dotx` `.dotm`               | Reading column: headings, lists, tables, runs with their formatting; outline              | Paragraph text. Split and join paragraphs. Formatting of untouched runs is kept |
+| `.xlsx` `.xlsm` `.xltx` `.xltm`               | Virtualised grid with sheet tabs, merged cells, formula bar                               | Values and formulas, recalculated by `formula.ts`; range clear, copy and paste  |
+| `.pptx` `.pptm` `.ppsx` `.potx`…              | Filmstrip and a scaled slide canvas: text boxes, pictures, speaker notes                  | Text in shapes and placeholders                                                 |
+| `.pdf`                                        | Pages (pdf.js) with selectable text, find, outline, zoom; asks for a password when needed | ORGANISE: reorder and remove pages                                              |
+| `.csv` `.tsv` `.tab`                          | The same grid, switchable with CODE like the hardware previews                            | Cells; only the edited lines of the text change                                 |
+| `.doc` `.xls` `.ppt` (and templates)          | Text, sheets and slide outlines read from the compound file                               | Read only                                                                       |
+| `.epub`                                       | Chapters with contents and internal links                                                 | Read only                                                                       |
+| `.msg` `.eml`                                 | Headers, rich or plain body, attachment list                                              | Read only                                                                       |
+| `.png` `.jpg` `.gif` `.webp` `.bmp` `.avif` … | The picture, FIT or 100%                                                                  | Read only                                                                       |
+
+- **Model and view.** Each opener is a pure function from bytes to a plain model (`TextDocument`, `Workbook`,
+  `Deck`, `Book`, `Mail`, `PdfFile`, `ImageFile`). Views are controlled (`ViewProps`: `model`, `onChange`), and
+  the editor owns the model: a document is unsaved when its model is not the saved one, and undo and redo are
+  model history (200 steps; typing in one paragraph is one step).
+- **Saving patches the original.** OOXML files are ZIP packages; saving rewrites only the parts that changed
+  (`word/document.xml`, a sheet, a slide) and copies every other part as it was, so styles, macros, charts and
+  anything Astra does not draw survive. A text edit is diffed against the old paragraph and spliced into the
+  existing runs, which is what keeps bold, links and fonts. A workbook drops the calculation chain and asks the
+  spreadsheet application to recalculate on open. PDF pages are reordered by pdf.js (`extractPages`).
+- **Untrusted content.** HTML from e-books and mail goes through an allowlist (`html.ts`) into a small node
+  tree that React renders; no markup from a file is ever injected. Remote pictures in mail are counted, never
+  fetched. Scripts, macros and embedded objects are not run. Encrypted and DRM-protected files are refused
+  with a message.
+- **Cost.** The document views, the parsers and pdf.js are separate lazy chunks, loaded when the first document
+  of that kind opens. pdf.js character maps, standard fonts and image decoders ship with the app rather than
+  coming from a CDN.
+- **Limits.** Legacy binary Office files are read only. RTF and OpenDocument are not opened. Attachments in
+  mail are listed but cannot be saved. The desktop content security policy does not allow WebAssembly, so
+  JBIG2 and JPEG 2000 pictures inside a PDF are not decoded there. A host without `readBytes` shows a message
+  instead of the document.
+
+The web demo carries sample documents under `documents/`.
 
 ## Performance
 
@@ -286,6 +357,10 @@ The web demo carries sample files under `hardware/` (`preview/samples.ts`).
   portal, and verifies every webhook's signature. Card details stay with Stripe. Only the relay writes `plan`
   entities: it refuses pushed ops that touch one. The Astra agent still runs on runner nodes with their own keys.
 - **LAN pairing.** It uses a one-time code from a QR scan.
+- **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and
+  cannot read them. It lets a person reach only computers they registered, and only on Astra Pro where it sells it.
+  A phone pairs with a one-time code plus 80 bits of the computer's key fingerprint, then pins the full fingerprint,
+  so a relay that substituted its own key is refused. Computers can forget a phone, which is cut off at once.
 - **Usage data (PostHog).** Only builds with `VITE_POSTHOG_KEY` send any, and each device can turn it off in
   Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the
   `posthog-js/no-external` bundle, loaded lazily on the first allowed event: no autocapture, session replay,

@@ -1,5 +1,17 @@
+import { isAlignmentMaf, variantFormatOf } from './variants'
+
 /** What the editor can draw a file as, besides code. */
-export type PreviewKind = 'mesh' | 'drawing' | 'pcb' | 'schematic' | 'gerber' | 'spice' | 'edif' | 'xml'
+export type PreviewKind =
+  | 'mesh'
+  | 'drawing'
+  | 'pcb'
+  | 'schematic'
+  | 'gerber'
+  | 'spice'
+  | 'edif'
+  | 'xml'
+  | 'variants'
+  | 'table'
 
 const byExtension: Record<string, PreviewKind> = {
   stl: 'mesh',
@@ -28,6 +40,17 @@ const byExtension: Record<string, PreviewKind> = {
   edif: 'edif',
   edn: 'edif',
   xml: 'xml',
+  csv: 'table',
+  tsv: 'table',
+  tab: 'table',
+  vcf: 'variants',
+  maf: 'variants',
+}
+
+/** Whether the file is a gzip-compressed variant file (`.vcf.gz`, `.vcf.bgz`, `.maf.gz`). */
+export function isCompressedVariants(path: string): boolean {
+  const ext = extensionOf(path)
+  return (ext === 'gz' || ext === 'bgz') && variantFormatOf(path) !== null
 }
 
 /** The file's extension, lower case, without the dot ('' when it has none). */
@@ -39,7 +62,7 @@ export function extensionOf(path: string): string {
 
 /** How the file previews, or null when it is only code. */
 export function previewKind(path: string): PreviewKind | null {
-  return byExtension[extensionOf(path)] ?? null
+  return byExtension[extensionOf(path)] ?? (isCompressedVariants(path) ? 'variants' : null)
 }
 
 /** The label the editor shows for a preview: the domain, then the format. */
@@ -63,6 +86,95 @@ export function previewLabel(path: string): string {
       return 'EDA · EDIF NETLIST'
     case 'xml':
       return 'XML'
+    case 'variants':
+      return `GENOMICS · ${variantFormatOf(path)?.toUpperCase()}${isCompressedVariants(path) ? ' · GZIP' : ''}`
+    case 'table':
+      return `TABLE · ${ext}`
+    default:
+      return ext
+  }
+}
+
+/**
+ * Files the editor opens from their bytes rather than as text: office documents, books, mail and pictures.
+ * The kind names the family a file's name puts it in; what it really is gets decided from its content.
+ */
+export type DocumentKind =
+  | 'docx'
+  | 'doc'
+  | 'xlsx'
+  | 'xls'
+  | 'pptx'
+  | 'ppt'
+  | 'pdf'
+  | 'epub'
+  | 'msg'
+  | 'eml'
+  | 'image'
+
+const documents: Record<string, DocumentKind> = {
+  docx: 'docx',
+  docm: 'docx',
+  dotx: 'docx',
+  dotm: 'docx',
+  doc: 'doc',
+  dot: 'doc',
+  xlsx: 'xlsx',
+  xlsm: 'xlsx',
+  xltx: 'xlsx',
+  xltm: 'xlsx',
+  xls: 'xls',
+  xlt: 'xls',
+  pptx: 'pptx',
+  pptm: 'pptx',
+  ppsx: 'pptx',
+  ppsm: 'pptx',
+  potx: 'pptx',
+  potm: 'pptx',
+  ppt: 'ppt',
+  pps: 'ppt',
+  pot: 'ppt',
+  pdf: 'pdf',
+  epub: 'epub',
+  msg: 'msg',
+  eml: 'eml',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+  bmp: 'image',
+  avif: 'image',
+  ico: 'image',
+}
+
+/** The document family the file's name puts it in, or null when it opens as text. */
+export function documentKind(path: string): DocumentKind | null {
+  return documents[extensionOf(path)] ?? null
+}
+
+/** The label the editor shows for a document: what it is, then the format. */
+export function documentLabel(path: string): string {
+  const ext = extensionOf(path).toUpperCase()
+  switch (documentKind(path)) {
+    case 'docx':
+    case 'doc':
+      return `DOCUMENT · ${ext}`
+    case 'xlsx':
+    case 'xls':
+      return `WORKBOOK · ${ext}`
+    case 'pptx':
+    case 'ppt':
+      return `SLIDES · ${ext}`
+    case 'pdf':
+      return 'PDF'
+    case 'epub':
+      return 'BOOK · EPUB'
+    case 'msg':
+    case 'eml':
+      return `MAIL · ${ext}`
+    case 'image':
+      return `PICTURE · ${ext}`
     default:
       return ext
   }
@@ -81,15 +193,28 @@ export function looksLikeNetlistXml(source: string): boolean {
 export function opensAsPreview(path: string, text: string): boolean {
   const kind = previewKind(path)
   if (kind === null) return false
-  return kind === 'xml' ? looksLikeNetlistXml(text) : true
+  if (kind === 'xml') return looksLikeNetlistXml(text)
+  // UCSC's multiple alignment format shares the .maf extension: it opens as code.
+  if (kind === 'variants' && variantFormatOf(path) === 'maf') return !isAlignmentMaf(text)
+  return true
 }
 
 /** Extensions whose files may be binary and still preview (STL comes in ASCII and binary forms). */
 const maybeBinary = new Set(['stl'])
 
-/** Whether to open the file from its bytes, because its format has a binary form the preview can draw. */
+/**
+ * Whether to open the file from its bytes: its format has a binary form the preview can draw, or (variant
+ * files) one too large to edit as text can still be shown read only.
+ */
 export function mayBeBinary(path: string): boolean {
-  return maybeBinary.has(extensionOf(path))
+  return maybeBinary.has(extensionOf(path)) || previewKind(path) === 'variants'
+}
+
+/** What the status bar says about a file opened from its bytes, which is shown but never saved. */
+export function readOnlyLabel(path: string): string {
+  return previewKind(path) === 'variants' && !isCompressedVariants(path)
+    ? 'TOO LARGE TO EDIT · READ ONLY'
+    : 'BINARY · READ ONLY'
 }
 
 /** The bytes as text when they are valid UTF-8, or null for a binary file. */

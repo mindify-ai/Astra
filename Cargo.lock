@@ -215,6 +215,7 @@ dependencies = [
  "astra-sync",
  "async-trait",
  "futures",
+ "getrandom 0.4.3",
  "hex",
  "serde",
  "serde_json",
@@ -380,7 +381,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
- "chrono",
  "clap",
  "futures",
  "hex",
@@ -398,7 +398,6 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "tracing-subscriber",
- "ulid",
 ]
 
 [[package]]

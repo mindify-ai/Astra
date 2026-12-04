@@ -37,6 +37,7 @@ import {
   type Theme,
 } from '../preferences'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
 
 /** A native checkbox on the design's 32px row (the design system has no checkbox primitive). */
 function Check({
@@ -598,6 +599,7 @@ function AboutSection() {
 const SECTIONS = [
   { id: 'account', label: 'Account' },
   { id: 'plan', label: ASTRA_PRO.name },
+  { id: 'remote', label: 'Remote access', remote: true },
   { id: 'appearance', label: 'Appearance' },
   { id: 'workbench', label: 'Workbench' },
   { id: 'privacy', label: 'Usage data' },
@@ -607,12 +609,14 @@ const SECTIONS = [
 
 /** Settings: your account, this device's preferences, usage data, and moving preferences between devices. */
 export function Settings() {
+  const host = useHost()
+  const sections = SECTIONS.filter((sec) => !sec.remote || host.remoteAccess)
   return (
     <Page header={<AppHeader nav={null} />}>
       <div className="flex min-w-0 grow gap-12 p-8">
         <nav aria-label="Settings sections" className="sticky top-8 hidden w-44 shrink-0 self-start md:block">
           <ul className="m-0 flex list-none flex-col border-l border-line p-0">
-            {SECTIONS.map((sec) => (
+            {sections.map((sec) => (
               <li key={sec.id}>
                 <a
                   href={`#${sec.id}`}
@@ -639,6 +643,7 @@ export function Settings() {
           </div>
           <AccountSection />
           <PlanSection />
+          <RemoteAccessSection />
           <AppearanceSection />
           <WorkbenchSection />
           <PrivacySection />
@@ -650,7 +655,7 @@ export function Settings() {
   )
 }
 
-/** Settings on phones: account, theme and usage data. */
+/** Settings on phones: account, your computers (remote access), plan, theme and usage data. */
 export function MobileSettings() {
   const { mobileVariant } = usePlatform()
   const render = useLinkRenderer()
@@ -667,6 +672,7 @@ export function MobileSettings() {
       className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <AccountSection mobile />
+      <RemoteComputersSection />
       <PlanSection mobile />
       <AppearanceSection />
       <PrivacySection mobile />

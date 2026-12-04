@@ -20,7 +20,10 @@ pub use astra_sync::Connector;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
+pub mod hub;
 pub mod noise;
+pub mod pairing;
+pub mod remote;
 mod ws;
 
 pub use noise::NoiseWsConnector;
