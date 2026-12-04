@@ -163,6 +163,10 @@ impl RemoteAccess {
         let Ok(key) = files.key() else {
             return;
         };
+        // `RemoteHost::start` spawns onto the current Tokio runtime, but this runs from the app's `setup` and from
+        // sync commands, which are on the main thread with no runtime entered: enter Tauri's.
+        let rt = tauri::async_runtime::handle();
+        let _guard = rt.inner().enter();
         let host = RemoteHost::start(
             (*self.node).clone(),
             files,
