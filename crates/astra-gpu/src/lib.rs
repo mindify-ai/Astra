@@ -106,6 +106,57 @@ pub struct Region {
     pub id: String,
     /// How it reads; the id when the provider gives no description.
     pub name: String,
+    /// The price of one unit here, when it differs by region (Glows.AI); `None` means the offer's price.
+    #[serde(default)]
+    pub price_cents_per_hour: Option<u32>,
+    /// How many units are free here now, when the provider says (Glows.AI).
+    #[serde(default)]
+    pub available_units: Option<u32>,
+}
+
+impl Region {
+    /// A region the provider says nothing more about than its name.
+    pub fn named(id: impl Into<String>, name: impl Into<String>) -> Region {
+        Region {
+            id: id.into(),
+            name: name.into(),
+            price_cents_per_hour: None,
+            available_units: None,
+        }
+    }
+}
+
+/// What a machine is built around (`GpuMachineKind`). Only Glows.AI rents anything but GPUs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MachineKind {
+    #[default]
+    Gpu,
+    /// A share of a GPU.
+    Vgpu,
+    Npu,
+    /// No accelerator: `gpu` names the CPU and `gpu_count` is 0.
+    Cpu,
+}
+
+/// How a machine runs (`GpuRuntime`): Lambda and Google Cloud rent virtual machines, Glows.AI both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Runtime {
+    Container,
+    Vm,
+}
+
+/// More CPU, memory or disk on top of a machine, for a price (`GpuExtra`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    /// Opaque: pass it back as [`Launch::extra_id`].
+    pub id: String,
+    pub vcpus: u32,
+    pub memory_gib: u32,
+    pub storage_gib: u32,
+    pub price_cents_per_hour: Option<u32>,
 }
 
 /// A machine you can rent (`GpuOffer`).
@@ -115,19 +166,68 @@ pub struct Offer {
     pub provider: Provider,
     /// Opaque: pass it back in a [`Launch`].
     pub id: String,
+    pub kind: MachineKind,
+    /// The accelerator (or, for a CPU machine, the processor), as the provider names it.
     pub gpu: String,
     pub gpu_count: u32,
     pub vcpus: u32,
     pub memory_gib: u32,
     pub storage_gib: Option<u32>,
+    /// The cheapest price for one unit where it can be launched now.
     pub price_cents_per_hour: Option<u32>,
     /// The image the machine boots, when the offer is tied to one (Glows.AI).
     pub image: Option<String>,
     /// Empty: nowhere to launch it at the moment.
     pub regions: Vec<Region>,
+    /// Never empty.
+    pub runtimes: Vec<Runtime>,
+    /// The most units one launch may ask for: 1 where a machine is a fixed size.
+    pub max_units: u32,
+    pub extras: Vec<Extra>,
 }
 
-/// A request to rent a machine (`GpuLaunch`).
+/// What a machine boots: an image, or a snapshot of an earlier machine (`GpuSourceKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceKind {
+    Image,
+    Snapshot,
+}
+
+/// The image or snapshot a machine boots (`GpuSource`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub kind: SourceKind,
+    pub id: String,
+}
+
+/// An image or snapshot you can boot (`GpuImage`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    pub kind: SourceKind,
+    pub id: String,
+    pub name: String,
+    /// Yours: you added it (and may remove it), or it is a snapshot of your machine.
+    pub owned: bool,
+    /// RFC 3339.
+    pub created_at: Option<String>,
+    /// More about it: a snapshot's size and the machine it came from.
+    pub detail: Option<String>,
+}
+
+/// What to list offers for (`GpuOfferQuery`). Glows.AI lists the machines that can boot the image.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OfferQuery {
+    pub kind: MachineKind,
+    /// `None`: the provider's default (a CUDA image on Glows.AI).
+    pub source: Option<Source>,
+}
+
+/// A request to rent a machine (`GpuLaunch`). Everything after `name` is optional, and only Glows.AI takes
+/// anything but the defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Launch {
@@ -136,6 +236,101 @@ pub struct Launch {
     pub region: String,
     /// See [`valid_name`].
     pub name: String,
+    /// `None`: the image the offers were listed for by default.
+    #[serde(default)]
+    pub source: Option<Source>,
+    /// How many of the offer's units; 0 reads as 1.
+    #[serde(default = "one")]
+    pub units: u32,
+    #[serde(default)]
+    pub extra_id: Option<String>,
+    /// `None`: the provider's default (a container on Glows.AI).
+    #[serde(default)]
+    pub runtime: Option<Runtime>,
+    /// What the machine runs when it starts, instead of the image's own command.
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub env: Vec<EnvVar>,
+    /// Ports served over HTTP that the provider should make reachable (a notebook, TensorBoard).
+    #[serde(default)]
+    pub http_ports: Vec<u16>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl Launch {
+    /// A plain request: one unit, and the provider's defaults for everything else.
+    pub fn basic(
+        provider: Provider,
+        offer_id: impl Into<String>,
+        region: impl Into<String>,
+        name: impl Into<String>,
+    ) -> Launch {
+        Launch {
+            provider,
+            offer_id: offer_id.into(),
+            region: region.into(),
+            name: name.into(),
+            source: None,
+            units: 1,
+            extra_id: None,
+            runtime: None,
+            command: None,
+            env: Vec::new(),
+            http_ports: Vec::new(),
+        }
+    }
+
+    /// Whether it asks for anything a fixed-size virtual machine cannot do (Lambda, Google Cloud).
+    fn has_options(&self) -> bool {
+        self.source.is_some()
+            || self.units > 1
+            || self.extra_id.is_some()
+            || self.runtime == Some(Runtime::Container)
+            || self
+                .command
+                .as_deref()
+                .is_some_and(|c| !c.trim().is_empty())
+            || !self.env.is_empty()
+            || !self.http_ports.is_empty()
+    }
+}
+
+/// An environment variable for a machine (`GpuEnvVar`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
+/// The longest start command and environment Glows.AI accepts, and the most HTTP ports Astra asks for.
+pub const MAX_COMMAND_CHARS: usize = 512;
+pub const MAX_ENV_CHARS: usize = 512;
+pub const MAX_HTTP_PORTS: usize = 8;
+
+/// A variable name a shell accepts (`validEnvName` in `@astra/client`).
+pub fn valid_env_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && (b[0].is_ascii_alphabetic() || b[0] == b'_')
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+/// A container image reference as a registry takes it: `registry/team/name:tag` or `name@sha256:…`, with no
+/// spaces (`validImageLink` in `@astra/client`).
+pub fn valid_image_link(link: &str) -> bool {
+    let first = link.chars().next();
+    (3..=512).contains(&link.len())
+        && first.is_some_and(|c| c.is_ascii_alphanumeric())
+        && link
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':' | '@'))
+        && !link.contains("//")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +444,58 @@ pub(crate) fn check_launch(provider: Provider, launch: &Launch) -> Result<()> {
     if launch.region.trim().is_empty() {
         return Err(GpuError::Invalid("Choose where to launch it.".into()));
     }
+    if let Some(command) = &launch.command {
+        if command.chars().count() > MAX_COMMAND_CHARS {
+            return Err(GpuError::Invalid(format!(
+                "The start command is longer than {MAX_COMMAND_CHARS} characters."
+            )));
+        }
+        if command.contains(['\n', '\r', '\0']) {
+            return Err(GpuError::Invalid(
+                "The start command must be one line.".into(),
+            ));
+        }
+    }
+    for var in &launch.env {
+        if !valid_env_name(&var.name) {
+            return Err(GpuError::Invalid(format!(
+                "Not a variable name: {}",
+                if var.name.is_empty() {
+                    "(empty)"
+                } else {
+                    &var.name
+                }
+            )));
+        }
+        // `;` separates variables in what Glows.AI is sent, so a value cannot hold one.
+        if var.value.contains([';', '\n', '\r', '\0']) {
+            return Err(GpuError::Invalid(format!(
+                "{} has a semicolon or a line break, which a value cannot hold.",
+                var.name
+            )));
+        }
+    }
+    if launch.http_ports.len() > MAX_HTTP_PORTS {
+        return Err(GpuError::Invalid(format!(
+            "Expose at most {MAX_HTTP_PORTS} ports."
+        )));
+    }
+    if let Some(port) = launch.http_ports.iter().find(|p| **p == 0 || **p == 22) {
+        return Err(GpuError::Invalid(format!(
+            "Port {port} cannot be exposed over HTTP: SSH uses 22, and 0 is not a port."
+        )));
+    }
+    if launch.units > 64 {
+        return Err(GpuError::Invalid(
+            "Ask for at most 64 units at once.".into(),
+        ));
+    }
+    if provider != Provider::Glows && launch.has_options() {
+        return Err(GpuError::Invalid(format!(
+            "{} rents fixed machines: it takes no image, units, extras, start command, variables or ports.",
+            provider.name()
+        )));
+    }
     Ok(())
 }
 
@@ -324,6 +571,7 @@ mod tests {
         let offer = Offer {
             provider: Provider::Gcp,
             id: "g2-standard-8".into(),
+            kind: MachineKind::Gpu,
             gpu: "NVIDIA L4".into(),
             gpu_count: 1,
             vcpus: 8,
@@ -331,16 +579,17 @@ mod tests {
             storage_gib: None,
             price_cents_per_hour: None,
             image: None,
-            regions: vec![Region {
-                id: "us-central1-a".into(),
-                name: "us-central1-a".into(),
-            }],
+            regions: vec![Region::named("us-central1-a", "us-central1-a")],
+            runtimes: vec![Runtime::Vm],
+            max_units: 1,
+            extras: Vec::new(),
         };
         assert_eq!(
             serde_json::to_value(&offer).unwrap(),
             json!({
                 "provider": "gcp",
                 "id": "g2-standard-8",
+                "kind": "gpu",
                 "gpu": "NVIDIA L4",
                 "gpuCount": 1,
                 "vcpus": 8,
@@ -348,7 +597,15 @@ mod tests {
                 "storageGib": null,
                 "priceCentsPerHour": null,
                 "image": null,
-                "regions": [{ "id": "us-central1-a", "name": "us-central1-a" }],
+                "regions": [{
+                    "id": "us-central1-a",
+                    "name": "us-central1-a",
+                    "priceCentsPerHour": null,
+                    "availableUnits": null,
+                }],
+                "runtimes": ["vm"],
+                "maxUnits": 1,
+                "extras": [],
             })
         );
     }
@@ -438,15 +695,113 @@ mod tests {
             "name": "astra-gpu",
         }))
         .unwrap();
+        // An older client sends only the first four fields: the rest are the defaults.
         assert_eq!(
             launch,
-            Launch {
-                provider: Provider::Glows,
-                offer_id: "img-1|NVIDIA GeForce RTX 4090".into(),
-                region: "TW-03".into(),
-                name: "astra-gpu".into(),
-            }
+            Launch::basic(
+                Provider::Glows,
+                "img-1|NVIDIA GeForce RTX 4090",
+                "TW-03",
+                "astra-gpu"
+            )
         );
+
+        let launch: Launch = serde_json::from_value(json!({
+            "provider": "glows",
+            "offerId": "gpu|cnR4|NVIDIA GeForce RTX 4090",
+            "region": "TW-03",
+            "name": "astra-gpu",
+            "source": { "kind": "snapshot", "id": "snap-1" },
+            "units": 2,
+            "extraId": "4:8192:0",
+            "runtime": "vm",
+            "command": "python train.py",
+            "env": [{ "name": "WANDB_MODE", "value": "offline" }],
+            "httpPorts": [8888, 6006],
+        }))
+        .unwrap();
+        assert_eq!(
+            launch.source,
+            Some(Source {
+                kind: SourceKind::Snapshot,
+                id: "snap-1".into()
+            })
+        );
+        assert_eq!(launch.units, 2);
+        assert_eq!(launch.runtime, Some(Runtime::Vm));
+        assert_eq!(launch.http_ports, [8888, 6006]);
+        assert_eq!(launch.env[0].name, "WANDB_MODE");
+    }
+
+    #[test]
+    fn launch_options_are_checked_before_anything_is_rented() {
+        let base = Launch::basic(Provider::Glows, "gpu||RTX", "TW-03", "astra-gpu");
+        assert!(check_launch(Provider::Glows, &base).is_ok());
+        let with = |f: &dyn Fn(&mut Launch)| {
+            let mut l = base.clone();
+            f(&mut l);
+            check_launch(Provider::Glows, &l).map_err(|e| e.to_string())
+        };
+        assert!(with(&|l| l.command = Some("a\nb".into())).is_err());
+        assert!(with(&|l| l.command = Some("x".repeat(513))).is_err());
+        assert!(with(&|l| l.command = Some("python train.py --epochs 3".into())).is_ok());
+        let var = |n: &str, v: &str| EnvVar {
+            name: n.into(),
+            value: v.into(),
+        };
+        assert!(with(&|l| l.env = vec![var("1A", "x")]).is_err());
+        assert!(with(&|l| l.env = vec![var("A", "x;rm")]).is_err());
+        assert!(with(&|l| l.env = vec![var("HF_HOME", "/data/hf")]).is_ok());
+        assert_eq!(
+            with(&|l| l.http_ports = vec![22]).unwrap_err(),
+            "Port 22 cannot be exposed over HTTP: SSH uses 22, and 0 is not a port."
+        );
+        assert!(with(&|l| l.http_ports = (8000..8009).collect()).is_err());
+        assert!(with(&|l| l.units = 65).is_err());
+
+        // Fixed machines take none of it.
+        let mut lambda = Launch::basic(Provider::Lambda, "gpu_1x_a10", "us-west-1", "astra-gpu");
+        assert!(check_launch(Provider::Lambda, &lambda).is_ok());
+        lambda.units = 2;
+        assert_eq!(
+            check_launch(Provider::Lambda, &lambda)
+                .unwrap_err()
+                .to_string(),
+            "Lambda rents fixed machines: it takes no image, units, extras, start command, variables or ports."
+        );
+        lambda.units = 1;
+        lambda.runtime = Some(Runtime::Vm);
+        assert!(check_launch(Provider::Lambda, &lambda).is_ok());
+    }
+
+    #[test]
+    fn env_names_and_image_links_match_the_client() {
+        // The same vectors as packages/client/test/gpu.test.ts.
+        for ok in ["A", "_X", "HF_HOME", "cuda_visible_devices1"] {
+            assert!(valid_env_name(ok), "{ok}");
+        }
+        for bad in ["", "1A", "A-B", "A B", "A=B"] {
+            assert!(!valid_env_name(bad), "{bad:?}");
+        }
+        for ok in [
+            "registry.example.com/team/runtime:cuda12.2",
+            "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime",
+            "ghcr.io/org/img@sha256:abc123",
+            "ubuntu",
+        ] {
+            assert!(valid_image_link(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "ab",
+            "has space:1",
+            "-flag",
+            "https://registry/x",
+            "a;b",
+            "a\nb",
+        ] {
+            assert!(!valid_image_link(bad), "{bad:?}");
+        }
     }
 
     #[test]
@@ -522,6 +877,7 @@ mod tests {
         let offer = |id: &str, price: Option<u32>| Offer {
             provider: Provider::Lambda,
             id: id.into(),
+            kind: MachineKind::Gpu,
             gpu: String::new(),
             gpu_count: 1,
             vcpus: 1,
@@ -530,6 +886,9 @@ mod tests {
             price_cents_per_hour: price,
             image: None,
             regions: Vec::new(),
+            runtimes: vec![Runtime::Vm],
+            max_units: 1,
+            extras: Vec::new(),
         };
         let mut offers = vec![
             offer("none", None),

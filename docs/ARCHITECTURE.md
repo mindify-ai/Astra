@@ -83,6 +83,13 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   then `id_ecdsa.pub`, `id_rsa.pub`). Lambda and Glows.AI are their REST APIs. Google Cloud is your own `gcloud`
   command with its sign-in and project: Astra makes a Deep Learning VM from a short table of one-GPU shapes and
   labels it `astra=gpu`; the list shows only machines with that label and Astra deletes no other.
+- **Choose in detail.** The catalogue can be searched, filtered by region, accelerator count and capacity, and
+  sorted by price, count or memory. Lambda and Google Cloud rent fixed virtual machines. Glows.AI also lets you
+  pick the machine kind (GPU, vGPU, NPU or CPU only), the image it boots (one Glows.AI provides, one you add by
+  its registry link, or a snapshot of an earlier machine), how many units of a class, extra CPU, memory or disk,
+  container or virtual machine, and a start command, environment variables and HTTP ports to expose. Prices are
+  per region, and the configuration shows the hourly and daily total before anything is rented. A launch with
+  options a fixed-machine provider cannot take is refused before any request.
 - **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
   _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
   key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
@@ -95,7 +102,8 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   webview can save or forget one and learn whether one is saved; no command returns a key, a key is sent only to
   its provider's fixed HTTPS address with redirects off, and nothing about GPUs is an op, so none of it reaches
   the relay or another device. There is no Google credential in Astra at all. Glows.AI also sets a password on
-  each machine; Astra never reads it, so add your SSH public key to your Glows.AI account.
+  each machine; Astra never reads it, and instead asks for port 22 with your SSH public key on it (keys on your
+  Glows.AI account work too).
 
 **Robotics.** The _Robotics_ screen (`/robotics`) is a workbench for robot code in the selected repository.
 

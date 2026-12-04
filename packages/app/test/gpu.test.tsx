@@ -1,4 +1,4 @@
-import { demoSeed, MockClient, MockGpuHost, MockSshHost } from '@astra/client'
+import { basicGpuLaunch, demoSeed, MockClient, MockGpuHost, MockSshHost } from '@astra/client'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
@@ -100,7 +100,9 @@ describe('GPU compute (desktop app)', () => {
 
   it('a running machine attaches over SSH, trusting its new host key, and shows where agents run', async () => {
     const gpu = new MockGpuHost()
-    await gpu.launch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' })
+    await gpu.launch(
+      basicGpuLaunch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' }),
+    )
     await gpu.instances('lambda')
     const ssh = new MockSshHost()
     mount('/gpu', { gpu, ssh })
@@ -119,12 +121,14 @@ describe('GPU compute (desktop app)', () => {
 
   it('TERMINATE needs a second click, forgets the SSH host, and the machine goes away', async () => {
     const gpu = new MockGpuHost()
-    const m = await gpu.launch({
-      provider: 'lambda',
-      offerId: 'gpu_1x_a10',
-      region: 'us-west-1',
-      name: 'astra-arm',
-    })
+    const m = await gpu.launch(
+      basicGpuLaunch({
+        provider: 'lambda',
+        offerId: 'gpu_1x_a10',
+        region: 'us-west-1',
+        name: 'astra-arm',
+      }),
+    )
     await gpu.instances('lambda')
     const ssh = new MockSshHost()
     render(
@@ -157,7 +161,9 @@ describe('GPU compute (desktop app)', () => {
 
   it('keeps asking about a machine that is starting until it runs', async () => {
     const gpu = new MockGpuHost()
-    await gpu.launch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' })
+    await gpu.launch(
+      basicGpuLaunch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' }),
+    )
     mount('/gpu', { gpu, ssh: new MockSshHost() })
     const row = await machineRow('astra-arm')
     expect(within(row).getByText('Starting')).toBeTruthy()
@@ -176,6 +182,146 @@ describe('GPU compute (desktop app)', () => {
     await user.click(screen.getByRole('button', { name: 'Rent 1× A10 (24 GB PCIe)' }))
     await user.click(screen.getByRole('button', { name: 'Start renting' }))
     expect(await screen.findByText('Lambda is not set up yet.')).toBeTruthy()
+  })
+})
+
+const offerRow = async (list: string, label: string) => {
+  const offers = await screen.findByRole('list', { name: list })
+  return (await within(offers).findByText(label)).closest('li') as HTMLElement
+}
+
+describe('GPU compute: choosing a machine in detail (Glows.AI)', () => {
+  it('compares machines by region and price, and filters and switches the kind', async () => {
+    mount('/gpu', { gpu: new MockGpuHost(['glows']) })
+    const user = userEvent.setup()
+    const list = 'Glows.AI machines to rent'
+    const rtx = await offerRow(list, '1× NVIDIA GeForce RTX 4090')
+    expect(within(rtx).getByText('From')).toBeTruthy()
+    expect(within(rtx).getByText('$0.49 / HR')).toBeTruthy()
+    expect(within(rtx).getByText('2 REGIONS · 10 FREE')).toBeTruthy()
+    expect(within(rtx).getByText('CONTAINER / VM · UP TO 8 UNITS · EXTRAS')).toBeTruthy()
+    expect(screen.getByText('3 OF 3 MACHINES · 2 AVAILABLE NOW · FROM $0.49 / HR')).toBeTruthy()
+
+    // Sold out goes last, and can be hidden.
+    const rows = within(screen.getByRole('list', { name: list })).getAllByRole('listitem')
+    expect(rows.at(-1)?.textContent).toContain('H100')
+    await user.click(screen.getByLabelText('Available now only'))
+    expect(within(screen.getByRole('list', { name: list })).queryByText(/H100/)).toBeNull()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search models' }), 'l40')
+    expect(within(screen.getByRole('list', { name: list })).getAllByRole('listitem')).toHaveLength(1)
+    await user.clear(screen.getByRole('searchbox', { name: 'Search models' }))
+
+    // A region filter shows that region's price.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'TW-04')
+    expect(within(await offerRow(list, '1× NVIDIA GeForce RTX 4090')).getByText('$0.55 / HR')).toBeTruthy()
+
+    const kinds = screen.getByRole('group', { name: 'Machine kind' })
+    await user.click(within(kinds).getByRole('button', { name: 'NPU' }))
+    expect(await offerRow(list, '1× Ascend 910B')).toBeTruthy()
+    await user.click(within(kinds).getByRole('button', { name: 'CPU only' }))
+    const cpu = await offerRow(list, 'Intel Xeon Platinum 8352V')
+    expect(within(cpu).getByText('$0.09 / HR')).toBeTruthy()
+  })
+
+  it('configures units, region, extras, runtime and startup, prices it, and rents exactly that', async () => {
+    const gpu = new MockGpuHost(['glows'])
+    mount('/gpu', { gpu })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Rent 1× NVIDIA GeForce RTX 4090' }))
+    const form = screen.getByRole('form', { name: 'Rent 1× NVIDIA GeForce RTX 4090' })
+    const cost = within(form).getByRole('region', { name: 'Cost' })
+    expect(within(cost).getAllByText('$0.49 / HR')).toHaveLength(2)
+
+    await user.click(within(form).getByRole('radio', { name: /TW-04/ }))
+    expect(within(form).getByText('UP TO 2 IN TW-04')).toBeTruthy()
+    await user.click(within(form).getByRole('button', { name: 'More units' }))
+    expect((within(form).getByRole('button', { name: 'More units' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    expect(within(form).getByRole('heading', { name: '2× NVIDIA GeForce RTX 4090' })).toBeTruthy()
+    await user.click(within(form).getByRole('radio', { name: /\+4 VCPU/ }))
+    await user.click(within(form).getByRole('radio', { name: /Virtual machine/ }))
+    expect(within(cost).getByText('$1.12 / HR')).toBeTruthy()
+    expect(within(cost).getByText('≈ $26.88 A DAY')).toBeTruthy()
+    expect(within(form).getByText(/costs \$1\.12 an hour/)).toBeTruthy()
+
+    await user.click(within(form).getByText('Startup and ports'))
+    await user.type(within(form).getByLabelText(/Start command/), 'jupyter lab --port 8888')
+    const env = within(form).getByLabelText(/Environment variables/)
+    await user.type(env, 'not a variable')
+    expect(within(form).getByText(/Line 1: write NAME=value/)).toBeTruthy()
+    await user.click(within(form).getByRole('button', { name: 'Start renting' }))
+    expect(await within(form).findByText('Fix the startup options above first.')).toBeTruthy()
+    expect(gpu.calls).toEqual([])
+    await user.clear(env)
+    await user.type(env, 'WANDB_MODE=offline')
+    await user.type(within(form).getByLabelText('HTTP ports to expose'), '8888, 6006')
+    const name = within(form).getByLabelText('Machine name')
+    await user.clear(name)
+    await user.type(name, 'astra-train')
+    await user.click(within(form).getByRole('button', { name: 'Start renting' }))
+
+    const row = await machineRow('astra-train')
+    expect(within(row).getByText('GLOWS.AI · 2× NVIDIA GeForce RTX 4090 · TW-04')).toBeTruthy()
+    expect(gpu.calls).toEqual([
+      'launch glows gpu|cnR4NDA5MC0xZ3B1|NVIDIA GeForce RTX 4090 TW-04 astra-train · units 2 · extra 4:0:0 · runtime vm · cmd "jupyter lab --port 8888" · env WANDB_MODE · ports 8888,6006',
+    ])
+  })
+
+  it('boots an image you add by its registry link, or a snapshot, and removes your image', async () => {
+    const gpu = new MockGpuHost(['glows'])
+    mount('/gpu', { gpu })
+    const user = userEvent.setup()
+    expect(await screen.findByText('Ubuntu 22.04 CUDA 12.8')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Change image' }))
+    const images = await screen.findByRole('list', { name: 'Images to boot' })
+    expect(within(images).getByText('PyTorch 2.5 CUDA 12.4')).toBeTruthy()
+
+    const add = screen.getByRole('form', { name: 'Add an image' })
+    await user.type(within(add).getByLabelText(/registry link/), 'https://ghcr.io/me/train')
+    await user.click(within(add).getByRole('button', { name: 'Add image' }))
+    expect(await screen.findByText(/no spaces or https:\/\//)).toBeTruthy()
+    await user.clear(within(add).getByLabelText(/registry link/))
+    await user.type(within(add).getByLabelText(/registry link/), 'ghcr.io/me/train:cuda12')
+    await user.click(within(add).getByRole('button', { name: 'Add image' }))
+    expect(await screen.findByText('IMAGE · img-0001')).toBeTruthy()
+    const yours = screen.getByRole('list', { name: 'Images to boot' })
+    expect(within(yours).getByText('Yours')).toBeTruthy()
+    expect((within(yours).getByRole('radio', { name: /train:cuda12/ }) as HTMLInputElement).checked).toBe(
+      true,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Rent 1× NVIDIA GeForce RTX 4090' }))
+    await user.click(screen.getByRole('button', { name: 'Start renting' }))
+    const machines = await screen.findByRole('list', { name: 'Your machines' })
+    expect(await within(machines).findByText('Starting')).toBeTruthy()
+    expect(gpu.calls.at(-1)).toContain('· from image img-0001')
+
+    await user.click(within(yours).getByRole('button', { name: 'Remove train:cuda12' }))
+    await user.click(within(yours).getByRole('button', { name: 'Remove it' }))
+    expect(await screen.findByText('DEFAULT')).toBeTruthy()
+    expect(gpu.calls).toContain('remove image glows img-0001')
+
+    await user.click(
+      within(screen.getByRole('group', { name: 'Which images' })).getByRole('button', { name: 'Snapshots' }),
+    )
+    await user.click(screen.getByRole('radio', { name: /snap-7f3k2/ }))
+    expect(await screen.findByText('SNAPSHOT · snap-7f3k2')).toBeTruthy()
+    expect(screen.getByText(/the snapshot boots with its disk as it was saved/)).toBeTruthy()
+  })
+
+  it('fixed machines show no image, units, extras or startup options', async () => {
+    mount('/gpu', { gpu: new MockGpuHost() })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Rent 1× A10 (24 GB PCIe)' }))
+    const form = screen.getByRole('form', { name: 'Rent 1× A10 (24 GB PCIe)' })
+    expect(screen.queryByRole('button', { name: 'Change image' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Machine kind' })).toBeNull()
+    expect(within(form).queryByRole('button', { name: 'More units' })).toBeNull()
+    expect(within(form).queryByText('Extra resources')).toBeNull()
+    expect(within(form).queryByText('Startup and ports')).toBeNull()
+    expect(within(form).getAllByRole('radio')).toHaveLength(2)
   })
 })
 

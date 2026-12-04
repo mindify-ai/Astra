@@ -806,6 +806,12 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_offers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_images,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_image_add,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_image_remove,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_instances,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_launch,
