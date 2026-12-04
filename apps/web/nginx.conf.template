@@ -1,4 +1,4 @@
-# The web app on Cloud Run (apps/web/Dockerfile). Cloud Run terminates TLS and sends traffic to $PORT (8080 unless
+# The web app on Cloud Run (the root Dockerfile). Cloud Run terminates TLS and sends traffic to $PORT (8080 unless
 # the service sets another port). At start, the nginx image fills in ${PORT} only: nginx's own variables are kept.
 
 # Hashed build assets never change; the app shell, service worker and manifest must always revalidate.

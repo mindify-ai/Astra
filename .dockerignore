@@ -1,7 +1,18 @@
-# Only the Rust workspace and fixtures go into server images.
-*
-!Cargo.toml
-!Cargo.lock
-!crates/
-!fixtures/
-crates/**/target
+# Build context for both images: the web app (Dockerfile) and the relay (crates/astra-server/Dockerfile). Each
+# copies only the files it needs; this keeps build outputs, dependencies and local secrets out of the context.
+.git
+**/node_modules
+**/target
+**/dist
+**/.turbo
+**/coverage
+**/test-results
+**/playwright-report
+apps/desktop/src-tauri/gen
+infra
+docs
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm

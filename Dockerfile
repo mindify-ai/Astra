@@ -1,15 +1,15 @@
-# syntax=docker/dockerfile:1
-# check=skip=SecretsUsedInArgOrEnv
-# Astra web app (apps/web) for Cloud Run: the static Vite build, served by nginx on port 8080 as a non-root user.
+# Astra web app (apps/web) for Cloud Run: the static Vite build, served by nginx as a non-root user on $PORT (8080).
 #
-# Build from the repository root. VITE_* values are public and are baked into the bundle at build time:
-#   docker build -f apps/web/Dockerfile \
+# This is the repository's default image, so Cloud Run's "deploy from repository" (Dockerfile at /Dockerfile) and
+# `gcloud run deploy --source .` build it with no extra settings. The sync relay has its own image:
+# crates/astra-server/Dockerfile.
+#
+# VITE_* values are public (a Clerk publishable key is not a secret) and are baked into the bundle at build time:
+#   docker build --platform linux/amd64 \
 #     --build-arg VITE_ASTRA_RELAY_URL=https://sync.example.com \
 #     --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_live_… \
 #     -t astra-web .
-#
-# The VITE_* build args are public (a Clerk publishable key is not a secret), hence the skipped check above.
-# apps/web/Dockerfile.dockerignore picks the build context (the root .dockerignore is for the relay image).
+# Works with BuildKit and with the classic builder (Cloud Build's default docker step).
 
 FROM node:22-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -25,13 +25,12 @@ COPY packages/client/package.json packages/client/
 COPY packages/thermal/package.json packages/thermal/
 COPY packages/tokens/package.json packages/tokens/
 COPY packages/ui/package.json packages/ui/
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@astra/web..."
+RUN pnpm install --frozen-lockfile --filter "@astra/web..."
 
 COPY tsconfig.base.json ./
 COPY fixtures fixtures
-COPY apps/web apps/web
 COPY packages packages
+COPY apps/web apps/web
 
 ARG VITE_ASTRA_RELAY_URL=""
 ARG VITE_CLERK_PUBLISHABLE_KEY=""
