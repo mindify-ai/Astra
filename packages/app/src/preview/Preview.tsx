@@ -38,19 +38,23 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
  * Draws a CAD, EDA or genomics file, or a table of delimited text, from its text, or from its `bytes` when it
  * is a binary file (a binary STL, a `.vcf.gz`). The caller checks `previewKind(path)` first. A preview that
  * edits the file (the table, VCF, MAF) reports the new text through `onChange`; without it, it is read only.
+ * A part (STL, OBJ, DXF) offers to open on the Thermal design screen through `onThermal`.
  */
 export function Preview({
   path,
   text,
   bytes,
   onChange,
+  onThermal,
 }: {
   path: string
   text: string
   bytes?: Uint8Array | null
   onChange?: (text: string) => void
+  /** Open the part on the Thermal design screen (CAD files only). */
+  onThermal?: () => void
 }) {
-  return <PreviewBoundary>{view(path, text, bytes ?? null, onChange)}</PreviewBoundary>
+  return <PreviewBoundary>{view(path, text, bytes ?? null, onChange, onThermal)}</PreviewBoundary>
 }
 
 function view(
@@ -58,6 +62,7 @@ function view(
   text: string,
   bytes: Uint8Array | null,
   onChange?: (text: string) => void,
+  onThermal?: () => void,
 ): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
@@ -65,7 +70,7 @@ function view(
         <Suspense
           fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Loading the 3D viewer…</p>}
         >
-          <MeshViewer path={path} text={text} bytes={bytes} />
+          <MeshViewer path={path} text={text} bytes={bytes} onThermal={onThermal} />
         </Suspense>
       )
     case 'pcb':
@@ -77,7 +82,7 @@ function view(
     case 'spice':
       return <CircuitView text={text} />
     case 'drawing':
-      return <DrawingView text={text} />
+      return <DrawingView text={text} onThermal={onThermal} />
     case 'edif':
       return <EdifView text={text} />
     case 'xml':

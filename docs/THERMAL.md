@@ -71,6 +71,36 @@ is a complete example (`astra-thermal example` prints it).
 **Removable or fixed.** Lightening only ever removes `#` cells. Draw what must stay (a base plate, mounting
 points, the heat source) as `B` and `H`.
 
+## Importing a part from CAD
+
+The Thermal design screen imports a part from a CAD file instead of drawing it (**Import CAD → Open CAD file**), and
+the editor's preview of an STL, OBJ or DXF file has a **THERMAL →** button that opens the part there directly.
+
+- **STL (ASCII or binary) and OBJ** are 3D, so the part is _cut_: a plane across the depth axis slices the mesh,
+  and the section is what the flow sees (results stay per metre of depth). By default the cut runs through the
+  middle, looking along the part's shorter level side, so the flow runs along its length. Choose the axis and
+  where along it to cut.
+- **ASCII DXF** is already a profile. Closed outlines are filled, and loose lines whose ends meet are joined into
+  outlines first; holes stay open (even-odd fill). Open lines are left out, with a note. Pick a layer when the
+  drawing has a frame or notes on other layers.
+
+The outline is laid on square cells (**Cells across the part**, 8 to 120, lowered if the duct would be too large
+for the solver), and set in a duct with room upstream and about twice the part's size downstream for the wake.
+The part sits in the middle of the duct or on its floor, and can be turned in quarter turns, since the flow always
+runs left to right. Every cell of the part is removable (`#`) except the heat source: its bottom rows (a component
+on its base) or the whole part (a heated body) become heater cells (`H`). Redraw with the tools afterwards to mark
+fixed material or move the heater. Fluid, material, inlet, heat and the limit carry over from the case on the
+screen.
+
+STL and OBJ carry no unit, so millimetres are assumed; a DXF's `$INSUNITS` is used when it declares mm, cm, m, in
+or ft. Change **File units** if the part comes in the wrong size. A note says when thin walls or fins are finer
+than a cell (the cells cover a noticeably different area than the outline), or when the mesh is not closed where
+it is cut.
+
+The importer (`packages/app/src/shared/cadImport.ts`) is pure TypeScript and runs on the device; the imported part
+is an ordinary case, so **Case file → Show case file** gives agents the same geometry as a `*.thermal.json`.
+STEP, IGES and other B-rep formats are not read: export STL or DXF from the CAD tool.
+
 ## Results
 
 | Result              | Meaning                                                                                              |

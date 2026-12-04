@@ -174,6 +174,8 @@ export interface ThermalSim {
   change: (edit: (simCase: SimCase) => SimCase) => boolean
   /** Replace the case with a case file's text. Returns false, with `problem` set, if it is not valid. */
   loadText: (text: string) => boolean
+  /** Replace the case (an imported part). Returns false, with `problem` set, if it is not valid. */
+  loadCase: (simCase: SimCase) => boolean
   /** The current case, with what has been drawn, as case-file text. */
   caseText: () => string
   /** Back to the starter case. */
@@ -471,6 +473,7 @@ export function useThermal(): ThermalSim {
     canvasRef,
     change,
     loadText,
+    loadCase: load,
     caseText,
     reset,
     startLighten,

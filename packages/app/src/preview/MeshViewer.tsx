@@ -32,11 +32,14 @@ export default function MeshViewer({
   path,
   text,
   bytes,
+  onThermal,
 }: {
   path: string
   text: string
   /** The file's bytes when it is binary; `text` is empty then. */
   bytes?: Uint8Array | null
+  /** Open the part on the Thermal design screen. */
+  onThermal?: () => void
 }) {
   const parsed = useMemo(() => {
     try {
@@ -47,7 +50,14 @@ export default function MeshViewer({
     }
   }, [path, text, bytes])
   if (!parsed.ok) return <PreviewError title="This model can't be drawn.">{parsed.error}</PreviewError>
-  return <Viewer label={`CAD · ${extensionOf(path).toUpperCase()}`} mesh={parsed.mesh} stats={parsed.stats} />
+  return (
+    <Viewer
+      label={`CAD · ${extensionOf(path).toUpperCase()}`}
+      mesh={parsed.mesh}
+      stats={parsed.stats}
+      onThermal={onThermal}
+    />
+  )
 }
 
 interface Stage {
@@ -224,7 +234,17 @@ const hasWebGL = () => typeof window !== 'undefined' && 'WebGL2RenderingContext'
 
 type Phase = 'ready' | 'falling' | 'paused' | 'rest'
 
-function Viewer({ label, mesh, stats }: { label: string; mesh: Mesh; stats: MeshStats }) {
+function Viewer({
+  label,
+  mesh,
+  stats,
+  onThermal,
+}: {
+  label: string
+  mesh: Mesh
+  stats: MeshStats
+  onThermal?: () => void
+}) {
   const host = useRef<HTMLDivElement | null>(null)
   const stage = useRef<Stage | null>(null)
   const sim = useRef<DropSim | null>(null)
@@ -358,18 +378,25 @@ function Viewer({ label, mesh, stats }: { label: string; mesh: Mesh; stats: Mesh
     <PreviewFrame
       label={label}
       toolbar={
-        failed ? null : (
-          <>
-            <Toggle pressed={wire} onChange={setWire}>
-              WIREFRAME
-            </Toggle>
-            <ToolButton
-              onClick={() => (phase === 'ready' ? stage.current?.frame() : stage.current?.follow())}
-            >
-              FIT
+        <>
+          {failed ? null : (
+            <>
+              <Toggle pressed={wire} onChange={setWire}>
+                WIREFRAME
+              </Toggle>
+              <ToolButton
+                onClick={() => (phase === 'ready' ? stage.current?.frame() : stage.current?.follow())}
+              >
+                FIT
+              </ToolButton>
+            </>
+          )}
+          {onThermal ? (
+            <ToolButton onClick={onThermal} label="Simulate cooling in Thermal design">
+              THERMAL →
             </ToolButton>
-          </>
-        )
+          ) : null}
+        </>
       }
       aside={
         <>

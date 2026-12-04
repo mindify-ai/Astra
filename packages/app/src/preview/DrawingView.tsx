@@ -1,13 +1,13 @@
 import { cx, Data, KVList, Spec } from '@astra/ui'
 import { useMemo, useState } from 'react'
 import { type Dxf, parseDxf } from './dxf'
-import { PreviewError, PreviewFrame, usePanZoom } from './frame'
+import { PreviewError, PreviewFrame, ToolButton, usePanZoom } from './frame'
 import { pathOf } from './geom2d'
 
 const MAX_LAYERS_LISTED = 80
 
 /** A DXF drawing: every model-space entity as hairlines, with layers that switch on and off. */
-export function DrawingView({ text }: { text: string }) {
+export function DrawingView({ text, onThermal }: { text: string; onThermal?: () => void }) {
   const parsed = useMemo(() => {
     try {
       return { ok: true as const, dxf: parseDxf(text) }
@@ -16,10 +16,10 @@ export function DrawingView({ text }: { text: string }) {
     }
   }, [text])
   if (!parsed.ok) return <PreviewError title="This drawing can't be drawn.">{parsed.error}</PreviewError>
-  return <Drawing dxf={parsed.dxf} />
+  return <Drawing dxf={parsed.dxf} onThermal={onThermal} />
 }
 
-function Drawing({ dxf }: { dxf: Dxf }) {
+function Drawing({ dxf, onThermal }: { dxf: Dxf; onThermal?: () => void }) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const { canvas, controls } = usePanZoom(dxf.bounds, 'Drawing')
   // One path per layer keeps large drawings light: thousands of entities, a handful of elements.
@@ -45,7 +45,16 @@ function Drawing({ dxf }: { dxf: Dxf }) {
   return (
     <PreviewFrame
       label="CAD · DXF"
-      toolbar={controls}
+      toolbar={
+        <>
+          {controls}
+          {onThermal ? (
+            <ToolButton onClick={onThermal} label="Simulate cooling in Thermal design">
+              THERMAL →
+            </ToolButton>
+          ) : null}
+        </>
+      }
       aside={
         <>
           <div>
