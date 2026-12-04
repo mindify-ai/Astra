@@ -238,12 +238,12 @@ Signing in opens your own workspace (`ws-gh-<login>`, `ws-ck-<id>`; everyone sig
 signs in, and the relay makes them a `member` of that workspace and gives them a session for it. Their clients
 then sync the same op log as everyone else in it, live (replay from the cursor, then fan-out, presence).
 
-| Request                                                                    | Response                                                                                                                         |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/workspaces` (bearer token)                                        | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401`         |
-| `POST /v1/workspaces/switch` `{workspaceId}` (bearer token)                | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                                    |
+| Request                                                                             | Response                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/workspaces` (bearer token)                                                 | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401`             |
+| `POST /v1/workspaces/switch` `{workspaceId}` (bearer token)                         | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                                         |
 | `POST /v1/invites` `{missionId: string\|null, access: steer\|watch\|null}` (bearer) | `200 {code, url: string\|null, workspaceId, expiresAt}` for the token's workspace; `400 {error: "badAccess"}`; `403 notMember`; `401` |
-| `POST /v1/invites/accept` `{code}` (bearer token)                          | `200 {session, joined}`; `400 {error: "invalidInvite"}` (unknown, forged, expired, or its sender left); `401`                    |
+| `POST /v1/invites/accept` `{code}` (bearer token)                                   | `200 {session, joined}`; `400 {error: "invalidInvite"}` (unknown, forged, expired, or its sender left); `401`                         |
 
 - **Invite codes** are HS256 JWTs signed with the session secret under their own audience (`astra-invite`), so a
   code never passes for a session token or the reverse. They hold the workspace (`ws`), the inviter (`by`), an
