@@ -15,6 +15,7 @@ import {
   tauriGithub,
   tauriGpu,
   tauriLoopback,
+  tauriRemoteAccess,
   tauriSsh,
   tauriTerminal,
 } from '@astra/client'
@@ -151,6 +152,12 @@ function startNode() {
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
               // Cloud GPUs to rent and attach over SSH; the provider keys stay in this machine's keychain.
               gpu: desktop ? tauriGpu : undefined,
+              // Remote access (Astra Pro): a computer offers its workspace; a phone opens one of your computers.
+              remoteAccess: tauriRemoteAccess(
+                client.info?.viewing
+                  ? { nodeId: client.info.viewing.nodeId, name: client.info.viewing.name }
+                  : null,
+              ),
               appVersion: __ASTRA_VERSION__,
             }}
           />

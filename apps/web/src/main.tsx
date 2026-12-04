@@ -17,11 +17,13 @@ import {
   MockAuth,
   MockClient,
   MockGpuHost,
+  MockRemoteAccess,
   MockSshHost,
   noTelemetry,
   PostHogTelemetry,
   RelayAuth,
   RelayBilling,
+  type RemoteAccessHost,
   RemoteClient,
   type Session,
   type SshHost,
@@ -84,6 +86,7 @@ function Workspace({
   onSignOut,
   ssh,
   gpu,
+  remoteAccess,
   syncServer,
   membership,
   billing,
@@ -94,6 +97,8 @@ function Workspace({
   ssh?: SshHost
   /** The demo's mock GPU providers; the hosted web app rents nothing. */
   gpu?: GpuHost
+  /** The demo's mock remote access; the hosted web app has none (it needs the native apps). */
+  remoteAccess?: RemoteAccessHost
   /** The relay this workspace syncs through (shown in Settings). */
   syncServer?: string
   /** The Astra account signed in with, if any (shown in Settings). */
@@ -103,8 +108,17 @@ function Workspace({
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
   const host = useMemo(
-    () => ({ signOut: onSignOut, ssh, gpu, syncServer, membership, billing, appVersion: __ASTRA_VERSION__ }),
-    [onSignOut, ssh, gpu, syncServer, membership, billing],
+    () => ({
+      signOut: onSignOut,
+      ssh,
+      gpu,
+      remoteAccess,
+      syncServer,
+      membership,
+      billing,
+      appVersion: __ASTRA_VERSION__,
+    }),
+    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -253,6 +267,8 @@ function Demo() {
   )
   // Demo GPU providers, so the GPU compute screen shows offers, a rental and an attach without a real account.
   const gpu = useMemo(() => new MockGpuHost(), [])
+  // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
+  const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
   if (!signedIn)
     return (
       <SignIn
@@ -268,6 +284,7 @@ function Demo() {
       gpu={gpu}
       client={client}
       ssh={ssh}
+      remoteAccess={remoteAccess}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
     />
   )

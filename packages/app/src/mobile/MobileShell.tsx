@@ -12,7 +12,7 @@ import {
 } from '@astra/ui'
 import { useRouter } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { useAstraState, useConnectivity, usePlatform, useUi } from '../context'
+import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../context'
 import { currentMissionId } from '../select'
 
 /** Anchor that navigates through the router with a plain path (works with hash or browser history). */
@@ -92,6 +92,8 @@ export function BrandBar() {
   const me = s.people[s.me]
   const online = useConnectivity().online
   const router = useRouter()
+  // Remote access: this phone is showing one of your computers.
+  const viewing = useHost().remoteAccess?.viewing ?? null
   return (
     <div
       className={cx(
@@ -104,6 +106,11 @@ export function BrandBar() {
         <span className="text-label tracking-[0.22em]">ASTRA</span>
       </span>
       <span className="flex items-center gap-3">
+        {viewing ? (
+          <span className="max-w-[40vw] truncate font-mono text-spec uppercase text-ink-muted">
+            ON {viewing.name}
+          </span>
+        ) : null}
         {!online ? <span className="font-mono text-spec text-ink-muted">OFFLINE</span> : null}
         <a
           href={router.history.createHref('/settings')}

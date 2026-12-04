@@ -28,6 +28,7 @@ tokio-tungstenite.workspace = true
 snow.workspace = true
 sha2.workspace = true
 hex.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

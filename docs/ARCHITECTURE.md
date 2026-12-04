@@ -42,6 +42,7 @@ It works remotely or fully locally, with or without internet.
 | **Connected**   | Desktop runner + relay, so phone, web and teammates join. | For remote clients             |
 | **Your server** | `astrad` on a box you own runs agents; any client steers. | Between clients and the server |
 | **LAN**         | Phone pairs directly with the desktop by QR code.         | No                             |
+| **Remote**      | Phone opens your computer's workspace through the relay.  | Yes; Astra Pro                 |
 
 **Attaching a runner node.** Every runner node puts a `node` entity when it starts. On the Connect screen, _Runs
 on_ lists them (this machine first), and picking one attaches the agent there: its commands go to that node, which
@@ -62,6 +63,17 @@ commands.
   The session token reaches it over ssh's stdin and its environment, never a command line.
 - **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
   through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
+
+**Remote access (Astra Pro).** Your phone opens a computer's workspace from anywhere, local-only workspaces
+included: missions, threads, side threads, approvals, steering, review and merge. The computer turns it on in
+Settings, signed in to your Astra account without leaving its workspace. It keeps a WebSocket open to the relay
+(`/v1/remote/listen`, `RemoteHost` in `astra-node`). A phone signed in as the same person lists your computers,
+pairs once with the key the computer shows, and reopens on a replica of that workspace in its own store
+(`remotes/<node-id>`), with no agents and no starter data. The relay splices the phone's socket to the computer's
+and the two run the LAN protocol inside them, so the relay passes only Noise ciphertext (the hub session is
+`astra_node::hub`, shared with `astrad --serve-lan`). The phone shows _ON <computer>_ in its brand bar, and
+_Back to this phone_ in Settings. Agents keep running on the computer, which must be awake with Astra open. Files,
+the terminal and git on the computer are not reachable from the phone yet. See docs/PROTOCOL.md "Remote access".
 
 **Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
 Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
@@ -330,6 +342,10 @@ The web demo carries sample documents under `documents/`.
   portal, and verifies every webhook's signature. Card details stay with Stripe. Only the relay writes `plan`
   entities: it refuses pushed ops that touch one. The Astra agent still runs on runner nodes with their own keys.
 - **LAN pairing.** It uses a one-time code from a QR scan.
+- **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and
+  cannot read them. It lets a person reach only computers they registered, and only on Astra Pro where it sells it.
+  A phone pairs with a one-time code plus 80 bits of the computer's key fingerprint, then pins the full fingerprint,
+  so a relay that substituted its own key is refused. Computers can forget a phone, which is cut off at once.
 - **Usage data (PostHog).** Only builds with `VITE_POSTHOG_KEY` send any, and each device can turn it off in
   Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the
   `posthog-js/no-external` bundle, loaded lazily on the first allowed event: no autocapture, session replay,

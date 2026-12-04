@@ -28,6 +28,7 @@ export { MockClient, type MockOptions } from './mock'
 export * from './policy'
 export * from './reducer'
 export { RemoteClient, type RemoteOptions } from './remote'
+export * from './remoteAccess'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export {

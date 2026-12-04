@@ -28,10 +28,9 @@ snow.workspace = true
 sha2.workspace = true
 hex.workspace = true
 base64.workspace = true
-ulid.workspace = true
-chrono.workspace = true
 rmp-serde.workspace = true
 tokio-tungstenite.workspace = true
+async-trait.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -39,7 +38,6 @@ astra-server.workspace = true
 reqwest.workspace = true
 astra-runtime.workspace = true
 astra-remote.workspace = true
-async-trait.workspace = true
 
 [lints]
 workspace = true

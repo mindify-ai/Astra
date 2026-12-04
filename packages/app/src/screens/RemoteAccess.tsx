@@ -1,0 +1,540 @@
+import {
+  ASTRA_PRO,
+  AuthError,
+  billingBeginUrl,
+  explainRemoteAccessError,
+  type PairingKey,
+  pairingKeyMatches,
+  parsePairingKey,
+  RemoteAccessError,
+  type RemoteAccessStatus,
+  type RemoteComputer,
+  type RemoteHostState,
+  serverBaseUrl,
+} from '@astra/client'
+import {
+  Button,
+  buttonClass,
+  Data,
+  Eyebrow,
+  Field,
+  KVList,
+  Spec,
+  Status,
+  TextInput,
+  type Tone,
+} from '@astra/ui'
+import { Link, Navigate, useNavigate } from '@tanstack/react-router'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useHost, usePlatform, useTelemetry } from '../context'
+import { AppHeader } from '../shell/AppHeader'
+import { SignIn } from './SignIn'
+
+type Note = { tone: Tone; text: string }
+
+const hostLabel: Record<RemoteHostState['state'], { tone: Tone; label: string }> = {
+  off: { tone: 'idle', label: 'Off' },
+  stopped: { tone: 'idle', label: 'Off' },
+  connecting: { tone: 'working', label: 'Connecting' },
+  online: { tone: 'success', label: 'On' },
+  offline: { tone: 'needsYou', label: 'Reconnecting' },
+  proRequired: { tone: 'needsYou', label: 'Needs Astra Pro' },
+  unauthorized: { tone: 'danger', label: 'Sign in again' },
+}
+
+const phones = (n: number) => (n === 1 ? '1 phone connected' : `${n} phones connected`)
+
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`settings-${id}`} className="flex scroll-mt-6 flex-col gap-4" id={id}>
+      <Eyebrow as="h2" id={`settings-${id}`}>
+        {title}
+      </Eyebrow>
+      {children}
+    </section>
+  )
+}
+
+/** Remote access's status, kept current from the shell. */
+function useRemoteStatus(): [RemoteAccessStatus | null, (s: RemoteAccessStatus) => void] {
+  const ra = useHost().remoteAccess
+  const [status, setStatus] = useState<RemoteAccessStatus | null>(null)
+  useEffect(() => {
+    if (!ra) return
+    let live = true
+    ra.status().then(
+      (s) => live && setStatus(s),
+      () => {},
+    )
+    const stop = ra.subscribe((host) => setStatus((s) => (s ? { ...s, host } : s)))
+    return () => {
+      live = false
+      stop()
+    }
+  }, [ra])
+  return [status, setStatus]
+}
+
+/** UPGRADE TO PRO, through the sync server remote access uses (the browser on the desktop). */
+function UpgradeButton({ server, size }: { server: string | null; size: 'sm' | 'touch' }) {
+  const host = useHost()
+  const telemetry = useTelemetry()
+  const open = host.billing
+    ? () => void host.billing?.upgrade()
+    : server && host.openUrl
+      ? () => host.openUrl?.(billingBeginUrl(server, 'upgrade'))
+      : null
+  if (!open) return null
+  return (
+    <Button
+      size={size}
+      onClick={() => {
+        telemetry.capture('billing_opened', { action: 'upgrade' })
+        open()
+      }}
+    >
+      Upgrade to Pro
+    </Button>
+  )
+}
+
+/**
+ * Settings on a computer: offer this computer's workspace to your phone. Pairing keys and paired phones live
+ * here; the relay only passes encrypted traffic between them.
+ */
+export function RemoteAccessSection() {
+  const host = useHost()
+  const ra = host.remoteAccess
+  const telemetry = useTelemetry()
+  const [status, setStatus] = useRemoteStatus()
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<Note | null>(null)
+  const [key, setKey] = useState<(PairingKey & { until: number }) | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [name, setName] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!key) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [key])
+
+  if (!ra) return null
+  if (ra.viewing) {
+    return (
+      <Section id="remote" title="Remote access">
+        <p className="m-0 text-ink-muted">
+          This app is showing <b className="font-semibold text-ink">{ra.viewing.name}</b>. Go back to its own
+          workspace to offer it to your phone.
+        </p>
+        <div>
+          <Button variant="outline" size="sm" onClick={() => void ra.disconnect()}>
+            Back to this computer
+          </Button>
+        </div>
+      </Section>
+    )
+  }
+
+  const run = (what: string, f: () => Promise<RemoteAccessStatus | undefined>) => {
+    setBusy(true)
+    setNote(null)
+    telemetry.capture('setting_changed', { setting: 'remote_access', value: what })
+    f().then(
+      (s) => {
+        if (s) setStatus(s)
+        setBusy(false)
+      },
+      (e: unknown) => {
+        setBusy(false)
+        setNote({ tone: 'danger', text: explainRemoteAccessError(e) })
+      },
+    )
+  }
+
+  const state = status?.host ?? { state: 'off' as const }
+  const label = hostLabel[state.state]
+  const on = state.state !== 'off' && state.state !== 'stopped'
+  const left = key ? Math.max(0, Math.round((key.until - now) / 1000)) : 0
+  const listedAs = name ?? status?.name ?? ''
+
+  return (
+    <Section id="remote" title="Remote access">
+      <p className="m-0 max-w-[640px] text-ink-muted">
+        Open this computer's workspace from your phone, anywhere: missions, threads, approvals and steering.
+        The sync server only passes encrypted traffic between them and never sees your work. Part of{' '}
+        {ASTRA_PRO.name}. Astra must be running here.
+      </p>
+      <KVList
+        dense
+        items={[
+          {
+            k: 'Status',
+            v: (
+              <Status tone={label.tone}>
+                {state.state === 'online' ? `${label.label} · ${phones(state.devices)}` : label.label}
+              </Status>
+            ),
+          },
+          ...(state.state === 'offline' ? [{ k: 'Why', v: state.reason }] : []),
+          {
+            k: 'Account',
+            v: status?.signedIn ? (
+              <Data className="break-all">{status.person?.name ?? status.server}</Data>
+            ) : (
+              'Not signed in'
+            ),
+          },
+          ...(on ? [{ k: 'Listed on your phone as', v: status?.name ?? '—' }] : []),
+        ]}
+      />
+      {!on && status?.signedIn ? (
+        <Field label="Name on your phone" className="max-w-[360px]">
+          {(id) => (
+            <TextInput
+              id={id}
+              size="sm"
+              value={listedAs}
+              maxLength={80}
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </Field>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        {status && !status.signedIn ? (
+          <Link to="/remote/signin" className={buttonClass('primary', 'sm')}>
+            Sign in to turn on
+          </Link>
+        ) : null}
+        {status?.signedIn && !on ? (
+          <Button size="sm" disabled={busy} onClick={() => run('on', () => ra.enable(listedAs))}>
+            Turn on remote access
+          </Button>
+        ) : null}
+        {state.state === 'online' ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              run('pair', async () => {
+                const k = await ra.pairingKey()
+                setKey({ ...k, until: Date.now() + k.expiresInSecs * 1000 })
+                setNow(Date.now())
+                return undefined
+              })
+            }
+          >
+            Pair a phone
+          </Button>
+        ) : null}
+        {state.state === 'proRequired' ? <UpgradeButton server={status?.server ?? null} size="sm" /> : null}
+        {state.state === 'unauthorized' ? (
+          <Link to="/remote/signin" className={buttonClass('primary', 'sm')}>
+            Sign in again
+          </Link>
+        ) : null}
+        {on ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setKey(null)
+              run('off', () => ra.disable())
+            }}
+          >
+            Turn off
+          </Button>
+        ) : null}
+      </div>
+      {key && left > 0 ? (
+        <div className="flex max-w-[640px] flex-col gap-2 border border-line bg-surface-raised p-4">
+          <Spec>Pairing key</Spec>
+          <Data className="select-all text-heading tracking-[0.06em]">{key.key}</Data>
+          <p className="m-0 text-[13px] leading-5 text-ink-muted">
+            On your phone, open Settings, then Your computers, pick {status?.name ?? 'this computer'} and type
+            this key. It works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.
+          </p>
+          {host.copy ? (
+            <div>
+              <Button variant="text" size="sm" onClick={() => void host.copy?.(key.key)}>
+                Copy key
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {status && status.devices.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <Spec>Paired phones</Spec>
+          <KVList
+            dense
+            items={status.devices.map((d) => ({
+              k: (
+                <span className="flex flex-col">
+                  <Data className="break-all">{d.nodeId}</Data>
+                  <span className="text-[13px] text-ink-muted">Paired {day(d.pairedAt)}</span>
+                </span>
+              ),
+              v: (
+                <Button
+                  variant="text"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => run('forget', () => ra.forget(d.publicKey))}
+                >
+                  Forget
+                </Button>
+              ),
+            }))}
+          />
+        </div>
+      ) : null}
+      <div role="status" className="min-h-5 text-[13px]">
+        {note ? <Status tone={note.tone}>{note.text}</Status> : null}
+      </div>
+    </Section>
+  )
+}
+
+/** Settings on a phone: your computers offering remote access, and opening one. */
+export function RemoteComputersSection() {
+  const host = useHost()
+  const ra = host.remoteAccess
+  const telemetry = useTelemetry()
+  const [status] = useRemoteStatus()
+  const [computers, setComputers] = useState<RemoteComputer[] | null>(null)
+  const [error, setError] = useState<RemoteAccessError | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<Note | null>(null)
+  const signedIn = status?.signedIn ?? false
+
+  const load = () => {
+    if (!ra) return
+    setError(null)
+    ra.computers().then(setComputers, (e: unknown) => {
+      setComputers(null)
+      setError(e instanceof RemoteAccessError ? e : new RemoteAccessError('server'))
+    })
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once signed in
+  useEffect(() => {
+    if (signedIn && !ra?.viewing) load()
+  }, [signedIn, ra])
+
+  if (!ra) return null
+
+  if (ra.viewing) {
+    return (
+      <Section id="computers" title="Your computers">
+        <KVList
+          dense
+          items={[
+            { k: 'Showing', v: <Status tone="success">{ra.viewing.name}</Status> },
+            { k: 'Through', v: 'Remote access, encrypted end to end' },
+          ]}
+        />
+        <p className="m-0 text-ink-muted">
+          Missions, threads and approvals here are your computer's. Agents keep running there.
+        </p>
+        <div>
+          <Button variant="outline" size="touch" onClick={() => void ra.disconnect()}>
+            Back to this phone
+          </Button>
+        </div>
+      </Section>
+    )
+  }
+
+  const connect = (c: RemoteComputer) => {
+    const key = c.paired && !typed.trim() ? null : typed
+    if (key !== null) {
+      if (!parsePairingKey(key))
+        return setNote({ tone: 'danger', text: explainRemoteAccessError(new RemoteAccessError('badKey')) })
+      if (!pairingKeyMatches(key, c))
+        return setNote({
+          tone: 'danger',
+          text: explainRemoteAccessError(new RemoteAccessError('keyMismatch')),
+        })
+    }
+    setBusy(true)
+    setNote(null)
+    telemetry.capture('setting_changed', { setting: 'remote_access', value: 'open' })
+    ra.connect(c, key).then(
+      () => {
+        setBusy(false)
+        setNote({ tone: 'working', text: `Opening ${c.name}…` })
+      },
+      (e: unknown) => {
+        setBusy(false)
+        setNote({ tone: 'danger', text: explainRemoteAccessError(e) })
+      },
+    )
+  }
+
+  return (
+    <Section id="computers" title="Your computers">
+      <p className="m-0 text-ink-muted">
+        Open a computer's workspace from here, anywhere: its missions, threads and approvals. Turn on remote
+        access in Settings on the computer first. Part of {ASTRA_PRO.name}.
+      </p>
+      {status && !signedIn ? (
+        <div>
+          <Link to="/remote/signin" className={buttonClass('primary', 'touch')}>
+            Sign in to reach your computers
+          </Link>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="flex flex-col gap-3">
+          <Status tone={error.code === 'proRequired' ? 'needsYou' : 'danger'}>
+            {explainRemoteAccessError(error)}
+          </Status>
+          <div className="flex flex-wrap gap-3">
+            {error.code === 'proRequired' ? (
+              <UpgradeButton server={status?.server ?? null} size="touch" />
+            ) : null}
+            {error.code === 'unauthorized' ? (
+              <Link to="/remote/signin" className={buttonClass('primary', 'touch')}>
+                Sign in again
+              </Link>
+            ) : (
+              <Button variant="outline" size="touch" onClick={load}>
+                Try again
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : null}
+      {computers && computers.length === 0 ? (
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-ink-muted">
+            None of your computers is offering remote access right now. It must be on, with Astra open and
+            remote access turned on.
+          </p>
+          <div>
+            <Button variant="outline" size="touch" onClick={load}>
+              Refresh
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {computers && computers.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col border-t border-line p-0">
+          {computers.map((c) => {
+            const expanded = open === c.nodeId
+            return (
+              <li key={c.nodeId} className="flex flex-col gap-3 border-b border-line py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-heading">{c.name}</span>
+                    <span className="flex flex-wrap gap-x-3">
+                      <Status tone="success">Online</Status>
+                      <Spec className="self-center">{c.paired ? 'Paired' : 'Not paired'}</Spec>
+                    </span>
+                  </span>
+                  {c.paired && !expanded ? (
+                    <Button size="touch" disabled={busy} onClick={() => connect(c)}>
+                      Open
+                    </Button>
+                  ) : !expanded ? (
+                    <Button
+                      variant="outline"
+                      size="touch"
+                      onClick={() => {
+                        setOpen(c.nodeId)
+                        setTyped('')
+                        setNote(null)
+                      }}
+                    >
+                      Pair
+                    </Button>
+                  ) : null}
+                </div>
+                {expanded ? (
+                  <form
+                    className="flex flex-col gap-3"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      connect(c)
+                    }}
+                  >
+                    <Field label={`Pairing key from ${c.name} (Settings, Remote access, Pair a phone)`}>
+                      {(id) => (
+                        <TextInput
+                          id={id}
+                          size="touch"
+                          mono
+                          autoCapitalize="characters"
+                          autoCorrect="off"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="K7QM-2XRD · 9F3A 81C2 …"
+                          value={typed}
+                          onChange={(e) => setTyped(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <div className="flex gap-3">
+                      <Button type="submit" size="touch" disabled={busy || !typed.trim()}>
+                        Pair and open
+                      </Button>
+                      <Button variant="text" size="touch" type="button" onClick={() => setOpen(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+      <div role="status" className="min-h-5 text-[13px]">
+        {note ? <Status tone={note.tone}>{note.text}</Status> : null}
+      </div>
+    </Section>
+  )
+}
+
+/**
+ * Signing remote access in to your Astra account without leaving this workspace: a local-only workspace on a
+ * computer keeps its threads where they are, and a phone keeps its own.
+ */
+export function RemoteSignIn() {
+  const { account, remoteAccess, openUrl, copy, focusWindow } = useHost()
+  const { layout } = usePlatform()
+  const navigate = useNavigate()
+  const [server, setServer] = useState(account?.server ?? '')
+  const base = serverBaseUrl(server)
+  const auth = useMemo(() => (account && base ? account.auth(base) : null), [account, base])
+  if (!account || !remoteAccess) return <Navigate to="/settings" />
+  return (
+    <SignIn
+      auth={
+        auth ?? {
+          start: () => Promise.reject(new AuthError('network')),
+          poll: () => Promise.reject(new AuthError('network')),
+        }
+      }
+      server={{ value: server, onChange: setServer, valid: auth !== null }}
+      purpose="see your name, so your phone and this computer find each other"
+      openUrl={openUrl}
+      copyText={copy}
+      onSignedIn={async (session) => {
+        focusWindow?.()
+        await remoteAccess.signIn(base ?? '', session)
+        await navigate({ to: '/settings', hash: layout === 'mobile' ? 'computers' : 'remote' })
+      }}
+      header={<AppHeader border={false} byline="REMOTE ACCESS" />}
+      member={auth?.memberSignIn ? { kind: 'browser' } : undefined}
+    />
+  )
+}

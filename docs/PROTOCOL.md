@@ -151,7 +151,7 @@ WebSocket at `/v1/sync`. Frames are MessagePack by default; JSON with `?format=j
   across instances. Run one relay instance until NATS or Postgres `LISTEN/NOTIFY` fan-out lands.
 
 The same protocol runs over the LAN: a phone talks directly to a desktop node over a Noise-encrypted WebSocket
-after QR pairing.
+after QR pairing. Remote access runs it through the relay, still encrypted end to end (see "Remote access").
 
 ## Local API (Tauri and LAN)
 
@@ -259,3 +259,35 @@ Astra Pro is $30 a month through Stripe. It turns the Astra agent (`a-astra`) on
   (`notConnected`, or not in the workspace yet) runs the `connectAgent` action for it once per device, workspace
   and person, so someone who turns it off later keeps it off. Connected, it is part of the default team of every
   new mission. It still runs on the runner node, with that node's own keys or a local model.
+
+## Remote access (Astra Pro, relay)
+
+Remote access lets you open a computer's workspace from your phone, anywhere, including a local-only
+workspace that never syncs with a relay. The relay is only a rendezvous: it splices a WebSocket from the phone
+to one from the computer, and the two run the LAN protocol inside them (Noise_XX, then the sync frames; see
+"Sync wire protocol"). The relay sees only Noise ciphertext and stores nothing.
+
+Every request carries the Astra session in `Authorization: Bearer` (native apps only; the web app has no remote
+access). A person reaches only the computers they registered themselves. When the relay sells Astra Pro (Stripe
+configured), the person must be on `pro`; a relay without Stripe lets every signed-in person use it.
+
+| Request                                                                                        | Response                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/remote/hosts`                                                                         | `200 {hosts: [{nodeId, name, fingerprint, workspaceId, personId, since}]}`: your computers online now, by name; `401 {error: "unauthorized"}`; `403 {error: "proRequired"}`                    |
+| `GET /v1/remote/listen?nodeId&name&fingerprint&workspaceId&personId` (WebSocket, the computer) | Registered while open. Text frames from the relay: `{t:"ready"}`, then `{t:"incoming", session}` per phone. `400 {error: "badHost"}`; `429 {error: "tooManyHosts"}` (16); `401`/`403` as above |
+| `GET /v1/remote/dial?nodeId` (WebSocket, the phone)                                            | Spliced to the computer once it accepts, within 15 s; otherwise closed with `4404 hostOffline`. `404 {error: "hostOffline"}`; `503 {error: "busy"}`; `401`/`403` as above                      |
+| `GET /v1/remote/accept?session` (WebSocket, the computer)                                      | Spliced to the waiting phone. Only the person who registered the computer. `404 {error: "noSession"}`; `401`                                                                                   |
+
+- `fingerprint` is the hex SHA-256 of the computer's Noise static key. `workspaceId` and `personId` are the
+  workspace the computer serves and who you are in it; the phone opens a replica of that workspace as that
+  person. A second `listen` for the same computer replaces the first.
+- Spliced sockets pass binary messages only (at most 128 KiB each); the relay pings both sides.
+- **Pairing.** The computer accepts a phone whose Noise static key it has paired, or whose `hello.token` is
+  `pair:<code>` with a valid one-time code, which pairs it (as on the LAN). The computer shows a _pairing key_:
+  the eight-character code, then the first 20 hex digits (80 bits) of its fingerprint, e.g.
+  `K7QM-2XRD · 9F3A 81C2 77E0 4B1D A9C3`. The phone checks the fingerprint the relay lists against that prefix,
+  then pins the whole fingerprint in the handshake, so a relay that swapped keys would need one whose SHA-256
+  starts with those 80 bits. Codes last ten minutes and work once. A computer can forget a phone; it is cut off
+  within 25 s and must pair again.
+- **Limits.** The registry is in process (one relay instance). The computer must be awake with Astra running;
+  commands for it wait in its own log as usual.

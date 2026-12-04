@@ -22,6 +22,9 @@
 2. **Push and PRs.** Push mission branches and open pull requests from Merge (GitHub/GitLab APIs) alongside the
    local merge.
 3. **Mobile notifications.** APNs/FCM push for _Needs you_, routed by the relay.
+   **Remote access** (Astra Pro: your phone on your computer's workspace through the relay, encrypted end to end)
+   is built. Next: the computer's files, terminal and git from the phone over the same channel, scanning the
+   pairing key as a QR code, friendly names for paired phones, and push when a remote approval waits.
 4. **Relay scale-out.** NATS fan-out between relay instances, per-workspace partitions, and op-log compaction
    into snapshots.
 5. **End-to-end encryption (optional).** Encrypt op bodies per workspace so the relay only routes ciphertext;
