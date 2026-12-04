@@ -3,8 +3,9 @@
  * access"). The computer offers its workspace through the sync server; the phone pairs once with a key the
  * computer shows, then syncs it through the relay inside a Noise session, so the relay never sees the work.
  *
- * The Rust shell does the networking and keeps the session token (`tauriRemoteAccess`); the web app has no
- * remote access. Pairing keys are checked here too, so a typo is caught before the app reopens.
+ * In the native apps the Rust shell does the networking and keeps the session token (`tauriRemoteAccess`). The
+ * web app can open a computer too (`webRemoteAccess.ts`), with the same pairing key and Noise session, but
+ * cannot offer one. Pairing keys are checked here too, so a typo is caught before the app reopens.
  */
 
 import type { Session } from './auth'
@@ -78,6 +79,10 @@ export type RemoteAccessErrorCode =
   | 'keyMismatch'
   | 'badName'
   | 'viewingRemote'
+  /** The computer refused the pairing key (used, expired or mistyped), or no longer knows this device. */
+  | 'keyRefused'
+  /** The computer went offline or did not answer. */
+  | 'offline'
   | 'network'
   | 'server'
 
@@ -89,6 +94,8 @@ const CODES: RemoteAccessErrorCode[] = [
   'keyMismatch',
   'badName',
   'viewingRemote',
+  'keyRefused',
+  'offline',
   'network',
   'server',
 ]
@@ -103,10 +110,15 @@ export class RemoteAccessError extends Error {
   }
 }
 
-/** What a phone or computer can do with remote access (the Tauri shell). */
+/** What a phone, a browser or a computer can do with remote access (the Tauri shell, or the web app). */
 export interface RemoteAccessHost {
   /** The computer this app opened on, if it is viewing one (fixed for the app's lifetime). */
   readonly viewing: RemoteViewing | null
+  /**
+   * This app can open your computers but cannot offer one (the web app: it runs no agents and holds no
+   * workspace of its own to share). The computer-side calls below are then refused.
+   */
+  readonly viewerOnly?: boolean
   status(): Promise<RemoteAccessStatus>
   /** Calls `listener` when this computer's offer changes; returns an unsubscribe function. */
   subscribe(listener: (host: RemoteHostState) => void): () => void
@@ -170,7 +182,7 @@ export function explainRemoteAccessError(e: unknown): string {
     case 'unauthorized':
       return 'Your session has ended. Sign in again, then try again.'
     case 'proRequired':
-      return 'Remote access is part of Astra Pro. Upgrade to reach your computers from your phone.'
+      return 'Remote access is part of Astra Pro. Upgrade to reach your computers from anywhere.'
     case 'badKey':
       return 'That is not a pairing key. It has eight letters and digits, then twenty more after the dot.'
     case 'keyMismatch':
@@ -179,6 +191,10 @@ export function explainRemoteAccessError(e: unknown): string {
       return 'Use a shorter name, on one line.'
     case 'viewingRemote':
       return 'This app is showing another computer. Go back to its own workspace first.'
+    case 'keyRefused':
+      return 'The computer did not accept that key. A key works once, for ten minutes: make a new one there and try again.'
+    case 'offline':
+      return 'That computer did not answer. Check that it is on, with Astra open and remote access turned on.'
     case 'network':
       return 'Could not reach the sync server. Check your connection and try again.'
     default:
@@ -249,6 +265,8 @@ export interface MockRemoteAccessOptions {
   viewing?: RemoteViewing | null
   /** Your computers the sync server lists. */
   computers?: RemoteComputer[]
+  /** Opens computers but offers none (the web app). */
+  viewerOnly?: boolean
 }
 
 /** A fingerprint for the mock's computers (64 hex digits). */
@@ -282,6 +300,7 @@ export const demoComputers: RemoteComputer[] = [
  */
 export class MockRemoteAccess implements RemoteAccessHost {
   readonly viewing: RemoteViewing | null
+  readonly viewerOnly: boolean
   /** Calls made, for assertions. */
   readonly calls: string[] = []
   private host: RemoteHostState = { state: 'off' }
@@ -298,6 +317,7 @@ export class MockRemoteAccess implements RemoteAccessHost {
     this.signedIn = options.signedIn ?? true
     this.pro = options.pro ?? true
     this.viewing = options.viewing ?? null
+    this.viewerOnly = options.viewerOnly ?? false
     this.list = options.computers ?? demoComputers
   }
 

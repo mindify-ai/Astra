@@ -22,10 +22,10 @@ image, and press **Desktop** on the machine.
 Unreal Engine is under the [Unreal Engine EULA](https://www.unrealengine.com/eula), which does not allow anyone
 to redistribute its binaries. This image therefore comes in two targets.
 
-| Target              | What it holds                                                       | Where it may go                    |
-| ------------------- | ------------------------------------------------------------------- | ---------------------------------- |
-| `gamedev` (default) | Everything above, **no engine**                                     | Anywhere, public registries too    |
-| `unreal`            | `gamedev` plus the editor, copied from Epic's own development image | **Private registries only**        |
+| Target              | What it holds                                                       | Where it may go                 |
+| ------------------- | ------------------------------------------------------------------- | ------------------------------- |
+| `gamedev` (default) | Everything above, **no engine**                                     | Anywhere, public registries too |
+| `unreal`            | `gamedev` plus the editor, copied from Epic's own development image | **Private registries only**     |
 
 Every route below needs a GitHub account linked to your Epic Games account
 ([how](https://www.unrealengine.com/ue-on-github)).
@@ -85,17 +85,17 @@ press **Desktop** on the machine in Astra.
 
 ## Settings worth knowing
 
-| Variable                            | Default                                        | Meaning                                                             |
-| ----------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
-| `ASTRA_DESKTOP_ACCESS`              | `tunnel`                                       | `tunnel` (loopback, no login) or `public` (every interface, login) |
-| `PASSWD`                            | (placeholder, refused in `public`)             | The `ubuntu` login in `public` mode                                 |
-| `SELKIES_FRAMERATE`                 | `120,8-240`                                    | Starting frame rate, then the range the side menu allows            |
-| `SELKIES_VIDEO_BITRATE`             | `30000,1000-150000`                            | kbit/s: starting bitrate, then the allowed range                    |
-| `SELKIES_ENCODER`                   | `h264enc,…`                                    | The first item is the default encoder                               |
-| `SELKIES_MANUAL_WIDTH` / `…_HEIGHT` | (follows the viewer)                           | Lock the resolution, e.g. 2560×1440                                 |
-| `SELKIES_FRAME_ANCESTORS`           | `'self'` and the Astra desktop app's origins   | Pages allowed to show the stream in a frame                         |
-| `ASTRA_UE_AUTOSTART` / `UE_PROJECT` | `false` / (none)                               | Open the editor with the session, on this project                   |
-| `UE_ROOT`                           | `/opt/unreal-engine`                           | Where the engine is                                                 |
+| Variable                            | Default                                      | Meaning                                                            |
+| ----------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| `ASTRA_DESKTOP_ACCESS`              | `tunnel`                                     | `tunnel` (loopback, no login) or `public` (every interface, login) |
+| `PASSWD`                            | (placeholder, refused in `public`)           | The `ubuntu` login in `public` mode                                |
+| `SELKIES_FRAMERATE`                 | `120,8-240`                                  | Starting frame rate, then the range the side menu allows           |
+| `SELKIES_VIDEO_BITRATE`             | `30000,1000-150000`                          | kbit/s: starting bitrate, then the allowed range                   |
+| `SELKIES_ENCODER`                   | `h264enc,…`                                  | The first item is the default encoder                              |
+| `SELKIES_MANUAL_WIDTH` / `…_HEIGHT` | (follows the viewer)                         | Lock the resolution, e.g. 2560×1440                                |
+| `SELKIES_FRAME_ANCESTORS`           | `'self'` and the Astra desktop app's origins | Pages allowed to show the stream in a frame                        |
+| `ASTRA_UE_AUTOSTART` / `UE_PROJECT` | `false` / (none)                             | Open the editor with the session, on this project                  |
+| `UE_ROOT`                           | `/opt/unreal-engine`                         | Where the engine is                                                |
 
 Every other Selkies setting is in
 [its settings reference](https://github.com/selkies-project/selkies/blob/main/docs/settings.md).

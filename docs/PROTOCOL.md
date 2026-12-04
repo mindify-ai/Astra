@@ -262,20 +262,24 @@ Astra Pro is $30 a month through Stripe. It turns the Astra agent (`a-astra`) on
 
 ## Remote access (Astra Pro, relay)
 
-Remote access lets you open a computer's workspace from your phone, anywhere, including a local-only
-workspace that never syncs with a relay. The relay is only a rendezvous: it splices a WebSocket from the phone
-to one from the computer, and the two run the LAN protocol inside them (Noise_XX, then the sync frames; see
-"Sync wire protocol"). The relay sees only Noise ciphertext and stores nothing.
+Remote access lets you open a computer's workspace from your phone, or from the web app in a browser on
+another computer, anywhere, including a local-only workspace that never syncs with a relay. The relay is only a
+rendezvous: it splices a WebSocket from the device to one from the computer, and the two run the LAN protocol
+inside them (Noise_XX, then the sync frames; see "Sync wire protocol"). The relay sees only Noise ciphertext and
+stores nothing. "Phone" below means either kind of device.
 
-Every request carries the Astra session in `Authorization: Bearer` (native apps only; the web app has no remote
-access). A person reaches only the computers they registered themselves. When the relay sells Astra Pro (Stripe
+Every request carries the Astra session in `Authorization: Bearer`. A browser cannot set that header on a
+WebSocket, so `dial` also takes the session as a subprotocol: the page offers `astra-remote` and
+`bearer.<token>` in `Sec-WebSocket-Protocol`, and the relay answers with `astra-remote` (a token without
+`astra-remote` beside it is ignored, and the token is never put in the address). A person reaches only the
+computers they registered themselves. When the relay sells Astra Pro (Stripe
 configured), the person must be on `pro`; a relay without Stripe lets every signed-in person use it.
 
 | Request                                                                                        | Response                                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/remote/hosts`                                                                         | `200 {hosts: [{nodeId, name, fingerprint, workspaceId, personId, since}]}`: your computers online now, by name; `401 {error: "unauthorized"}`; `403 {error: "proRequired"}`                    |
 | `GET /v1/remote/listen?nodeId&name&fingerprint&workspaceId&personId` (WebSocket, the computer) | Registered while open. Text frames from the relay: `{t:"ready"}`, then `{t:"incoming", session}` per phone. `400 {error: "badHost"}`; `429 {error: "tooManyHosts"}` (16); `401`/`403` as above |
-| `GET /v1/remote/dial?nodeId` (WebSocket, the phone)                                            | Spliced to the computer once it accepts, within 15 s; otherwise closed with `4404 hostOffline`. `404 {error: "hostOffline"}`; `503 {error: "busy"}`; `401`/`403` as above                      |
+| `GET /v1/remote/dial?nodeId` (WebSocket, a device)                                             | Spliced to the computer once it accepts, within 15 s; otherwise closed with `4404 hostOffline`. `404 {error: "hostOffline"}`; `503 {error: "busy"}`; `401`/`403` as above                      |
 | `GET /v1/remote/accept?session` (WebSocket, the computer)                                      | Spliced to the waiting phone. Only the person who registered the computer. `404 {error: "noSession"}`; `401`                                                                                   |
 
 - `fingerprint` is the hex SHA-256 of the computer's Noise static key. `workspaceId` and `personId` are the
@@ -289,5 +293,18 @@ configured), the person must be on `pro`; a relay without Stripe lets every sign
   then pins the whole fingerprint in the handshake, so a relay that swapped keys would need one whose SHA-256
   starts with those 80 bits. Codes last ten minutes and work once. A computer can forget a phone; it is cut off
   within 25 s and must pair again.
+- **From a browser.** The web app runs the same session in the page (`packages/client/src/noise.ts`, on the
+  audited `@noble` primitives; `fixtures/noise-conformance.json` pins every byte of a session, and both the Rust
+  and the TypeScript tests check it). Inside the tunnel the sync frames are MessagePack maps with the same field
+  names as the JSON frames. The browser makes its own Noise key on first use and keeps it, with the fingerprints
+  it has pinned, in IndexedDB for that origin; signing out erases both. It counts a computer as paired only when
+  the relay lists the node id with the fingerprint it pinned. The computer it is showing is remembered per tab.
+  What this does and does not protect: the relay and the network see only ciphertext, as with a phone. The page
+  itself is served by the web app's host, so a browser trusts that host to send the real app, and anything that
+  can run script in the page (or read the browser profile) can use the stored key. Forgetting the browser on the
+  computer cuts it off. Use the native apps where that matters.
+- **Headless.** `astrad run --remote-access <relay> --token <session>` offers a node's workspace the same way
+  (the workspace is not synced to that relay), and `astrad pair --remote` prints a pairing key.
 - **Limits.** The registry is in process (one relay instance). The computer must be awake with Astra running;
-  commands for it wait in its own log as usual.
+  commands for it wait in its own log as usual. Files, the terminal and git on the computer are not reachable
+  through remote access.

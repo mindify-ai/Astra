@@ -396,3 +396,113 @@ async fn remote_access_needs_astra_pro_where_the_relay_sells_it() {
     .expect("refused in time")
     .expect("status");
 }
+
+/// Opens the dial WebSocket the way a browser must: no `Authorization` header, the session offered as a
+/// subprotocol. Returns the socket and the subprotocol the relay selected, or the HTTP status of a refusal.
+async fn browser_dial(
+    r: &Relay,
+    node_id: &str,
+    protocols: &str,
+) -> Result<
+    (
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        Option<String>,
+    ),
+    u16,
+> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let url = format!(
+        "{}/v1/remote/dial?nodeId={node_id}",
+        r.http.replace("http://", "ws://")
+    );
+    let mut req = url.into_client_request().expect("request");
+    req.headers_mut()
+        .insert("sec-websocket-protocol", protocols.parse().expect("header"));
+    match tokio_tungstenite::connect_async(req).await {
+        Ok((ws, res)) => {
+            let selected = res
+                .headers()
+                .get("sec-websocket-protocol")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            Ok((ws, selected))
+        }
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => Err(res.status().as_u16()),
+        Err(e) => panic!("dial failed: {e}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_dials_with_its_session_in_a_subprotocol() {
+    use futures::{SinkExt, StreamExt};
+
+    let tmp = tempfile::tempdir().expect("tmp");
+    let r = relay(dev_config()).await;
+    let mark = token(&r, "mark").await;
+    let lin = token(&r, "lin").await;
+    let laptop = laptop(&tmp.path().join("laptop"), &r, &mark).await;
+    let mut status = laptop.host.watch();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        status.wait_for(|s| matches!(s, RemoteHostStatus::Online { devices: 0 })),
+    )
+    .await
+    .expect("online in time")
+    .expect("status");
+
+    // No session, a bad one, someone else's, or a token without the named subprotocol: refused before upgrade.
+    assert_eq!(
+        browser_dial(&r, "n-laptop", "astra-remote").await.err(),
+        Some(401)
+    );
+    assert_eq!(
+        browser_dial(&r, "n-laptop", "astra-remote, bearer.not-a-token")
+            .await
+            .err(),
+        Some(401)
+    );
+    assert_eq!(
+        browser_dial(&r, "n-laptop", &format!("bearer.{mark}"))
+            .await
+            .err(),
+        Some(401)
+    );
+    assert_eq!(
+        browser_dial(&r, "n-laptop", &format!("astra-remote, bearer.{lin}"))
+            .await
+            .err(),
+        Some(404),
+        "Lin cannot reach Mark's computer"
+    );
+
+    // Mark's browser gets through, and the relay names the subprotocol it selected (never the token).
+    let (ws, selected) = browser_dial(&r, "n-laptop", &format!("astra-remote, bearer.{mark}"))
+        .await
+        .expect("dial");
+    assert_eq!(selected.as_deref(), Some("astra-remote"));
+
+    // The same Noise session and pairing as a phone, end to end with the laptop.
+    let code = laptop.files.create_code(600).expect("code");
+    let key = noise::generate_key().expect("key");
+    let mut t = noise::noise_transport(ws, &laptop.fp, &key)
+        .await
+        .expect("noise");
+    t.sink
+        .send(ClientFrame::Hello {
+            workspace_id: "ws-local-mark".into(),
+            node_id: "n-web-1".into(),
+            cursor: 0,
+            token: Some(format!("pair:{code}")),
+        })
+        .await
+        .expect("hello");
+    let first = tokio::time::timeout(Duration::from_secs(10), t.stream.next())
+        .await
+        .expect("answer in time")
+        .expect("frame")
+        .expect("decoded");
+    assert!(matches!(first, ServerFrame::Welcome { .. }), "{first:?}");
+    assert_eq!(laptop.files.devices().len(), 1, "the browser is paired");
+}

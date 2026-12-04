@@ -75,6 +75,14 @@ and the two run the LAN protocol inside them, so the relay passes only Noise cip
 _Back to this phone_ in Settings. Agents keep running on the computer, which must be awake with Astra open. Files,
 the terminal and git on the computer are not reachable from the phone yet. See docs/PROTOCOL.md "Remote access".
 
+**Browser mode.** The web app does the same from any other computer: _Settings, Your computers_ lists them, the
+same pairing key pairs the browser, and the tab then shows the computer's workspace (_ON <computer>_ in the
+header) instead of your hosted one. Nothing is installed: the Noise session runs in the page
+(`@astra/client`'s `noise.ts`, `tunnel.ts` and `WebRemoteAccess`), and `RemoteClient` syncs through it exactly
+as it does through the relay, with its own IndexedDB cache per computer, so it keeps working through drops and
+sends what you did when the computer answers again. The browser's key and pins live in IndexedDB and go when
+you sign out. A browser trusts the site that serves the web app; the native apps do not have to.
+
 **Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
 Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
 
@@ -378,6 +386,9 @@ The web demo carries sample documents under `documents/`.
   cannot read them. It lets a person reach only computers they registered, and only on Astra Pro where it sells it.
   A phone pairs with a one-time code plus 80 bits of the computer's key fingerprint, then pins the full fingerprint,
   so a relay that substituted its own key is refused. Computers can forget a phone, which is cut off at once.
+  A browser pairs the same way and runs the session in the page; a WebSocket there cannot carry an
+  `Authorization` header, so the session token goes in `Sec-WebSocket-Protocol`, never in the address. The web
+  app's host is trusted to serve the real page, which is the one thing the native apps do not need.
 - **Usage data (PostHog).** Only builds with `VITE_POSTHOG_KEY` send any, and each device can turn it off in
   Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the
   `posthog-js/no-external` bundle, loaded lazily on the first allowed event: no autocapture, session replay,

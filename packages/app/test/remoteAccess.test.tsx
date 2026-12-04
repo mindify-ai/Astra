@@ -1,10 +1,18 @@
-import { demoSeed, formatPairingKey, MockClient, MockRemoteAccess } from '@astra/client'
+import {
+  demoComputers,
+  demoSeed,
+  formatPairingKey,
+  MockClient,
+  MockRemoteAccess,
+  RemoteAccessError,
+  type RemoteComputer,
+} from '@astra/client'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AstraApp, type HostCapabilities } from '../src'
 
-const mount = (path: string, host: HostCapabilities, platform: 'mac' | 'ios' | 'android' = 'mac') =>
+const mount = (path: string, host: HostCapabilities, platform: 'mac' | 'ios' | 'android' | 'web' = 'mac') =>
   render(
     <AstraApp
       client={new MockClient({ seed: demoSeed, latency: 0 })}
@@ -18,7 +26,7 @@ beforeEach(() => localStorage.clear())
 afterEach(() => localStorage.clear())
 
 describe('remote access on a computer', () => {
-  it('turns on, shows a pairing key and lists paired phones', async () => {
+  it('turns on, shows a pairing key and lists paired devices', async () => {
     const ra = new MockRemoteAccess()
     const user = userEvent.setup()
     mount('/settings', { remoteAccess: ra, copy: vi.fn(async () => {}) })
@@ -27,10 +35,10 @@ describe('remote access on a computer', () => {
     expect(within(section).getByText('n-iphone')).toBeTruthy()
 
     await user.click(within(section).getByRole('button', { name: 'Turn on remote access' }))
-    expect(await within(section).findByText('On · 0 phones connected')).toBeTruthy()
+    expect(await within(section).findByText('On · 0 devices connected')).toBeTruthy()
     expect(ra.calls).toContain('enable MacBook Pro')
 
-    await user.click(within(section).getByRole('button', { name: 'Pair a phone' }))
+    await user.click(within(section).getByRole('button', { name: 'Pair a device' }))
     expect(await within(section).findByText('K7QM-2XRD · 9F3A 81C2 77E0 4B1D 9F3A')).toBeTruthy()
     expect(within(section).getByText(/It works once, for 10:00 more/)).toBeTruthy()
 
@@ -104,5 +112,88 @@ describe('remote access on a phone', () => {
     const viewing = await screen.findByRole('region', { name: 'Your computers' })
     await user.click(within(viewing).getByRole('button', { name: 'Back to this phone' }))
     expect(ra.calls).toContain('disconnect')
+  })
+})
+
+describe('remote access in the web app', () => {
+  it('opens your computers from Settings, and offers none itself', async () => {
+    const ra = new MockRemoteAccess({ viewerOnly: true })
+    const user = userEvent.setup()
+    mount('/settings', { remoteAccess: ra }, 'web')
+    const section = await screen.findByRole('region', { name: 'Your computers' })
+    expect(screen.queryByRole('region', { name: 'Remote access' })).toBeNull()
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(nav).getByRole('link', { name: 'Your computers' })).toBeTruthy()
+    expect(within(nav).queryByRole('link', { name: 'Remote access' })).toBeNull()
+    expect(within(section).getByText(/encrypted between this browser and the computer/)).toBeTruthy()
+
+    expect(await within(section).findByText('MacBook Pro')).toBeTruthy()
+    await user.click(within(section).getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(ra.calls).toContain('connect n-macbook'))
+
+    await user.click(within(section).getByRole('button', { name: 'Pair' }))
+    await user.type(
+      within(section).getByLabelText(
+        /Pairing key from Studio desktop \(Settings, Remote access, Pair a device\)/,
+      ),
+      formatPairingKey('K7QM2XRD', '4c1e09ab'.repeat(8)),
+    )
+    await user.click(within(section).getByRole('button', { name: 'Pair and open' }))
+    await waitFor(() => expect(ra.calls).toContain('connect n-studio with key'))
+  })
+
+  it('says which computer the browser is showing, and goes back', async () => {
+    const ra = new MockRemoteAccess({
+      viewerOnly: true,
+      viewing: { nodeId: 'n-macbook', name: 'MacBook Pro' },
+    })
+    const user = userEvent.setup()
+    mount('/board', { remoteAccess: ra }, 'web')
+    await user.click(await screen.findByRole('link', { name: 'ON MacBook Pro' }))
+    const section = await screen.findByRole('region', { name: 'Your computers' })
+    expect(within(section).getByText('Remote access, encrypted end to end')).toBeTruthy()
+    await user.click(within(section).getByRole('button', { name: 'Back to this browser' }))
+    expect(ra.calls).toContain('disconnect')
+  })
+
+  it('asks for a new key when the computer forgot this browser', async () => {
+    /** The laptop no longer accepts this browser; the host stops calling it paired. */
+    class Forgotten extends MockRemoteAccess {
+      private refused = false
+      override async computers(): Promise<RemoteComputer[]> {
+        const list = await super.computers()
+        return list.map((c) => (c.nodeId === 'n-macbook' && this.refused ? { ...c, paired: false } : c))
+      }
+      override async connect(): Promise<void> {
+        this.refused = true
+        throw new RemoteAccessError('keyRefused')
+      }
+    }
+    const signOut = vi.fn()
+    const user = userEvent.setup()
+    mount(
+      '/settings',
+      { remoteAccess: new Forgotten({ viewerOnly: true, computers: demoComputers.slice(0, 1) }), signOut },
+      'web',
+    )
+    const section = await screen.findByRole('region', { name: 'Your computers' })
+    await user.click(await within(section).findByRole('button', { name: 'Open' }))
+    expect(await within(section).findByText(/did not accept that key/)).toBeTruthy()
+    expect(await within(section).findByText('Not paired')).toBeTruthy()
+    expect(within(section).getByLabelText(/Pairing key from MacBook Pro/)).toBeTruthy()
+  })
+
+  it('goes back to sign-in when the session has ended', async () => {
+    class Ended extends MockRemoteAccess {
+      override async computers(): Promise<RemoteComputer[]> {
+        throw new RemoteAccessError('unauthorized')
+      }
+    }
+    const signOut = vi.fn()
+    const user = userEvent.setup()
+    mount('/settings', { remoteAccess: new Ended({ viewerOnly: true }), signOut }, 'web')
+    const section = await screen.findByRole('region', { name: 'Your computers' })
+    await user.click(await within(section).findByRole('button', { name: 'Sign in again' }))
+    expect(signOut).toHaveBeenCalled()
   })
 })

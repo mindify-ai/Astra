@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use anyhow::Context;
+use astra_node::remote::{RemoteHost, RemoteHostConfig};
 use astra_node::{Node, NodeConfig, RelayConfig};
 use astrad::pairing::{LanFiles, ServerInfo, local_ip, pair_uri, qr_text};
 use clap::{Args, Parser, Subcommand};
@@ -66,6 +67,11 @@ struct RunArgs {
     /// Session token for the relay.
     #[arg(long, env = "ASTRA_TOKEN", hide_env_values = true)]
     token: Option<String>,
+    /// Offer this node's workspace to your phone, or to a browser on another computer, through this relay
+    /// (e.g. https://astra.example.com). Needs --token. Unlike --relay-url the workspace stays on this
+    /// machine: the relay only passes encrypted traffic. Pair a device with `astrad pair --remote`.
+    #[arg(long, env = "ASTRA_REMOTE_ACCESS", value_name = "RELAY_URL")]
+    remote_access: Option<String>,
     /// Serve LAN sync (Noise WebSocket at /v1/lan) on this address, e.g. 0.0.0.0:7420.
     #[arg(long, env = "ASTRA_SERVE_LAN")]
     serve_lan: Option<SocketAddr>,
@@ -94,8 +100,13 @@ struct PairArgs {
     #[arg(long, default_value_t = 600)]
     ttl_secs: i64,
     /// Print one JSON line `{host, port, code, fingerprint}` instead of the QR (for tools, e.g. SSH hosts).
+    /// With --remote: `{key, code, fingerprint}`.
     #[arg(long)]
     json: bool,
+    /// Print a pairing key for remote access (`astrad run --remote-access`) instead of the LAN code and QR:
+    /// type it in the web app or on your phone, under Settings, Your computers.
+    #[arg(long)]
+    remote: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -148,6 +159,23 @@ fn pair(args: PairArgs) -> anyhow::Result<()> {
         .create_code(args.ttl_secs)
         .context("write pairing code")?;
     let fp = astra_node::noise::fingerprint(&key.public);
+    if args.remote {
+        let key = astra_node::pairing::pairing_key(&code, &fp);
+        if args.json {
+            println!(
+                "{}",
+                serde_json::json!({ "key": key, "code": code, "fingerprint": fp })
+            );
+            return Ok(());
+        }
+        println!("Pairing key: {key}");
+        println!(
+            "Valid once, for {} min. In the web app or on your phone, open Settings, then Your computers, \
+             pick this computer and type the key.",
+            args.ttl_secs / 60
+        );
+        return Ok(());
+    }
     if args.json {
         println!(
             "{}",
@@ -178,6 +206,9 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         (Some(_), None) => anyhow::bail!("--relay-url needs --token"),
         _ => None,
     };
+    if args.remote_access.is_some() && args.token.is_none() {
+        anyhow::bail!("--remote-access needs --token");
+    }
     let mut config = NodeConfig::new(
         &args.data_dir,
         &args.node_id,
@@ -223,6 +254,35 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
             }
         });
     }
+
+    // Remote access: the same hub as the LAN (one pairing store), reached through the relay.
+    let _remote = match (&args.remote_access, &args.token) {
+        (Some(relay_url), Some(token)) => {
+            let files = LanFiles::new(&args.data_dir);
+            let key = files.key().context("node key")?;
+            let name = args.name.clone().unwrap_or_else(|| args.node_id.clone());
+            tracing::info!(relay = %relay_url, %name, "offering remote access (run `astrad pair --remote` to pair a device)");
+            let host = RemoteHost::start(
+                node.clone(),
+                files,
+                key,
+                RemoteHostConfig {
+                    relay_url: relay_url.clone(),
+                    token: token.clone(),
+                    name,
+                },
+            );
+            let mut status = host.watch();
+            tokio::spawn(async move {
+                while status.changed().await.is_ok() {
+                    let now = status.borrow().clone();
+                    tracing::info!(status = ?now, "remote access");
+                }
+            });
+            Some(host)
+        }
+        _ => None,
+    };
 
     shutdown_signal().await;
     tracing::info!("shutting down");

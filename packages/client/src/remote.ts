@@ -3,32 +3,86 @@ import { emptyState } from './reducer'
 import { Store } from './store'
 import type { Op, Presence } from './types'
 
+const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine)
+
 export interface RemoteOptions {
   /** Relay base URL, e.g. https://sync.astra.example or ws://192.168.1.20:7420 for a LAN desktop. */
   url: string
-  token: string
+  /** What the hello carries: the session token for a relay; null to a computer this browser has paired with. */
+  token: string | null
   workspaceId: string
   me: string
   nodeId: string
-  /** Called when the relay rejects the token (expired or revoked): the app should sign in again. */
-  onUnauthorized?: () => void
+  /**
+   * Called when the other side refuses this client for good (the relay rejects the token, or a computer no
+   * longer knows this browser): the app should sign in, or pair, again. `reason` is the wire's, if it gave one.
+   */
+  onUnauthorized?: (reason?: string) => void
+  /** How to reach the other side. Default: the relay's `/v1/sync` WebSocket with JSON frames. */
+  dial?: SyncDial
+  /** IndexedDB database for the op cache. Default: one per workspace. */
+  cache?: string
 }
 
-type ServerFrame =
+export type ClientFrame =
+  | { t: 'hello'; workspaceId: string; nodeId: string; cursor: number; token: string | null }
+  | { t: 'push'; ops: Op[] }
+  | { t: 'presence'; presence: Presence[] }
+
+export type ServerFrame =
   | { t: 'welcome'; cursor: number }
   | { t: 'ops'; ops: Op[]; cursor: number }
   | { t: 'ack'; ids: string[] }
   | { t: 'presence'; presence: Presence[] }
   | { t: 'error'; message: string }
 
+/** One connection speaking the sync protocol. */
+export interface SyncWire {
+  /** Sends a frame; only after `open`. */
+  send(frame: ClientFrame): void
+  close(): void
+}
+
+export interface SyncWireEvents {
+  /** Ready for the hello. */
+  open(): void
+  frame(frame: ServerFrame): void
+  /** Over. `fatal` names why reconnecting would not help (`unauthorized`, `keyMismatch`). */
+  close(fatal?: string): void
+}
+
+/** Starts one connection. `close` is called exactly once, also when it never opened. */
+export type SyncDial = (events: SyncWireEvents) => SyncWire
+
+/** The relay's sync endpoint: JSON text frames on a WebSocket. */
+export function relayDial(relay: string): SyncDial {
+  return (events) => {
+    const url = new URL('/v1/sync', relay)
+    url.protocol = url.protocol.replace('http', 'ws')
+    url.searchParams.set('format', 'json')
+    const ws = new WebSocket(url)
+    ws.onopen = () => events.open()
+    ws.onmessage = (ev) => events.frame(JSON.parse(String(ev.data)) as ServerFrame)
+    ws.onclose = () => events.close()
+    return {
+      send: (frame) => ws.send(JSON.stringify(frame)),
+      close: () => ws.close(),
+    }
+  }
+}
+
 /**
- * Web SaaS (and LAN) client: talks the sync protocol over WebSocket (JSON frames). Every op is
- * cached in IndexedDB, and ops made while offline queue there until the relay acknowledges them.
+ * Web SaaS (and LAN) client: talks the sync protocol over a wire (by default the relay's WebSocket with JSON
+ * frames; for remote access, a Noise tunnel to one of your computers). Every op is cached in IndexedDB, and ops
+ * made while offline queue there until the other side acknowledges them.
  */
 export class RemoteClient extends Store {
   readonly kind = 'remote' as const
   readonly ready: Promise<void>
-  private ws: WebSocket | null = null
+  private wire: SyncWire | null = null
+  /** The wire is open and the hello is sent. */
+  private live = false
+  private readonly dial: SyncDial
   private cursor = 0
   private log: Op[] = []
   private pending: Op[] = []
@@ -38,7 +92,8 @@ export class RemoteClient extends Store {
 
   constructor(private readonly opts: RemoteOptions) {
     super(opts.nodeId)
-    this.db = createStore(`astra-${opts.workspaceId}`, 'sync')
+    this.db = createStore(opts.cache ?? `astra-${opts.workspaceId}`, 'sync')
+    this.dial = opts.dial ?? relayDial(opts.url)
     this.connectivity = {
       online: typeof navigator === 'undefined' ? true : navigator.onLine,
       relay: 'disconnected',
@@ -67,7 +122,7 @@ export class RemoteClient extends Store {
 
   close() {
     this.closed = true
-    this.ws?.close()
+    this.wire?.close()
   }
 
   /** Drops the local cache (sign out). */
@@ -76,37 +131,46 @@ export class RemoteClient extends Store {
   }
 
   private connect() {
-    if (this.closed || (this.ws && this.ws.readyState <= 1)) return
-    const url = new URL('/v1/sync', this.opts.url)
-    url.protocol = url.protocol.replace('http', 'ws')
-    url.searchParams.set('format', 'json')
-    const ws = new WebSocket(url)
-    this.ws = ws
-    ws.onopen = () => {
-      this.backoff = 500
-      ws.send(
-        JSON.stringify({
+    if (this.closed || this.wire) return
+    let opened = false
+    const wire = this.dial({
+      open: () => {
+        if (this.wire !== wire) return
+        opened = true
+        wire.send({
           t: 'hello',
           workspaceId: this.opts.workspaceId,
           nodeId: this.opts.nodeId,
           cursor: this.cursor,
           token: this.opts.token,
-        }),
-      )
-    }
-    ws.onmessage = (ev) => this.onFrame(JSON.parse(String(ev.data)) as ServerFrame)
-    ws.onclose = () => {
-      this.ws = null
-      this.setConnectivity({ online: navigator.onLine, relay: 'disconnected' })
-      if (!this.closed) {
-        setTimeout(() => this.connect(), this.backoff)
-        this.backoff = Math.min(this.backoff * 2, 30_000)
-      }
-    }
+        })
+        this.live = true
+      },
+      frame: (f) => {
+        if (this.wire === wire) this.onFrame(f)
+      },
+      close: (fatal) => {
+        if (this.wire !== wire) return
+        this.wire = null
+        this.live = false
+        this.setConnectivity({ online: online(), relay: 'disconnected' })
+        if (fatal) {
+          this.closed = true
+          this.opts.onUnauthorized?.(fatal)
+        } else if (!this.closed) {
+          // A connection that opened earns a fresh, short wait; one that never did backs off.
+          if (opened) this.backoff = 500
+          setTimeout(() => this.connect(), this.backoff)
+          this.backoff = Math.min(this.backoff * 2, 30_000)
+        }
+      },
+    })
+    this.wire = wire
   }
 
   private onFrame(f: ServerFrame) {
     if (f.t === 'welcome') {
+      this.backoff = 500
       this.setConnectivity({ online: true, relay: 'connected' })
       this.flush()
     } else if (f.t === 'ops') {
@@ -125,15 +189,17 @@ export class RemoteClient extends Store {
       this.emit()
     } else if (f.t === 'error' && f.message === 'unauthorized') {
       this.closed = true
-      this.ws?.close()
-      this.setConnectivity({ online: navigator.onLine, relay: 'disconnected' })
-      this.opts.onUnauthorized?.()
+      this.live = false
+      const wire = this.wire
+      this.wire = null
+      wire?.close()
+      this.setConnectivity({ online: online(), relay: 'disconnected' })
+      this.opts.onUnauthorized?.('unauthorized')
     }
   }
 
   private flush() {
-    if (this.ws?.readyState === 1 && this.pending.length > 0)
-      this.ws.send(JSON.stringify({ t: 'push', ops: this.pending }))
+    if (this.live && this.pending.length > 0) this.wire?.send({ t: 'push', ops: this.pending })
   }
 
   protected async send(ops: Op[]): Promise<void> {
@@ -143,6 +209,6 @@ export class RemoteClient extends Store {
   }
 
   protected override sendPresence(presence: Presence[]): void {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'presence', presence }))
+    if (this.live) this.wire?.send({ t: 'presence', presence })
   }
 }
