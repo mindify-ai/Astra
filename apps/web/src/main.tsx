@@ -13,7 +13,9 @@ import {
   clearSession,
   demoSeed,
   type GpuHost,
+  type KnownComputer,
   loadSession,
+  loadViewing,
   MockAuth,
   MockClient,
   MockGpuHost,
@@ -29,6 +31,7 @@ import {
   type SshHost,
   saveSession,
   type Telemetry,
+  WebRemoteAccess,
 } from '@astra/client'
 import { StrictMode, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -97,7 +100,7 @@ function Workspace({
   ssh?: SshHost
   /** The demo's mock GPU providers; the hosted web app rents nothing. */
   gpu?: GpuHost
-  /** The demo's mock remote access; the hosted web app has none (it needs the native apps). */
+  /** Your computers, to open from this browser (the demo's are mocks). */
   remoteAccess?: RemoteAccessHost
   /** The relay this workspace syncs through (shown in Settings). */
   syncServer?: string
@@ -126,6 +129,10 @@ function Workspace({
 /** Signed in to a relay: the real workspace, synced and cached in IndexedDB. */
 function Hosted({ relay, membership }: { relay: string; membership?: Membership }) {
   const [session, setSession] = useState<Session | null>(() => loadSession(relay))
+  // Remote access: the computer this tab is showing instead of your hosted workspace, if any.
+  const [viewing, setViewing] = useState<KnownComputer | null>(() =>
+    session ? loadViewing(relay, session.person.id) : null,
+  )
   // One click: GitHub's sign-in page in this tab, then back here (the device flow when the relay can't).
   const auth = useMemo(() => new RelayAuth(relay, undefined, browserRedirect), [relay])
   const [member, setMember] = useState<{ working: boolean; error: string | null }>({
@@ -134,6 +141,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
   })
   const signOut = () => {
     clearSession()
+    setViewing(null)
     setSession(null)
   }
   const signedIn = (s: Session, method: 'github' | 'member') => {
@@ -165,21 +173,45 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       live = false
     }
   }, [membership?.signedIn, session, auth])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new client only when the session changes
-  const client = useMemo(
-    () =>
-      session
-        ? new RemoteClient({
-            url: relay,
-            token: session.token,
-            workspaceId: session.workspaceId,
-            me: session.person.id,
-            nodeId: nodeId(),
-            onUnauthorized: signOut,
-          })
-        : null,
-    [session, relay],
-  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new ones only when the session or the computer shown changes
+  const [client, remoteAccess] = useMemo(() => {
+    if (!session) return [null, undefined]
+    let current: RemoteClient | null = null
+    // Thread addresses belong to one workspace: start the other from its home.
+    const show = (computer: KnownComputer | null) => {
+      current?.close()
+      history.replaceState(null, '', `/${location.search}`)
+      setViewing(computer)
+    }
+    const remoteAccess = new WebRemoteAccess({ relay, session, nodeId: nodeId(), viewing, open: show })
+    current = viewing
+      ? // One of your computers, through the relay: the session is end to end with it, and the relay's token
+        // only opens the socket.
+        new RemoteClient({
+          url: relay,
+          token: null,
+          dial: remoteAccess.dial(viewing),
+          cache: `astra-remote-${viewing.nodeId}`,
+          workspaceId: viewing.workspaceId,
+          me: viewing.personId,
+          nodeId: nodeId(),
+          onUnauthorized: (reason) => {
+            if (reason === 'sessionExpired') return signOut()
+            // The computer no longer knows this browser: it needs a new pairing key.
+            if (reason === 'unauthorized') void remoteAccess.unpair(viewing.nodeId)
+            void remoteAccess.disconnect()
+          },
+        })
+      : new RemoteClient({
+          url: relay,
+          token: session.token,
+          workspaceId: session.workspaceId,
+          me: session.person.id,
+          nodeId: nodeId(),
+          onUnauthorized: signOut,
+        })
+    return [current, remoteAccess]
+  }, [session, relay, viewing])
   // Stripe's pages, in this tab; they come back to where you were (Settings).
   const billing = useMemo<HostBilling | undefined>(() => {
     if (!session) return undefined
@@ -230,15 +262,18 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
   }
   return (
     <Workspace
+      // A different workspace: nothing on screen carries over.
+      key={viewing?.nodeId ?? 'own'}
       client={client}
+      remoteAccess={remoteAccess}
       syncServer={relay}
       membership={hostMembership}
       billing={billing}
       onSignOut={() => {
-        if (client instanceof RemoteClient) {
-          client.close()
-          void client.forget()
-        }
+        client.close()
+        void client.forget()
+        // This browser's key and pairings go with the account.
+        void remoteAccess?.reset()
         // Out of the Astra account first, so its session isn't traded in again on the way out.
         void (membership?.signedIn ? membership.signOut() : Promise.resolve()).finally(signOut)
       }}

@@ -1,0 +1,127 @@
+{
+  "description": "A remote-access session with fixed keys: Noise_XX handshake, sync frames as MessagePack, and their sealed messages. Checked by crates/astra-node/tests/noise_conformance.rs (snow) and packages/client/test/noise.test.ts (the browser's implementation). Large frames hold byte i = i % 251.",
+  "handshake": [
+    "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c",
+    "64b101b1d0be5a8704bd078f9895001fc03e8e9f9522f188dd128d9846d48466510e0b296ca9e4123c829efecba0506aaa6852cbc150ec22ccbd838cfb49b700cc6d939228c145f5d0658949497a572b193dc2d468857dee2f469333a22c5cae",
+    "1cbf2594129692f4d19e808ded0019866928093f1a99ed30dad7931fdebdf2e414f911157656355c4d6ed27b2f4c9fbc75fd3cb587383abe9f9d08c7150b6dd9"
+  ],
+  "initiator": {
+    "ephemeral": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "fingerprint": "d5110bbbba1d667b5c1ff13e12d1a64d934417f91cfb83bb37e81e1ba9aaa230",
+    "public": "87968c1c1642bd0600f6ad869b88f92c9623d0dfc44f01deffe21c9add3dca5f",
+    "static": "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"
+  },
+  "large": [
+    {
+      "from": "responder",
+      "length": 150000,
+      "messageLengths": [65535, 65535, 18981],
+      "sha256": "3b28f4e9dcf580a34f84002a167e8445b32ab199e6ef344d0832dfab0dcde148"
+    },
+    {
+      "from": "initiator",
+      "length": 150000,
+      "messageLengths": [65535, 65535, 18981],
+      "sha256": "19f0b01539daa09a386d3dcdaef13d9a819e347cbade0d61461b22dff5d85f4d"
+    }
+  ],
+  "pattern": "Noise_XX_25519_ChaChaPoly_BLAKE2s",
+  "responder": {
+    "ephemeral": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+    "fingerprint": "aaa8fff703b50b2297f4f6e13508f72420d96fd01ebb84cb074449caaef64041",
+    "public": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+    "static": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+  },
+  "transport": [
+    {
+      "frame": {
+        "cursor": 41,
+        "nodeId": "n-web-1",
+        "t": "hello",
+        "token": "pair:K7QM2XRD",
+        "workspaceId": "ws-local-mark"
+      },
+      "from": "initiator",
+      "messages": [
+        "8d96aa120a72ec18bfe15cfc89e872de810f85ff8a9491a0f2b082534803b97c4b13399ab019e6b2f851086cd3cb86fd13379846c0ad67c75df52927ec55cf354d0763980925a42072a678ffca81b45c0e6e8b0d4ad331249ab77d74706797"
+      ],
+      "msgpack": "85a174a568656c6c6fab776f726b73706163654964ad77732d6c6f63616c2d6d61726ba66e6f64654964a76e2d7765622d31a6637572736f7229a5746f6b656ead706169723a4b37514d32585244"
+    },
+    {
+      "frame": {
+        "cursor": 42,
+        "t": "welcome"
+      },
+      "from": "responder",
+      "messages": ["6f2e033703800ce6d41380da321b6a2ae10000f6981ede4504411be405ec8ff229460892"],
+      "msgpack": "82a174a777656c636f6d65a6637572736f722a"
+    },
+    {
+      "frame": {
+        "cursor": 43,
+        "ops": [
+          {
+            "actor": "p-mark",
+            "body": {
+              "entity": {
+                "id": "p-x",
+                "initials": "XU",
+                "kind": "person",
+                "name": "Xu"
+              },
+              "type": "put"
+            },
+            "hlc": "0001732180000000:000000:n1",
+            "id": "01J0000000000000000000000A"
+          }
+        ],
+        "t": "ops"
+      },
+      "from": "responder",
+      "messages": [
+        "9804ce6878ee558c4d57e407337fbfc59cb9ab0882d5f1d16c4d8200d7ac5f2711faa72a3a094f1bac8d8d08186d3fa58ac8030e5068f59d3b0f669e71b5ace05e92b53cc103e94445ddce3f38ede6c2aa16b124ff473702d0d375efb6f996b14ead81b094a393d69e5ebe334edaeb6fc701ca7acd81dd552dc788592f9f9def6443db3a7dadadd9f577e20fcf6b1948c9780ab64cdc05f7617500ef7b39c56fd0dadb964161d41e690061405088"
+      ],
+      "msgpack": "83a174a36f7073a36f70739184a26964ba30314a3030303030303030303030303030303030303030303041a3686c63ba303030313733323138303030303030303a3030303030303a6e31a56163746f72a6702d6d61726ba4626f647982a474797065a3707574a6656e7469747984a46b696e64a6706572736f6ea26964a3702d78a46e616d65a25875a8696e697469616c73a25855a6637572736f722b"
+    },
+    {
+      "frame": {
+        "ops": [
+          {
+            "actor": "p-mark",
+            "body": {
+              "entity": {
+                "id": "p-x",
+                "initials": "XU",
+                "kind": "person",
+                "name": "Xu"
+              },
+              "type": "put"
+            },
+            "hlc": "0001732180000000:000000:n1",
+            "id": "01J0000000000000000000000A"
+          }
+        ],
+        "t": "push"
+      },
+      "from": "initiator",
+      "messages": [
+        "0ab815a196f4021af1beba77b3fddd40ee5e623530abb24d873d0b27f0d1993a9aaae53579eb0da42b1dcc36d4fbe85ee313c62af044b9c41c020e7c6499c930c5f7cecebc215db55b6f0fada93a43c0ac0a3db51d1275e23ebe52e805db9abdfcce7193dfccd46d0e05500aeb44ea4380fed0ce1fa2cae1cd630d4a753c41d2bea2e444b214a49741857cb3c7d0303cd400e0724bc066cd1f9011c6af3931d692154ffc290dd9"
+      ],
+      "msgpack": "82a174a470757368a36f70739184a26964ba30314a3030303030303030303030303030303030303030303041a3686c63ba303030313733323138303030303030303a3030303030303a6e31a56163746f72a6702d6d61726ba4626f647982a474797065a3707574a6656e7469747984a46b696e64a6706572736f6ea26964a3702d78a46e616d65a25875a8696e697469616c73a25855"
+    },
+    {
+      "frame": {
+        "cursor": 0,
+        "nodeId": "n-web-1",
+        "t": "hello",
+        "token": null,
+        "workspaceId": "ws-local-mark"
+      },
+      "from": "initiator",
+      "messages": [
+        "c7b07b28b0b600d85568985e53499b8c71c00cf9954652337951b8c115a9ff3a37ed970913592c6b504f9074a9095b2bbfb392f49d234ae920f5744b741352d4a0a0370cb2b623a231b74d190e843d0565e3"
+      ],
+      "msgpack": "85a174a568656c6c6fab776f726b73706163654964ad77732d6c6f63616c2d6d61726ba66e6f64654964a76e2d7765622d31a6637572736f7200a5746f6b656ec0"
+    }
+  ]
+}

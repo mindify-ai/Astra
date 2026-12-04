@@ -164,7 +164,10 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
   const { windowControls, windowActions, platform, layout } = usePlatform()
   const state = useAstraState()
   const ui = useUi()
-  const online = useConnectivity().online
+  const { online, relay } = useConnectivity()
+  // Remote access: this app is showing one of your computers.
+  const { viewing = null, viewerOnly } = useHost().remoteAccess ?? {}
+  const reaching = online && relay === 'disconnected'
   const threadId = currentMissionId(state, ui.lastMissionId)
   const repos = Object.values(state.repositories)
 
@@ -260,6 +263,20 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
         <Spec className="flex items-center gap-2" title="Working offline. Changes sync when you reconnect.">
           OFFLINE
         </Spec>
+      ) : null}
+      {viewing ? (
+        <Link
+          to="/settings"
+          hash={viewerOnly ? 'computers' : 'remote'}
+          title={
+            reaching
+              ? `${viewing.name} is not answering. Changes are kept and sent when it is back.`
+              : `Showing ${viewing.name} through remote access. Open Settings to go back.`
+          }
+          className="max-w-[36ch] truncate font-mono text-spec uppercase text-ink-muted no-underline hover:text-ink"
+        >
+          {reaching ? 'REACHING' : 'ON'} {viewing.name}
+        </Link>
       ) : null}
       {byline ? <Spec>{byline}</Spec> : null}
       {people && people.length > 0 ? <AvatarStack people={people} /> : null}

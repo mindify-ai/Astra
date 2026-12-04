@@ -27,7 +27,16 @@ export * from './hlc'
 export { MockClient, type MockOptions } from './mock'
 export * from './policy'
 export * from './reducer'
-export { RemoteClient, type RemoteOptions } from './remote'
+export {
+  type ClientFrame,
+  RemoteClient,
+  type RemoteOptions,
+  relayDial,
+  type ServerFrame,
+  type SyncDial,
+  type SyncWire,
+  type SyncWireEvents,
+} from './remote'
 export * from './remoteAccess'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
@@ -72,3 +81,13 @@ export {
 } from './telemetry'
 export type { TerminalHost, TerminalOpenOptions, TerminalSession } from './terminal'
 export * from './types'
+export {
+  browserRemoteStorage,
+  type KnownComputer,
+  loadViewing,
+  memoryRemoteStorage,
+  type RemoteAccessStorage,
+  saveViewing,
+  WebRemoteAccess,
+  type WebRemoteAccessOptions,
+} from './webRemoteAccess'

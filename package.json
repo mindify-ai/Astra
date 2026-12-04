@@ -14,7 +14,7 @@
     "format": "biome format --write .",
     "tokens": "pnpm --filter @astra/tokens build",
     "thermal:wasm": "node scripts/build-thermal-wasm.mjs",
-    "e2e": "cargo build -p astra-server -p astrad && node scripts/e2e-stack.mjs"
+    "e2e": "cargo build -p astra-server -p astrad && node scripts/e2e-stack.mjs && node scripts/e2e-remote.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

@@ -26,7 +26,7 @@ import {
 } from '@astra/ui'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { useHost, usePlatform, useTelemetry } from '../context'
+import { useConnectivity, useHost, usePlatform, useTelemetry } from '../context'
 import { AppHeader } from '../shell/AppHeader'
 import { SignIn } from './SignIn'
 
@@ -42,7 +42,7 @@ const hostLabel: Record<RemoteHostState['state'], { tone: Tone; label: string }>
   unauthorized: { tone: 'danger', label: 'Sign in again' },
 }
 
-const phones = (n: number) => (n === 1 ? '1 phone connected' : `${n} phones connected`)
+const connected = (n: number) => (n === 1 ? '1 device connected' : `${n} devices connected`)
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
@@ -102,8 +102,8 @@ function UpgradeButton({ server, size }: { server: string | null; size: 'sm' | '
 }
 
 /**
- * Settings on a computer: offer this computer's workspace to your phone. Pairing keys and paired phones live
- * here; the relay only passes encrypted traffic between them.
+ * Settings on a computer: offer this computer's workspace to your phone, or to a browser on another computer.
+ * Pairing keys and paired devices live here; the relay only passes encrypted traffic between them.
  */
 export function RemoteAccessSection() {
   const host = useHost()
@@ -128,7 +128,7 @@ export function RemoteAccessSection() {
       <Section id="remote" title="Remote access">
         <p className="m-0 text-ink-muted">
           This app is showing <b className="font-semibold text-ink">{ra.viewing.name}</b>. Go back to its own
-          workspace to offer it to your phone.
+          workspace to offer it to your other devices.
         </p>
         <div>
           <Button variant="outline" size="sm" onClick={() => void ra.disconnect()}>
@@ -164,9 +164,9 @@ export function RemoteAccessSection() {
   return (
     <Section id="remote" title="Remote access">
       <p className="m-0 max-w-[640px] text-ink-muted">
-        Open this computer's workspace from your phone, anywhere: missions, threads, approvals and steering.
-        The sync server only passes encrypted traffic between them and never sees your work. Part of{' '}
-        {ASTRA_PRO.name}. Astra must be running here.
+        Open this computer's workspace from your phone, or from a browser on another computer, anywhere:
+        missions, threads, approvals and steering. The sync server only passes encrypted traffic between them
+        and never sees your work. Part of {ASTRA_PRO.name}. Astra must be running here.
       </p>
       <KVList
         dense
@@ -175,7 +175,7 @@ export function RemoteAccessSection() {
             k: 'Status',
             v: (
               <Status tone={label.tone}>
-                {state.state === 'online' ? `${label.label} · ${phones(state.devices)}` : label.label}
+                {state.state === 'online' ? `${label.label} · ${connected(state.devices)}` : label.label}
               </Status>
             ),
           },
@@ -188,11 +188,11 @@ export function RemoteAccessSection() {
               'Not signed in'
             ),
           },
-          ...(on ? [{ k: 'Listed on your phone as', v: status?.name ?? '—' }] : []),
+          ...(on ? [{ k: 'Listed on your devices as', v: status?.name ?? '—' }] : []),
         ]}
       />
       {!on && status?.signedIn ? (
-        <Field label="Name on your phone" className="max-w-[360px]">
+        <Field label="Name on your devices" className="max-w-[360px]">
           {(id) => (
             <TextInput
               id={id}
@@ -229,7 +229,7 @@ export function RemoteAccessSection() {
               })
             }
           >
-            Pair a phone
+            Pair a device
           </Button>
         ) : null}
         {state.state === 'proRequired' ? <UpgradeButton server={status?.server ?? null} size="sm" /> : null}
@@ -257,8 +257,9 @@ export function RemoteAccessSection() {
           <Spec>Pairing key</Spec>
           <Data className="select-all text-heading tracking-[0.06em]">{key.key}</Data>
           <p className="m-0 text-[13px] leading-5 text-ink-muted">
-            On your phone, open Settings, then Your computers, pick {status?.name ?? 'this computer'} and type
-            this key. It works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.
+            On your phone or in the web app, open Settings, then Your computers, pick{' '}
+            {status?.name ?? 'this computer'} and type this key. It works once, for {Math.floor(left / 60)}:
+            {String(left % 60).padStart(2, '0')} more.
           </p>
           {host.copy ? (
             <div>
@@ -271,7 +272,7 @@ export function RemoteAccessSection() {
       ) : null}
       {status && status.devices.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <Spec>Paired phones</Spec>
+          <Spec>Paired devices</Spec>
           <KVList
             dense
             items={status.devices.map((d) => ({
@@ -302,11 +303,16 @@ export function RemoteAccessSection() {
   )
 }
 
-/** Settings on a phone: your computers offering remote access, and opening one. */
+/** Settings on a phone, or in the web app: your computers offering remote access, and opening one. */
 export function RemoteComputersSection() {
   const host = useHost()
   const ra = host.remoteAccess
   const telemetry = useTelemetry()
+  const { layout } = usePlatform()
+  const size = layout === 'mobile' ? 'touch' : 'sm'
+  const { relay } = useConnectivity()
+  // Where "back" goes: this device's own workspace.
+  const here = layout === 'mobile' ? 'this phone' : ra?.viewerOnly ? 'this browser' : 'this computer'
   const [status] = useRemoteStatus()
   const [computers, setComputers] = useState<RemoteComputer[] | null>(null)
   const [error, setError] = useState<RemoteAccessError | null>(null)
@@ -337,16 +343,28 @@ export function RemoteComputersSection() {
         <KVList
           dense
           items={[
-            { k: 'Showing', v: <Status tone="success">{ra.viewing.name}</Status> },
+            { k: 'Showing', v: <Data>{ra.viewing.name}</Data> },
+            {
+              k: 'Connection',
+              v:
+                relay === 'disconnected' ? (
+                  <Status tone="needsYou">Reconnecting</Status>
+                ) : (
+                  <Status tone="success">Connected</Status>
+                ),
+            },
             { k: 'Through', v: 'Remote access, encrypted end to end' },
           ]}
         />
         <p className="m-0 text-ink-muted">
           Missions, threads and approvals here are your computer's. Agents keep running there.
+          {relay === 'disconnected'
+            ? ' It is not answering right now: what you do here is kept and sent when it is back.'
+            : null}
         </p>
         <div>
-          <Button variant="outline" size="touch" onClick={() => void ra.disconnect()}>
-            Back to this phone
+          <Button variant="outline" size={size} onClick={() => void ra.disconnect()}>
+            Back to {here}
           </Button>
         </div>
       </Section>
@@ -375,19 +393,39 @@ export function RemoteComputersSection() {
       (e: unknown) => {
         setBusy(false)
         setNote({ tone: 'danger', text: explainRemoteAccessError(e) })
+        // A computer that went away, or forgot this device, is listed differently now.
+        if (e instanceof RemoteAccessError && (e.code === 'offline' || e.code === 'keyRefused')) {
+          if (e.code === 'keyRefused' && c.paired) setOpen(c.nodeId)
+          ra.computers().then(setComputers, () => {})
+        }
       },
     )
   }
 
+  // The web app signs in as a whole: an ended session goes back to its sign-in screen.
+  const signInAgain =
+    ra.viewerOnly && host.signOut ? (
+      <Button size={size} onClick={() => host.signOut?.()}>
+        Sign in again
+      </Button>
+    ) : (
+      <Link to="/remote/signin" className={buttonClass('primary', size)}>
+        Sign in again
+      </Link>
+    )
+
   return (
     <Section id="computers" title="Your computers">
-      <p className="m-0 text-ink-muted">
+      <p className="m-0 max-w-[640px] text-ink-muted">
         Open a computer's workspace from here, anywhere: its missions, threads and approvals. Turn on remote
         access in Settings on the computer first. Part of {ASTRA_PRO.name}.
+        {ra.viewerOnly
+          ? ' The connection is encrypted between this browser and the computer; its files, terminal and keys stay there.'
+          : null}
       </p>
       {status && !signedIn ? (
         <div>
-          <Link to="/remote/signin" className={buttonClass('primary', 'touch')}>
+          <Link to="/remote/signin" className={buttonClass('primary', size)}>
             Sign in to reach your computers
           </Link>
         </div>
@@ -399,14 +437,12 @@ export function RemoteComputersSection() {
           </Status>
           <div className="flex flex-wrap gap-3">
             {error.code === 'proRequired' ? (
-              <UpgradeButton server={status?.server ?? null} size="touch" />
+              <UpgradeButton server={status?.server ?? null} size={size} />
             ) : null}
             {error.code === 'unauthorized' ? (
-              <Link to="/remote/signin" className={buttonClass('primary', 'touch')}>
-                Sign in again
-              </Link>
+              signInAgain
             ) : (
-              <Button variant="outline" size="touch" onClick={load}>
+              <Button variant="outline" size={size} onClick={load}>
                 Try again
               </Button>
             )}
@@ -420,14 +456,14 @@ export function RemoteComputersSection() {
             remote access turned on.
           </p>
           <div>
-            <Button variant="outline" size="touch" onClick={load}>
+            <Button variant="outline" size={size} onClick={load}>
               Refresh
             </Button>
           </div>
         </div>
       ) : null}
       {computers && computers.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col border-t border-line p-0">
+        <ul className="m-0 flex max-w-[640px] list-none flex-col border-t border-line p-0">
           {computers.map((c) => {
             const expanded = open === c.nodeId
             return (
@@ -441,13 +477,13 @@ export function RemoteComputersSection() {
                     </span>
                   </span>
                   {c.paired && !expanded ? (
-                    <Button size="touch" disabled={busy} onClick={() => connect(c)}>
+                    <Button size={size} disabled={busy} onClick={() => connect(c)}>
                       Open
                     </Button>
                   ) : !expanded ? (
                     <Button
                       variant="outline"
-                      size="touch"
+                      size={size}
                       onClick={() => {
                         setOpen(c.nodeId)
                         setTyped('')
@@ -466,11 +502,11 @@ export function RemoteComputersSection() {
                       connect(c)
                     }}
                   >
-                    <Field label={`Pairing key from ${c.name} (Settings, Remote access, Pair a phone)`}>
+                    <Field label={`Pairing key from ${c.name} (Settings, Remote access, Pair a device)`}>
                       {(id) => (
                         <TextInput
                           id={id}
-                          size="touch"
+                          size={size}
                           mono
                           autoCapitalize="characters"
                           autoCorrect="off"
@@ -483,10 +519,10 @@ export function RemoteComputersSection() {
                       )}
                     </Field>
                     <div className="flex gap-3">
-                      <Button type="submit" size="touch" disabled={busy || !typed.trim()}>
+                      <Button type="submit" size={size} disabled={busy || !typed.trim()}>
                         Pair and open
                       </Button>
-                      <Button variant="text" size="touch" type="button" onClick={() => setOpen(null)}>
+                      <Button variant="text" size={size} type="button" onClick={() => setOpen(null)}>
                         Cancel
                       </Button>
                     </div>

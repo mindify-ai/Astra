@@ -94,6 +94,24 @@ VITE_ASTRA_RELAY_URL=http://127.0.0.1:8787 VITE_ASTRA_DEV_AUTH=1 pnpm dev
 `pnpm e2e` automates all of this. It signs in, adds a repository and agents, races two builders, merges the
 reviewer's pick, and checks the git result.
 
+### Browser mode: open a computer from another one
+
+Remote access also works from the web app, so any browser can open the workspace on one of your computers,
+local-only workspaces included. On the computer, turn on _Settings, Remote access_ in the desktop app and choose
+_Pair a device_. In the web app, signed in to the same account, open _Settings, Your computers_, pick the
+computer and type the pairing key. The tab then shows that computer's missions, threads and approvals (_ON
+<computer>_ in the header); agents keep running there, and its files, terminal and keys stay there. The relay
+only passes encrypted traffic between the two.
+
+A headless machine offers itself the same way. Its workspace stays on that machine:
+
+```bash
+ASTRA_TOKEN=<token> ./target/debug/astrad run --workspace ws-box --me p-me --node-id n-box --name "Build box" --remote-access http://127.0.0.1:8787
+./target/debug/astrad pair --remote   # prints a pairing key, valid once for ten minutes
+```
+
+`pnpm e2e` covers this too: a browser pairs with `astrad` through the relay, starts a mission there and merges it.
+
 ### Web sign-in
 
 _Continue with GitHub_ takes you to GitHub's own sign-in page and back into the app, signed in (the redirect

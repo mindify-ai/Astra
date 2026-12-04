@@ -7,8 +7,10 @@
 //! - `GET /v1/remote/dial?nodeId=` (WebSocket): a phone asks for one of your computers.
 //! - `GET /v1/remote/accept?session=` (WebSocket): the computer answers; the relay splices the two sockets.
 //!
-//! Every request carries the Astra session in `Authorization: Bearer` (native apps only). A person reaches only
-//! the computers they registered themselves, and only on Astra Pro when this relay sells it (Stripe
+//! Every request carries the Astra session in `Authorization: Bearer`. A browser cannot set that header on a
+//! WebSocket, so the web app dials with two subprotocols instead: `astra-remote` and `bearer.<session token>`
+//! ([`DIAL_PROTOCOL`]); the relay answers `astra-remote`. A person reaches only the computers they registered
+//! themselves, and only on Astra Pro when this relay sells it (Stripe
 //! configured); a relay without Stripe lets every signed-in person use it. Spliced sockets pass binary messages
 //! only, which are Noise ciphertext between the phone and the computer: the relay stores nothing and cannot
 //! read them. The registry lives in this process (one relay instance; see `relay_max_instances`).
@@ -39,6 +41,8 @@ pub const MAX_PENDING: usize = 1024;
 pub const MAX_MESSAGE: usize = 128 * 1024;
 /// Close code for a computer that is no longer registered or did not answer.
 pub const CLOSE_HOST_GONE: u16 = 4404;
+/// The subprotocol a browser dials with, next to `bearer.<session token>`.
+pub const DIAL_PROTOCOL: &str = "astra-remote";
 
 /// A computer offering remote access, as your phone lists it.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -113,6 +117,28 @@ fn bearer(state: &AppState, headers: &HeaderMap) -> Option<String> {
         .map(|c| c.sub)
 }
 
+/// The session token a browser offered as a WebSocket subprotocol (`astra-remote, bearer.<token>`). Only read
+/// when [`DIAL_PROTOCOL`] is offered too, which the relay then selects: a browser fails a handshake whose
+/// answer names no offered subprotocol.
+fn subprotocol_token(headers: &HeaderMap) -> Option<&str> {
+    let mut offered = headers
+        .get_all(axum::http::header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim);
+    let mut token = None;
+    let mut named = false;
+    for p in offered.by_ref() {
+        if p == DIAL_PROTOCOL {
+            named = true;
+        } else if let Some(t) = p.strip_prefix("bearer.") {
+            token = Some(t);
+        }
+    }
+    token.filter(|_| named)
+}
+
 /// Whether `person` may use remote access: Astra Pro, or anyone when this relay doesn't sell it.
 pub async fn allowed(state: &AppState, person: &str) -> Result<bool, String> {
     if !state.config.stripe.checkout_ready() {
@@ -130,7 +156,14 @@ async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<String, (StatusCode, &'static str)> {
-    let Some(me) = bearer(state, headers) else {
+    authorize_as(state, bearer(state, headers)).await
+}
+
+async fn authorize_as(
+    state: &AppState,
+    me: Option<String>,
+) -> Result<String, (StatusCode, &'static str)> {
+    let Some(me) = me else {
         return Err((StatusCode::UNAUTHORIZED, "unauthorized"));
     };
     match allowed(state, &me).await {
@@ -281,14 +314,20 @@ pub struct DialQuery {
     pub node_id: String,
 }
 
-/// `GET /v1/remote/dial?nodeId=` (WebSocket): a phone asks for one of the person's own computers.
+/// `GET /v1/remote/dial?nodeId=` (WebSocket): a phone or a browser asks for one of the person's own computers.
 pub async fn dial(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(q): Query<DialQuery>,
 ) -> Response {
-    let me = match authorize(&state, &headers).await {
+    // A native app sends the header; a browser can only offer subprotocols.
+    let from_browser = subprotocol_token(&headers).and_then(|t| state.jwt.verify(t).ok());
+    let (who, ws) = match bearer(&state, &headers) {
+        Some(me) => (Some(me), ws),
+        None => (from_browser.map(|c| c.sub), ws.protocols([DIAL_PROTOCOL])),
+    };
+    let me = match authorize_as(&state, who).await {
         Ok(me) => me,
         Err((status, code)) => return error(status, code),
     };

@@ -599,7 +599,8 @@ function AboutSection() {
 const SECTIONS = [
   { id: 'account', label: 'Account' },
   { id: 'plan', label: ASTRA_PRO.name },
-  { id: 'remote', label: 'Remote access', remote: true },
+  { id: 'remote', label: 'Remote access', remote: 'offer' },
+  { id: 'computers', label: 'Your computers', remote: 'view' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'workbench', label: 'Workbench' },
   { id: 'privacy', label: 'Usage data' },
@@ -610,7 +611,9 @@ const SECTIONS = [
 /** Settings: your account, this device's preferences, usage data, and moving preferences between devices. */
 export function Settings() {
   const host = useHost()
-  const sections = SECTIONS.filter((sec) => !sec.remote || host.remoteAccess)
+  // The web app opens your computers; a computer offers itself.
+  const remote = host.remoteAccess ? (host.remoteAccess.viewerOnly ? 'view' : 'offer') : null
+  const sections = SECTIONS.filter((sec) => !sec.remote || sec.remote === remote)
   return (
     <Page header={<AppHeader nav={null} />}>
       <div className="flex min-w-0 grow gap-12 p-8">
@@ -643,7 +646,7 @@ export function Settings() {
           </div>
           <AccountSection />
           <PlanSection />
-          <RemoteAccessSection />
+          {remote === 'view' ? <RemoteComputersSection /> : <RemoteAccessSection />}
           <AppearanceSection />
           <WorkbenchSection />
           <PrivacySection />
