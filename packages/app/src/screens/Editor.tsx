@@ -36,6 +36,7 @@ import {
   opensAsPreview,
   previewKind,
   previewLabel,
+  readOnlyLabel,
   utf8Text,
 } from '../preview/formats'
 import { Preview } from '../preview/Preview'
@@ -375,7 +376,8 @@ function Workspace({
       patchDoc(path, { status: 'ready', text, saved: text, preview: opensAsPreview(path, text) })
     const failed = (err: unknown) => patchDoc(path, { status: 'error', error: message(err) })
     if (files.readBytes && mayBeBinary(path)) {
-      // A format with a binary form opens from its bytes: as text to edit when it is text, else drawn only.
+      // A format with a binary form opens from its bytes: as text to edit when it is text, else drawn only. So
+      // does a variant file, which may be compressed or too large to edit, and is then shown read only.
       files.readBytes(root, path).then((bytes) => {
         const text = bytes.byteLength <= MAX_TEXT_BYTES ? utf8Text(bytes) : null
         if (text !== null) opened(text)
@@ -575,8 +577,9 @@ function Workspace({
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-alt px-4 py-2">
             <SpecStatus tone="needsYou">DEMO FILES · CHANGES STAY IN THIS TAB</SpecStatus>
             <span className="text-body-sm text-ink-muted">
-              Built from this repository's mission results, with sample CAD and EDA files under hardware/ and
-              office documents under documents/. Nothing is written to disk; reloading discards edits.
+              Built from this repository's mission results, with sample CAD and EDA files under hardware/,
+              office documents under documents/ and variant files under genomics/. Nothing is written to disk;
+              reloading discards edits.
             </span>
           </div>
         ) : null}
@@ -682,10 +685,14 @@ function Workspace({
               path={doc.path}
               text={doc.text}
               bytes={doc.bytes}
-              onChange={(text) => {
-                setArmedClose(null)
-                patchDoc(doc.path, { text })
-              }}
+              onChange={
+                doc.bytes
+                  ? undefined
+                  : (text) => {
+                      setArmedClose(null)
+                      patchDoc(doc.path, { text })
+                    }
+              }
             />
           ) : (
             <CodeEditor
@@ -948,7 +955,7 @@ function StatusBar({
   // A binary file is drawn from its bytes: there is no text to show, compare or save.
   const binary = doc?.bytes !== undefined
   let status: ReactNode = null
-  if (binary) status = <Spec>BINARY · READ ONLY</Spec>
+  if (binary && doc) status = <Spec>{readOnlyLabel(doc.path)}</Spec>
   else if (doc?.status === 'ready') {
     status = doc.saving ? (
       <SpecStatus tone="working">SAVING</SpecStatus>

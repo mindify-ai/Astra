@@ -4,6 +4,7 @@ import { DrawingView } from './DrawingView'
 import { previewKind } from './formats'
 import { PreviewError } from './frame'
 import { EdifView, XmlView } from './NetlistView'
+import { VariantView } from './VariantView'
 import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
@@ -34,10 +35,9 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
 }
 
 /**
-/**
- * Draws a CAD or EDA file, or a table of delimited text, from its text, or from its `bytes` when it is a
- * binary file (a binary STL). The caller checks `previewKind(path)` first. A preview that edits the file (the
- * table) reports the new text.
+ * Draws a CAD, EDA or genomics file, or a table of delimited text, from its text, or from its `bytes` when it
+ * is a binary file (a binary STL, a `.vcf.gz`). The caller checks `previewKind(path)` first. A preview that
+ * edits the file (the table, VCF, MAF) reports the new text through `onChange`; without it, it is read only.
  */
 export function Preview({
   path,
@@ -82,6 +82,8 @@ function view(
       return <EdifView text={text} />
     case 'xml':
       return <XmlView text={text} />
+    case 'variants':
+      return <VariantView path={path} text={text} bytes={bytes} onChange={onChange} />
     case 'table':
       return (
         <Suspense

@@ -145,7 +145,8 @@ on the Connect screen.
 hex; a WebGL view reads tokens with `getComputedStyle`. Heavy libraries go behind `lazy()` like `MeshViewer`.
 A netlist format only needs a reader that returns a `Design` (`design.ts`); `NetlistView` draws it.
 Simulators (`physics.ts`, `spice.ts`) stay free of React and the DOM so tests can step them. Add a sample to
-`samples.ts` and tests to `packages/app/test/preview.test.tsx`.
+`samples.ts` and tests to `packages/app/test/preview.test.tsx`. A preview that edits its file (VCF/MAF in
+`variants.ts` + `VariantView.tsx`) takes `Preview`'s `onChange` and rewrites only the lines it changes.
 
 **New document format (office, PDF, e-book, mail).** Binary documents live in `packages/app/src/preview/docs/`:
 map the extension in `documentKind()` (`formats.ts`), write a pure opener (bytes in, plain model out, throws

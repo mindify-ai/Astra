@@ -1,3 +1,5 @@
+import { isAlignmentMaf, variantFormatOf } from './variants'
+
 /** What the editor can draw a file as, besides code. */
 export type PreviewKind =
   | 'mesh'
@@ -8,6 +10,7 @@ export type PreviewKind =
   | 'spice'
   | 'edif'
   | 'xml'
+  | 'variants'
   | 'table'
 
 const byExtension: Record<string, PreviewKind> = {
@@ -40,6 +43,14 @@ const byExtension: Record<string, PreviewKind> = {
   csv: 'table',
   tsv: 'table',
   tab: 'table',
+  vcf: 'variants',
+  maf: 'variants',
+}
+
+/** Whether the file is a gzip-compressed variant file (`.vcf.gz`, `.vcf.bgz`, `.maf.gz`). */
+export function isCompressedVariants(path: string): boolean {
+  const ext = extensionOf(path)
+  return (ext === 'gz' || ext === 'bgz') && variantFormatOf(path) !== null
 }
 
 /** The file's extension, lower case, without the dot ('' when it has none). */
@@ -51,7 +62,7 @@ export function extensionOf(path: string): string {
 
 /** How the file previews, or null when it is only code. */
 export function previewKind(path: string): PreviewKind | null {
-  return byExtension[extensionOf(path)] ?? null
+  return byExtension[extensionOf(path)] ?? (isCompressedVariants(path) ? 'variants' : null)
 }
 
 /** The label the editor shows for a preview: the domain, then the format. */
@@ -75,6 +86,8 @@ export function previewLabel(path: string): string {
       return 'EDA · EDIF NETLIST'
     case 'xml':
       return 'XML'
+    case 'variants':
+      return `GENOMICS · ${variantFormatOf(path)?.toUpperCase()}${isCompressedVariants(path) ? ' · GZIP' : ''}`
     case 'table':
       return `TABLE · ${ext}`
     default:
@@ -180,15 +193,28 @@ export function looksLikeNetlistXml(source: string): boolean {
 export function opensAsPreview(path: string, text: string): boolean {
   const kind = previewKind(path)
   if (kind === null) return false
-  return kind === 'xml' ? looksLikeNetlistXml(text) : true
+  if (kind === 'xml') return looksLikeNetlistXml(text)
+  // UCSC's multiple alignment format shares the .maf extension: it opens as code.
+  if (kind === 'variants' && variantFormatOf(path) === 'maf') return !isAlignmentMaf(text)
+  return true
 }
 
 /** Extensions whose files may be binary and still preview (STL comes in ASCII and binary forms). */
 const maybeBinary = new Set(['stl'])
 
-/** Whether to open the file from its bytes, because its format has a binary form the preview can draw. */
+/**
+ * Whether to open the file from its bytes: its format has a binary form the preview can draw, or (variant
+ * files) one too large to edit as text can still be shown read only.
+ */
 export function mayBeBinary(path: string): boolean {
-  return maybeBinary.has(extensionOf(path))
+  return maybeBinary.has(extensionOf(path)) || previewKind(path) === 'variants'
+}
+
+/** What the status bar says about a file opened from its bytes, which is shown but never saved. */
+export function readOnlyLabel(path: string): string {
+  return previewKind(path) === 'variants' && !isCompressedVariants(path)
+    ? 'TOO LARGE TO EDIT · READ ONLY'
+    : 'BINARY · READ ONLY'
 }
 
 /** The bytes as text when they are valid UTF-8, or null for a binary file. */
