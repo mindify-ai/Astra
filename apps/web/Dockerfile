@@ -40,6 +40,9 @@ ARG VITE_POSTHOG_HOST=""
 RUN pnpm --filter @astra/web build
 
 FROM nginxinc/nginx-unprivileged:1.28-alpine
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+# Listen wherever Cloud Run says: the image renders templates/*.template into conf.d with $PORT at start.
+ENV PORT=8080
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
