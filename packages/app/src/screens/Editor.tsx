@@ -15,7 +15,7 @@ import {
 import { openSearchPanel } from '@codemirror/search'
 import type { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   type KeyboardEvent,
   lazy,
@@ -41,6 +41,7 @@ import {
 } from '../preview/formats'
 import { Preview } from '../preview/Preview'
 import { sampleBinaryFiles, sampleFiles } from '../preview/samples'
+import { isCadFile, offerCad } from '../shared/cadImport'
 import {
   CodeEditor,
   type Cursor,
@@ -271,6 +272,7 @@ function Workspace({
   repoName: string
   demo: boolean
 }) {
+  const navigate = useNavigate()
   const [dirs, setDirs] = useState<Record<string, Dir>>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [docs, setDocs] = useState<Doc[]>([])
@@ -692,6 +694,14 @@ function Workspace({
                       setArmedClose(null)
                       patchDoc(doc.path, { text })
                     }
+              }
+              onThermal={
+                isCadFile(doc.path)
+                  ? () => {
+                      offerCad({ path: doc.path, source: doc.bytes ?? doc.text })
+                      void navigate({ to: '/thermal' })
+                    }
+                  : undefined
               }
             />
           ) : (

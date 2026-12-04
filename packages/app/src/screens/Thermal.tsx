@@ -16,9 +16,28 @@ import {
   TextInput,
   UnderlineTabs,
 } from '@astra/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useHost, usePlatform } from '../context'
 import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
+import {
+  type Axis,
+  buildCase,
+  type CadModel,
+  defaultOptions,
+  describeModel,
+  formatMm,
+  type HeatSource,
+  type ImportOptions,
+  type LengthUnit,
+  MAX_RESOLUTION,
+  MIN_RESOLUTION,
+  type Placement,
+  peekCad,
+  readCad,
+  type Turn,
+  takeCad,
+  UNIT_METRES,
+} from '../shared/cadImport'
 import {
   type FieldView,
   formatDuct,
@@ -449,6 +468,297 @@ function CaseFile({ sim }: { sim: Sim }) {
   )
 }
 
+/** A labelled select over a fixed set of values. */
+function SelectField<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  touch,
+}: {
+  label: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  touch?: boolean
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <Select
+          id={id}
+          size={touch ? 'touch' : 'sm'}
+          value={String(value)}
+          onChange={(e) => {
+            const picked = options.find((o) => String(o.value) === e.target.value)
+            if (picked) onChange(picked.value)
+          }}
+        >
+          {options.map((o) => (
+            <option key={String(o.value)} value={String(o.value)}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  )
+}
+
+const AXIS_OPTIONS: { value: Axis; label: string }[] = [
+  { value: 'x', label: 'X axis' },
+  { value: 'y', label: 'Y axis' },
+  { value: 'z', label: 'Z axis' },
+]
+const UNIT_OPTIONS = (Object.keys(UNIT_METRES) as LengthUnit[]).map((u) => ({
+  value: u,
+  label: { mm: 'Millimetres', cm: 'Centimetres', m: 'Metres', in: 'Inches', ft: 'Feet' }[u],
+}))
+const TURN_OPTIONS: { value: Turn; label: string }[] = [
+  { value: 0, label: 'As drawn' },
+  { value: 90, label: 'Quarter turn right' },
+  { value: 180, label: 'Upside down' },
+  { value: 270, label: 'Quarter turn left' },
+]
+const PLACEMENT_OPTIONS: { value: Placement; label: string }[] = [
+  { value: 'centre', label: 'Middle of the duct' },
+  { value: 'floor', label: 'On the floor' },
+]
+const HEAT_OPTIONS: { value: HeatSource; label: string }[] = [
+  { value: 'base', label: "Part's base" },
+  { value: 'whole', label: 'Whole part' },
+]
+
+/** Reads a picked file's bytes (jsdom and older WebViews lack `Blob.arrayBuffer`). */
+function fileBytes(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer().then((b) => new Uint8Array(b))
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsArrayBuffer(file)
+  })
+}
+
+type Opened = { path: string; model: CadModel; options: ImportOptions } | { path: string; error: string }
+
+function open(path: string, source: Uint8Array | string): Opened {
+  try {
+    const model = readCad(path, source)
+    return { path, model, options: defaultOptions(model) }
+  } catch (e) {
+    return { path, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * Import a part from a CAD file: an STL or OBJ is cut through to a 2D section, a DXF profile is filled, and the
+ * result replaces the part in the duct. The conditions (fluid, material, inlet, heat, limit) stay as they are.
+ */
+function CadImport({ sim, touch }: { sim: Sim; touch?: boolean }) {
+  // A file sent from the editor's preview opens here, and loads once the solver is ready.
+  const [opened, setOpened] = useState<Opened | null>(() => {
+    const sent = peekCad()
+    return sent ? open(sent.path, sent.source) : null
+  })
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement | null>(null)
+  const size = touch ? 'touch' : 'sm'
+
+  const result = useMemo(() => {
+    if (!opened || !('model' in opened)) return null
+    try {
+      return { ok: true as const, ...buildCase(opened.model, opened.options, sim.simCase) }
+    } catch (e) {
+      return { ok: false as const, error: e instanceof Error ? e.message : String(e) }
+    }
+  }, [opened, sim.simCase])
+
+  const load = () => {
+    if (!opened || !('model' in opened)) return
+    // Build against the conditions as they are now.
+    try {
+      const next = buildCase(opened.model, opened.options, sim.simCase)
+      if (sim.loadCase(next.simCase)) setLoaded(opened.path)
+    } catch {
+      // The preview already shows why.
+    }
+  }
+
+  // Load a file sent from the editor as soon as the solver can take it.
+  const sent = useRef(peekCad())
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, when the solver becomes ready
+  useEffect(() => {
+    if (sim.status !== 'ready' || !sent.current) return
+    const file = takeCad()
+    if (file !== sent.current) return
+    sent.current = null
+    load()
+  }, [sim.status])
+
+  const setOption = (patch: Partial<ImportOptions>) =>
+    setOpened((o) => (o && 'model' in o ? { ...o, options: { ...o.options, ...patch } } : o))
+
+  const picker = (
+    <>
+      <Button
+        variant={opened ? 'text' : 'outline'}
+        size={touch ? 'touchSm' : 'sm'}
+        className="self-start"
+        onClick={() => input.current?.click()}
+      >
+        {opened ? 'Change file' : 'Open CAD file'}
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept=".stl,.obj,.dxf"
+        aria-label="CAD file"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (!f) return
+          setLoaded(null)
+          fileBytes(f).then(
+            (bytes) => setOpened(open(f.name, bytes)),
+            () => setOpened({ path: f.name, error: 'That file could not be read.' }),
+          )
+        }}
+      />
+    </>
+  )
+
+  if (!opened) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-ink-muted">
+          Bring in a part from CAD: an STL or OBJ model is cut through to a 2D section, and a DXF profile is
+          filled. The part replaces the one in the duct; the conditions stay.
+        </p>
+        {picker}
+      </div>
+    )
+  }
+  if ('error' in opened) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Status tone="danger">{opened.path} can't be imported</Status>
+        <p className="m-0 text-[13px] leading-5 text-ink-muted">{opened.error}</p>
+        {picker}
+      </div>
+    )
+  }
+  const { model, options } = opened
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <Data className="break-all">{opened.path}</Data>
+        <Spec>{describeModel(model)}</Spec>
+      </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+        {model.kind === 'mesh' ? (
+          <>
+            <SelectField
+              label="Cut across"
+              touch={touch}
+              value={options.depthAxis}
+              options={AXIS_OPTIONS}
+              onChange={(depthAxis) => setOption({ depthAxis })}
+            />
+            <NumberField
+              label="Cut at (% along it)"
+              touch={touch}
+              value={Math.round(options.at * 100)}
+              onCommit={(v) => setOption({ at: Math.min(100, Math.max(0, v)) / 100 })}
+            />
+          </>
+        ) : model.layers.length > 1 ? (
+          <Field label="Layer">
+            {(id) => (
+              <Select
+                id={id}
+                size={size}
+                value={options.layer ?? ''}
+                onChange={(e) => setOption({ layer: e.target.value === '' ? null : e.target.value })}
+              >
+                <option value="">Every layer</option>
+                {model.layers.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+        <SelectField
+          label="File units"
+          touch={touch}
+          value={options.units}
+          options={UNIT_OPTIONS}
+          onChange={(units) => setOption({ units })}
+        />
+        <SelectField
+          label="Turn"
+          touch={touch}
+          value={options.turn}
+          options={TURN_OPTIONS}
+          onChange={(turn) => setOption({ turn })}
+        />
+        <NumberField
+          label="Cells across the part"
+          touch={touch}
+          value={options.resolution}
+          onCommit={(v) =>
+            setOption({ resolution: Math.min(MAX_RESOLUTION, Math.max(MIN_RESOLUTION, Math.round(v))) })
+          }
+        />
+        <SelectField
+          label="Place it"
+          touch={touch}
+          value={options.placement}
+          options={PLACEMENT_OPTIONS}
+          onChange={(placement) => setOption({ placement })}
+        />
+        <SelectField
+          label="Heat comes from"
+          touch={touch}
+          value={options.heat}
+          options={HEAT_OPTIONS}
+          onChange={(heat) => setOption({ heat })}
+        />
+      </div>
+      <p className="m-0 text-[13px] leading-5 text-ink-muted">{model.unitsNote}</p>
+      <div role="status" className="flex flex-col gap-2">
+        {result?.ok ? (
+          <>
+            <Spec>
+              Part {formatMm(result.partSize[0]).replace(' mm', '')} × {formatMm(result.partSize[1])} · duct{' '}
+              {result.simCase.grid.nx} × {result.simCase.grid.ny} cells of{' '}
+              {formatMm(result.simCase.grid.cellSize)}
+            </Spec>
+            {result.warnings.map((w) => (
+              <p key={w} className="m-0 text-[13px] leading-5 text-ink-muted">
+                {w}
+              </p>
+            ))}
+            {loaded === opened.path ? <Status tone="success">In the duct</Status> : null}
+          </>
+        ) : result ? (
+          <Status tone="danger">{result.error}</Status>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <Button size={touch ? 'touch' : 'sm'} disabled={sim.status !== 'ready' || !result?.ok} onClick={load}>
+          Put in the duct →
+        </Button>
+        {picker}
+      </div>
+    </div>
+  )
+}
+
 /** What went wrong, or a passing remark; announced to screen readers. */
 function Messages({ sim }: { sim: Sim }) {
   return (
@@ -525,6 +835,10 @@ export function Thermal() {
             <CaseSettings sim={sim} />
           </section>
           <section className="flex flex-col gap-3">
+            <SectionHeading>Import CAD</SectionHeading>
+            <CadImport sim={sim} />
+          </section>
+          <section className="flex flex-col gap-3">
             <SectionHeading>Case file</SectionHeading>
             <CaseFile sim={sim} />
           </section>
@@ -586,6 +900,10 @@ export function MobileThermal() {
         <Button variant="text" size="touchSm" className="self-start" onClick={sim.reset}>
           Starter case
         </Button>
+      </section>
+      <section className="flex flex-col gap-3">
+        <SectionHeading>Import CAD</SectionHeading>
+        <CadImport sim={sim} touch />
       </section>
       <p className="m-0 text-[13px] leading-5 text-ink-muted">{HONEST_LIMITS}</p>
     </MobileFrame>
