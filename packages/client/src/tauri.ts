@@ -1,4 +1,5 @@
 import type { RedirectDriver, Session } from './auth'
+import { toBase64 } from './base64'
 import type { FileEntry, FilesHost } from './files'
 import { type GitHost, gitError } from './git'
 import { HlcClock } from './hlc'
@@ -194,6 +195,10 @@ export const tauriFiles: FilesHost = {
   async base(root, path) {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<string | null>('files_base', { root, path })
+  },
+  async writeBytes(root, path, bytes) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('files_write_bytes', { root, path, data: toBase64(bytes) })
   },
 }
 

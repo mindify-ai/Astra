@@ -265,6 +265,50 @@ works offline and on every platform, and nothing is sent anywhere.
 The web demo carries sample files under `hardware/` (`preview/samples.ts`) and synthetic variant files under
 `genomics/` (`preview/genomicsSamples.ts`).
 
+## Documents (office files, PDF, e-books, mail)
+
+The same editor opens documents that are not text. `documentKind()` in `preview/formats.ts` maps the
+extension; the editor then reads the file as bytes (`FilesHost.readBytes`, up to 32 MB, the same call a binary
+mesh opens with) and hands them to `preview/docs/document.ts`, which sniffs the content, so a renamed or
+damaged file gets a readable message instead of a wrong parser. A save goes back through `writeBytes`, which
+crosses the desktop IPC as base64. Everything is parsed and drawn in the client: nothing is
+uploaded, no server converts anything, and it works offline.
+
+| Files                                         | Opens as                                                                                  | Editing                                                                         |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `.docx` `.docm` `.dotx` `.dotm`               | Reading column: headings, lists, tables, runs with their formatting; outline              | Paragraph text. Split and join paragraphs. Formatting of untouched runs is kept |
+| `.xlsx` `.xlsm` `.xltx` `.xltm`               | Virtualised grid with sheet tabs, merged cells, formula bar                               | Values and formulas, recalculated by `formula.ts`; range clear, copy and paste  |
+| `.pptx` `.pptm` `.ppsx` `.potx`…              | Filmstrip and a scaled slide canvas: text boxes, pictures, speaker notes                  | Text in shapes and placeholders                                                 |
+| `.pdf`                                        | Pages (pdf.js) with selectable text, find, outline, zoom; asks for a password when needed | ORGANISE: reorder and remove pages                                              |
+| `.csv` `.tsv` `.tab`                          | The same grid, switchable with CODE like the hardware previews                            | Cells; only the edited lines of the text change                                 |
+| `.doc` `.xls` `.ppt` (and templates)          | Text, sheets and slide outlines read from the compound file                               | Read only                                                                       |
+| `.epub`                                       | Chapters with contents and internal links                                                 | Read only                                                                       |
+| `.msg` `.eml`                                 | Headers, rich or plain body, attachment list                                              | Read only                                                                       |
+| `.png` `.jpg` `.gif` `.webp` `.bmp` `.avif` … | The picture, FIT or 100%                                                                  | Read only                                                                       |
+
+- **Model and view.** Each opener is a pure function from bytes to a plain model (`TextDocument`, `Workbook`,
+  `Deck`, `Book`, `Mail`, `PdfFile`, `ImageFile`). Views are controlled (`ViewProps`: `model`, `onChange`), and
+  the editor owns the model: a document is unsaved when its model is not the saved one, and undo and redo are
+  model history (200 steps; typing in one paragraph is one step).
+- **Saving patches the original.** OOXML files are ZIP packages; saving rewrites only the parts that changed
+  (`word/document.xml`, a sheet, a slide) and copies every other part as it was, so styles, macros, charts and
+  anything Astra does not draw survive. A text edit is diffed against the old paragraph and spliced into the
+  existing runs, which is what keeps bold, links and fonts. A workbook drops the calculation chain and asks the
+  spreadsheet application to recalculate on open. PDF pages are reordered by pdf.js (`extractPages`).
+- **Untrusted content.** HTML from e-books and mail goes through an allowlist (`html.ts`) into a small node
+  tree that React renders; no markup from a file is ever injected. Remote pictures in mail are counted, never
+  fetched. Scripts, macros and embedded objects are not run. Encrypted and DRM-protected files are refused
+  with a message.
+- **Cost.** The document views, the parsers and pdf.js are separate lazy chunks, loaded when the first document
+  of that kind opens. pdf.js character maps, standard fonts and image decoders ship with the app rather than
+  coming from a CDN.
+- **Limits.** Legacy binary Office files are read only. RTF and OpenDocument are not opened. Attachments in
+  mail are listed but cannot be saved. The desktop content security policy does not allow WebAssembly, so
+  JBIG2 and JPEG 2000 pictures inside a PDF are not decoded there. A host without `readBytes` shows a message
+  instead of the document.
+
+The web demo carries sample documents under `documents/`.
+
 ## Performance
 
 - UI reads come from a local in-memory replica. The reducer copies only touched collections, and long threads

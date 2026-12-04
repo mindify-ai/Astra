@@ -11,6 +11,7 @@ export type PreviewKind =
   | 'edif'
   | 'xml'
   | 'variants'
+  | 'table'
 
 const byExtension: Record<string, PreviewKind> = {
   stl: 'mesh',
@@ -39,6 +40,9 @@ const byExtension: Record<string, PreviewKind> = {
   edif: 'edif',
   edn: 'edif',
   xml: 'xml',
+  csv: 'table',
+  tsv: 'table',
+  tab: 'table',
   vcf: 'variants',
   maf: 'variants',
 }
@@ -84,6 +88,93 @@ export function previewLabel(path: string): string {
       return 'XML'
     case 'variants':
       return `GENOMICS · ${variantFormatOf(path)?.toUpperCase()}${isCompressedVariants(path) ? ' · GZIP' : ''}`
+    case 'table':
+      return `TABLE · ${ext}`
+    default:
+      return ext
+  }
+}
+
+/**
+ * Files the editor opens from their bytes rather than as text: office documents, books, mail and pictures.
+ * The kind names the family a file's name puts it in; what it really is gets decided from its content.
+ */
+export type DocumentKind =
+  | 'docx'
+  | 'doc'
+  | 'xlsx'
+  | 'xls'
+  | 'pptx'
+  | 'ppt'
+  | 'pdf'
+  | 'epub'
+  | 'msg'
+  | 'eml'
+  | 'image'
+
+const documents: Record<string, DocumentKind> = {
+  docx: 'docx',
+  docm: 'docx',
+  dotx: 'docx',
+  dotm: 'docx',
+  doc: 'doc',
+  dot: 'doc',
+  xlsx: 'xlsx',
+  xlsm: 'xlsx',
+  xltx: 'xlsx',
+  xltm: 'xlsx',
+  xls: 'xls',
+  xlt: 'xls',
+  pptx: 'pptx',
+  pptm: 'pptx',
+  ppsx: 'pptx',
+  ppsm: 'pptx',
+  potx: 'pptx',
+  potm: 'pptx',
+  ppt: 'ppt',
+  pps: 'ppt',
+  pot: 'ppt',
+  pdf: 'pdf',
+  epub: 'epub',
+  msg: 'msg',
+  eml: 'eml',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+  bmp: 'image',
+  avif: 'image',
+  ico: 'image',
+}
+
+/** The document family the file's name puts it in, or null when it opens as text. */
+export function documentKind(path: string): DocumentKind | null {
+  return documents[extensionOf(path)] ?? null
+}
+
+/** The label the editor shows for a document: what it is, then the format. */
+export function documentLabel(path: string): string {
+  const ext = extensionOf(path).toUpperCase()
+  switch (documentKind(path)) {
+    case 'docx':
+    case 'doc':
+      return `DOCUMENT · ${ext}`
+    case 'xlsx':
+    case 'xls':
+      return `WORKBOOK · ${ext}`
+    case 'pptx':
+    case 'ppt':
+      return `SLIDES · ${ext}`
+    case 'pdf':
+      return 'PDF'
+    case 'epub':
+      return 'BOOK · EPUB'
+    case 'msg':
+    case 'eml':
+      return `MAIL · ${ext}`
+    case 'image':
+      return `PICTURE · ${ext}`
     default:
       return ext
   }

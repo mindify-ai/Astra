@@ -16,8 +16,9 @@ export interface FilesHost {
   /** A UTF-8 text file's contents. */
   read(root: string, path: string): Promise<string>
   /**
-   * A file's raw bytes, for previews of binary formats (a binary STL). Such a file is drawn, never edited.
-   * Hosts that can't read bytes leave it out, and those files stay text only.
+   * A file's raw bytes, for files that aren't text: a binary mesh a preview draws, or a document (PDF, Office
+   * files, books, mail). Hosts that can't read bytes leave it out; meshes then stay text only, and the editor
+   * says so instead of opening a document.
    */
   readBytes?(root: string, path: string): Promise<Uint8Array>
   /** Replaces a file's contents (creating the file if its folder exists). */
@@ -28,7 +29,15 @@ export interface FilesHost {
    * it out, and the editor compares with the last saved text instead.
    */
   base?(root: string, path: string): Promise<string | null>
+  /** Replaces a file with these bytes (same rules as `write`). Left out by read-only hosts. */
+  writeBytes?(root: string, path: string, bytes: Uint8Array): Promise<void>
 }
+
+/** The largest file `readBytes` and `writeBytes` handle; the desktop shell enforces the same limit. */
+export const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
+
+/** What a memory tree holds for a file: text, bytes, or bytes fetched the first time the file is opened. */
+export type MemoryFile = string | Uint8Array | (() => Promise<Uint8Array>)
 
 /** Folders the explorer never shows: version control internals and build output. */
 export const HIDDEN_DIRS: readonly string[] = ['.git', 'node_modules', 'target']
@@ -51,13 +60,13 @@ const byKindThenName = (a: FileEntry, b: FileEntry) =>
  * implied by them. One tree serves every `root`.
  */
 export function memoryFiles(
-  /** Text files, or bytes for a binary file. */
-  initial: Record<string, string | Uint8Array>,
+  /** Text files, bytes for a binary file, or a function that fetches the bytes when the file is first opened. */
+  initial: Record<string, MemoryFile>,
   /** Committed copies by path, for `base`; leave it out for a tree without version control. */
   bases?: Record<string, string>,
 ): FilesHost {
-  const files = new Map<string, string | Uint8Array>()
-  for (const [path, text] of Object.entries(initial)) files.set(relativeSegments(path).join('/'), text)
+  const files = new Map<string, MemoryFile>()
+  for (const [path, file] of Object.entries(initial)) files.set(relativeSegments(path).join('/'), file)
   const hasDir = (dir: string) => dir === '' || [...files.keys()].some((p) => p.startsWith(`${dir}/`))
 
   const committed = bases
@@ -86,22 +95,37 @@ export function memoryFiles(
       return [...seen.values()].sort(byKindThenName)
     },
     async read(_root, path) {
-      const text = files.get(relativeSegments(path).join('/'))
-      if (text === undefined) throw new Error(`No such file: ${path}`)
-      if (typeof text !== 'string') throw new Error(`${path} is not UTF-8 text.`)
-      return text
-    },
-    async readBytes(_root, path) {
-      const data = files.get(relativeSegments(path).join('/'))
-      if (data === undefined) throw new Error(`No such file: ${path}`)
-      return typeof data === 'string' ? new TextEncoder().encode(data) : data
+      const file = files.get(relativeSegments(path).join('/'))
+      if (file === undefined) throw new Error(`No such file: ${path}`)
+      if (typeof file !== 'string') throw new Error(`${path} is not UTF-8 text.`)
+      return file
     },
     async write(_root, path, text) {
-      const parts = relativeSegments(path)
-      if (parts.length === 0) throw new Error('A file path is required')
-      const key = parts.join('/')
-      if (hasDir(key)) throw new Error(`Not a file: ${path}`)
-      files.set(key, text)
+      files.set(writable(path), text)
     },
+    async readBytes(_root, path) {
+      const key = relativeSegments(path).join('/')
+      const file = files.get(key)
+      if (file === undefined) throw new Error(`No such file: ${path}`)
+      if (typeof file === 'string') return new TextEncoder().encode(file)
+      // Not `instanceof`: bytes made in another realm (a worker, a frame) are still bytes.
+      if (typeof file !== 'function') return file.slice()
+      const bytes = await file()
+      // Keep what was fetched, unless the file was written meanwhile.
+      if (files.get(key) === file) files.set(key, bytes)
+      return bytes.slice()
+    },
+    async writeBytes(_root, path, bytes) {
+      if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error(`${path} would be larger than 32 MB.`)
+      files.set(writable(path), bytes.slice())
+    },
+  }
+
+  function writable(path: string): string {
+    const parts = relativeSegments(path)
+    if (parts.length === 0) throw new Error('A file path is required')
+    const key = parts.join('/')
+    if (hasDir(key)) throw new Error(`Not a file: ${path}`)
+    return key
   }
 }

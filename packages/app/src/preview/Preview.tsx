@@ -9,6 +9,8 @@ import { BoardView, GerberView, SchematicView } from './Views2D'
 
 // three.js and the physics engine load only when a model is opened.
 const MeshViewer = lazy(() => import('./MeshViewer'))
+// The grid and its formula engine load only when a table is opened.
+const TableView = lazy(() => import('./docs/TableView'))
 
 /**
  * Keeps a preview's failure inside its pane: a drawing that throws, or the 3D viewer's code failing to load
@@ -25,17 +27,17 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error: string
     if (this.state.error === null) return this.props.children
     return (
       <PreviewError title="This preview couldn't be shown.">
-        {this.state.error} Switch to CODE to keep working on the file. If you are offline, the 3D viewer loads
-        the first time you open a model while connected.
+        {this.state.error} Switch to CODE to keep working on the file. If you are offline, the 3D viewer and
+        the table view load the first time you open one while connected.
       </PreviewError>
     )
   }
 }
 
 /**
- * Draws a CAD, EDA or genomics file from its text, or from its `bytes` when it is a binary file (a binary STL,
- * a `.vcf.gz`). The caller checks `previewKind(path)` first. A preview that can edit the file (VCF, MAF)
- * reports the new text through `onChange`; without it, it is read only.
+ * Draws a CAD, EDA or genomics file, or a table of delimited text, from its text, or from its `bytes` when it
+ * is a binary file (a binary STL, a `.vcf.gz`). The caller checks `previewKind(path)` first. A preview that
+ * edits the file (the table, VCF, MAF) reports the new text through `onChange`; without it, it is read only.
  */
 export function Preview({
   path,
@@ -55,7 +57,7 @@ function view(
   path: string,
   text: string,
   bytes: Uint8Array | null,
-  onChange: ((text: string) => void) | undefined,
+  onChange?: (text: string) => void,
 ): ReactNode {
   switch (previewKind(path)) {
     case 'mesh':
@@ -82,6 +84,14 @@ function view(
       return <XmlView text={text} />
     case 'variants':
       return <VariantView path={path} text={text} bytes={bytes} onChange={onChange} />
+    case 'table':
+      return (
+        <Suspense
+          fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Loading the table…</p>}
+        >
+          <TableView path={path} text={text} onChange={onChange} />
+        </Suspense>
+      )
     default:
       return null
   }
