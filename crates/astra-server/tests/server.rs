@@ -1538,3 +1538,354 @@ async fn billing_without_stripe_is_not_configured() {
     assert_eq!(r.status(), 503);
     let _ = s.shutdown.send(true);
 }
+
+// ------------------------------------------------------------------------------------- shared workspaces
+
+/// Signs `login` in as GitHub sign-in does: `p-gh-<login>` in their own `ws-gh-<login>`.
+async fn github_session(s: &Server, login: &str, name: &str) -> Value {
+    let person = Person {
+        id: format!("p-gh-{login}"),
+        name: name.into(),
+        initials: astra_server::auth::initials(name, login),
+    };
+    let session =
+        astra_server::auth::sign_in(&s.state, person, "gh", login, &format!("ws-gh-{login}"))
+            .await
+            .expect("sign in");
+    serde_json::to_value(session).expect("json")
+}
+
+async fn post(s: &Server, path: &str, token: Option<&str>, body: Value) -> (u16, Value) {
+    let mut req = reqwest::Client::new()
+        .post(format!("{}{path}", s.http))
+        .json(&body);
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req.send().await.expect("send");
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+/// True when the relay refuses a hello with this token for `ws` (error frame, close 4401).
+async fn hello_refused(s: &Server, ws: &str, token: &str) -> bool {
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello = json!({"t":"hello","workspaceId":ws,"nodeId":"n-probe","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    while let Some(Ok(m)) = sock.next().await {
+        match m {
+            Message::Text(t) => {
+                let v: Value = serde_json::from_str(&t).expect("json");
+                return v["t"] == "error";
+            }
+            Message::Close(_) => return true,
+            _ => {}
+        }
+    }
+    true
+}
+
+fn store_for(ws: &str, me: &str) -> Arc<Mutex<Store>> {
+    let mut st = Store::open_in_memory().expect("store");
+    st.set_identity(ws, me).expect("identity");
+    Arc::new(Mutex::new(st))
+}
+
+/// Two people who signed in separately (each in their own workspace) share one: an invite, then live sync both
+/// ways, including a member who joined while the other was already connected.
+async fn shared_workspace_scenario(config: ServerConfig) {
+    let s = start(config).await;
+    let alice = github_session(&s, "alice", "Alice Ng").await;
+    let bob = github_session(&s, "bob", "Bob Ray").await;
+    let carol = github_session(&s, "carol", "Carol Wu").await;
+    let alice_token = alice["token"].as_str().expect("token").to_string();
+    let bob_token = bob["token"].as_str().expect("token").to_string();
+    let carol_token = carol["token"].as_str().expect("token").to_string();
+    assert_eq!(bob["workspaceId"], "ws-gh-bob");
+
+    // Before an invite, Bob cannot reach Alice's workspace.
+    assert!(hello_refused(&s, "ws-gh-alice", &bob_token).await);
+    let (status, v) = post(
+        &s,
+        "/v1/workspaces/switch",
+        Some(&bob_token),
+        json!({"workspaceId": "ws-gh-alice"}),
+    )
+    .await;
+    assert_eq!((status, v), (403, json!({"error": "notMember"})));
+
+    // Alice is online in her workspace, with a mission.
+    let alice_store = store_for("ws-gh-alice", "p-gh-alice");
+    let alice_node = connect(
+        &s,
+        alice_store.clone(),
+        "n-alice",
+        &alice_token,
+        "ws-gh-alice",
+    );
+    let mut alice_clock = HlcClock::new("n-alice");
+    let mission_put = Op::new(
+        alice_clock.tick(),
+        "p-gh-alice",
+        OpBody::put(Person {
+            id: "p-marker".into(),
+            name: "Before Bob".into(),
+            initials: "BB".into(),
+        }),
+    );
+    alice_store
+        .lock()
+        .expect("lock")
+        .append(&[mission_put], Origin::Local)
+        .expect("append");
+    alice_node.handle.notify_local();
+
+    // Alice makes an invite to mission m-1 with watch access.
+    let (status, invite) = post(
+        &s,
+        "/v1/invites",
+        Some(&alice_token),
+        json!({"missionId": "m-1", "access": "watch"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{invite}");
+    assert_eq!(invite["workspaceId"], "ws-gh-alice");
+    let code = invite["code"].as_str().expect("code").to_string();
+    let (status, _) = post(
+        &s,
+        "/v1/invites",
+        Some(&alice_token),
+        json!({"missionId": "m-1", "access": "owner"}),
+    )
+    .await;
+    assert_eq!(status, 400, "owner access can't be given away");
+
+    // Garbage and session tokens are not invites; accepting needs a session.
+    for bad in ["garbage", alice_token.as_str()] {
+        let (status, v) = post(
+            &s,
+            "/v1/invites/accept",
+            Some(&bob_token),
+            json!({"code": bad}),
+        )
+        .await;
+        assert_eq!((status, v), (400, json!({"error": "invalidInvite"})));
+    }
+    let (status, _) = post(&s, "/v1/invites/accept", None, json!({"code": code})).await;
+    assert_eq!(status, 401);
+
+    // Bob accepts: he gets a session for Alice's workspace.
+    let (status, joined) = post(
+        &s,
+        "/v1/invites/accept",
+        Some(&bob_token),
+        json!({"code": code}),
+    )
+    .await;
+    assert_eq!(status, 200, "{joined}");
+    assert_eq!(joined["joined"], true);
+    let shared_session = &joined["session"];
+    assert_eq!(shared_session["workspaceId"], "ws-gh-alice");
+    assert_eq!(shared_session["person"]["id"], "p-gh-bob");
+    let bob_shared = shared_session["token"].as_str().expect("token").to_string();
+
+    // Alice, already connected, sees Bob arrive live, with his mission membership.
+    eventually("alice sees bob join", || {
+        let st = shared(&alice_store);
+        st.people.contains_key("p-gh-bob")
+            && st
+                .memberships
+                .get("m-1:p-gh-bob")
+                .is_some_and(|m| m.access == Access::Watch)
+    })
+    .await;
+
+    // Bob syncs the workspace: he catches up on what was there before him.
+    let bob_store = store_for("ws-gh-alice", "p-gh-bob");
+    let bob_web = connect(
+        &s,
+        bob_store.clone(),
+        "n-web-bob",
+        &bob_shared,
+        "ws-gh-alice",
+    );
+    eventually("bob catches up", || {
+        let st = shared(&bob_store);
+        st.people
+            .get("p-marker")
+            .is_some_and(|p| p.name == "Before Bob")
+            && st.people.contains_key("p-gh-alice")
+    })
+    .await;
+
+    // Live, both ways.
+    let mut bob_clock = HlcClock::new("n-web-bob");
+    let from_bob = Op::new(
+        bob_clock.tick(),
+        "p-gh-bob",
+        OpBody::patch(
+            EntityKind::Person,
+            "p-marker",
+            [("name", json!("Bob was here"))],
+        ),
+    );
+    bob_store
+        .lock()
+        .expect("lock")
+        .append(&[from_bob], Origin::Local)
+        .expect("append");
+    bob_web.handle.notify_local();
+    eventually("alice gets bob's edit", || {
+        shared(&alice_store)
+            .people
+            .get("p-marker")
+            .is_some_and(|p| p.name == "Bob was here")
+    })
+    .await;
+    let from_alice = Op::new(
+        alice_clock.tick(),
+        "p-gh-alice",
+        OpBody::patch(EntityKind::Person, "p-marker", [("initials", json!("AB"))]),
+    );
+    alice_store
+        .lock()
+        .expect("lock")
+        .append(&[from_alice], Origin::Local)
+        .expect("append");
+    alice_node.handle.notify_local();
+    eventually("converged", || {
+        let (a, b) = (shared(&alice_store), shared(&bob_store));
+        a == b && b.people.get("p-marker").is_some_and(|p| p.initials == "AB")
+    })
+    .await;
+
+    // Presence crosses too, stamped with the signed-in person.
+    bob_web.handle.set_presence(vec![Presence {
+        person_id: "spoofed".into(),
+        mission_id: Some("m-1".into()),
+        activity: "Reading result B".into(),
+        at: now_rfc3339(),
+    }]);
+    eventually("presence", || {
+        alice_node
+            .host
+            .presence
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|p| p.person_id == "p-gh-bob" && p.activity == "Reading result B")
+    })
+    .await;
+
+    // Bob lists both workspaces and can switch between them; Carol, never invited, cannot get in.
+    let r = reqwest::Client::new()
+        .get(format!("{}/v1/workspaces", s.http))
+        .bearer_auth(&bob_token)
+        .send()
+        .await
+        .expect("send");
+    let list: Value = r.json().await.expect("json");
+    assert_eq!(list["current"], "ws-gh-bob");
+    assert_eq!(
+        list["workspaces"],
+        json!([
+            {"id": "ws-gh-alice", "name": "Alice Ng", "role": "member"},
+            {"id": "ws-gh-bob", "name": "Bob Ray", "role": "owner"},
+        ])
+    );
+    let (status, v) = post(
+        &s,
+        "/v1/workspaces/switch",
+        Some(&bob_shared),
+        json!({"workspaceId": "ws-gh-bob"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(v["session"]["workspaceId"], "ws-gh-bob");
+    assert!(hello_refused(&s, "ws-gh-alice", &carol_token).await);
+    let (status, _) = post(
+        &s,
+        "/v1/workspaces/switch",
+        Some(&carol_token),
+        json!({"workspaceId": "ws-gh-alice"}),
+    )
+    .await;
+    assert_eq!(status, 403);
+    // Carol's token is for her own workspace; she can't mint invites to Alice's.
+    let (_, v) = post(&s, "/v1/invites", Some(&carol_token), json!({})).await;
+    assert_eq!(v["workspaceId"], "ws-gh-carol");
+
+    // Accepting again changes nothing in the op log.
+    let head = s.state.hub.log().head("ws-gh-alice").await.expect("head");
+    let (status, again) = post(
+        &s,
+        "/v1/invites/accept",
+        Some(&bob_token),
+        json!({"code": code}),
+    )
+    .await;
+    assert_eq!((status, &again["joined"]), (200, &json!(false)));
+    assert_eq!(
+        s.state.hub.log().head("ws-gh-alice").await.expect("head"),
+        head
+    );
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn memory_backend_members_share_a_workspace_live() {
+    shared_workspace_scenario(ServerConfig {
+        web_url: Some("https://app.astra.test".into()),
+        ..dev_config()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_backend_members_share_a_workspace_live() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query("TRUNCATE ops, nodes, memberships, people, workspaces CASCADE")
+        .execute(&pool)
+        .await
+        .expect("truncate");
+    shared_workspace_scenario(ServerConfig {
+        database_url: Some(url),
+        ..dev_config()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn invite_links_point_at_the_web_app() {
+    let s = start(ServerConfig {
+        web_url: Some("https://app.astra.test/".into()),
+        ..dev_config()
+    })
+    .await;
+    let alice = github_session(&s, "alice", "Alice").await;
+    let (status, v) = post(
+        &s,
+        "/v1/invites",
+        alice["token"].as_str(),
+        json!({"missionId": null, "access": null}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let code = v["code"].as_str().expect("code");
+    assert_eq!(
+        v["url"],
+        format!("https://app.astra.test/?astraInvite={code}")
+    );
+    let (status, v) = post(&s, "/v1/invites", None, json!({})).await;
+    assert_eq!((status, v), (401, json!({"error": "unauthorized"})));
+}

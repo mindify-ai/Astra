@@ -25,6 +25,7 @@ mod secrets;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod ssh;
 mod terminal;
+mod workspaces;
 
 /// A first launch starts with only you and the catalog of agents you can connect: no demo data.
 const STARTER: &str = include_str!("../../../../fixtures/starter.json");
@@ -115,6 +116,16 @@ fn sign_in(
     server: String,
     session: SessionInput,
 ) -> Result<(), String> {
+    open_session(&app, &state, server, session)
+}
+
+/// Saves a relay session (from signing in, switching or joining a workspace) and restarts on its workspace.
+fn open_session(
+    app: &AppHandle,
+    state: &AppState,
+    server: String,
+    session: SessionInput,
+) -> Result<(), String> {
     let server = server.trim().trim_end_matches('/').to_string();
     let relay_url = sync_url(&server)?;
     workspace_dir(&state.root, &session.workspace_id)?;
@@ -136,8 +147,95 @@ fn sign_in(
         expires_at: session.expires_at,
     });
     write_settings(&state.root, &settings).map_err(|e| e.to_string())?;
-    stop(&app, &state);
+    stop(app, state);
     app.restart()
+}
+
+/// The sync server this app is signed in to, and its session token; `unauthorized` when there is none.
+fn relay_session(state: &AppState) -> Result<(String, String), String> {
+    let settings = read_settings(&state.root);
+    match (settings.account, settings.relay_token) {
+        (Some(account), Some(token)) if !token.is_empty() => Ok((account.server, token)),
+        _ => Err("unauthorized".into()),
+    }
+}
+
+/// The workspaces you belong to on the sync server: `{workspaces: [{id, name, role}], current}`.
+#[tauri::command]
+async fn workspaces_list(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let (server, token) = relay_session(&state)?;
+    workspaces::call(
+        &server,
+        &token,
+        reqwest::Method::GET,
+        "/v1/workspaces",
+        None,
+    )
+    .await
+}
+
+/// An invite to this workspace (and a mission, with `steer` or `watch` access): `{code, url, workspaceId, expiresAt}`.
+#[tauri::command]
+async fn workspaces_invite(
+    state: State<'_, AppState>,
+    mission_id: Option<String>,
+    access: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (server, token) = relay_session(&state)?;
+    let body = serde_json::json!({"missionId": mission_id, "access": access});
+    workspaces::call(
+        &server,
+        &token,
+        reqwest::Method::POST,
+        "/v1/invites",
+        Some(body),
+    )
+    .await
+}
+
+/// Reopens the app on another workspace you belong to.
+#[tauri::command]
+async fn workspaces_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<(), String> {
+    let (server, token) = relay_session(&state)?;
+    let body = serde_json::json!({"workspaceId": workspace_id});
+    let r = workspaces::call(
+        &server,
+        &token,
+        reqwest::Method::POST,
+        "/v1/workspaces/switch",
+        Some(body),
+    )
+    .await?;
+    let session: SessionInput =
+        serde_json::from_value(r["session"].clone()).map_err(|_| "server".to_string())?;
+    open_session(&app, &state, server, session)
+}
+
+/// Joins a teammate's workspace with an invite link (or its code), then reopens the app on it.
+#[tauri::command]
+async fn workspaces_join(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    link: String,
+) -> Result<(), String> {
+    let code = workspaces::invite_code(&link).ok_or("invalidInvite")?;
+    let (server, token) = relay_session(&state)?;
+    let body = serde_json::json!({"code": code});
+    let r = workspaces::call(
+        &server,
+        &token,
+        reqwest::Method::POST,
+        "/v1/invites/accept",
+        Some(body),
+    )
+    .await?;
+    let session: SessionInput =
+        serde_json::from_value(r["session"].clone()).map_err(|_| "server".to_string())?;
+    open_session(&app, &state, server, session)
 }
 
 /// Starts signing in with GitHub directly: a device code from GitHub, with the built-in client id.
@@ -755,6 +853,10 @@ pub fn run() {
             oauth_loopback,
             sign_in,
             sign_out,
+            workspaces_list,
+            workspaces_invite,
+            workspaces_switch,
+            workspaces_join,
             snapshot,
             apply,
             set_presence,

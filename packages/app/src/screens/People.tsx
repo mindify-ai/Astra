@@ -1,5 +1,5 @@
-import { type Access, invite, setApprovalPolicy, setMembership } from '@astra/client'
-import { Avatar, Button, CloseIcon, Dot, Eyebrow, Radio, Select, Spec, TextInput } from '@astra/ui'
+import { type Access, explainWorkspaceError, invite, setApprovalPolicy, setMembership } from '@astra/client'
+import { Avatar, Button, CloseIcon, Dot, Eyebrow, Radio, Select, Spec, Status, TextInput } from '@astra/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useHost, useUi } from '../context'
 import { members, missionNo, roleName } from '../select'
@@ -31,10 +31,34 @@ export function PeoplePanel({ missionId, onClose }: { missionId: string; onClose
   const [email, setEmail] = useState('')
   const [access, setAccess] = useState<Access>('steer')
   const [copied, setCopied] = useState(false)
+  const [inviting, setInviting] = useState(false)
+  const [inviteError, setInviteError] = useState<string | null>(null)
   const mission = s.missions[missionId]
   const list = members(s, missionId)
   if (!mission) return null
   const owner = mission.ownerId === s.me
+  // Signed in to a sync server, an invite is a real link: whoever opens it joins this workspace (and, from the
+  // owner, this mission with the chosen access) and syncs it live. Without one, people are added by name only.
+  const shared = host.workspaces
+  const copyInvite = async () => {
+    setInviteError(null)
+    setInviting(true)
+    try {
+      const link = shared
+        ? await shared.invite(
+            owner ? missionId : null,
+            owner ? (access === 'watch' ? 'watch' : 'steer') : null,
+          )
+        : `astra://join?workspace=${encodeURIComponent(s.workspaceId)}&mission=${encodeURIComponent(missionId)}`
+      if (host.copy) await host.copy(link)
+      else await navigator.clipboard?.writeText(link)
+      setCopied(true)
+    } catch (e) {
+      setInviteError(explainWorkspaceError(e))
+    } finally {
+      setInviting(false)
+    }
+  }
 
   return (
     <div className="box-border flex w-[480px] max-w-full flex-col gap-5 border border-line bg-surface-overlay p-6 shadow-lg">
@@ -56,7 +80,7 @@ export function PeoplePanel({ missionId, onClose }: { missionId: string; onClose
           <CloseIcon />
         </button>
       </div>
-      {owner ? (
+      {owner && !shared ? (
         <form
           className="flex flex-wrap gap-2"
           onSubmit={(e) => {
@@ -153,18 +177,34 @@ export function PeoplePanel({ missionId, onClose }: { missionId: string; onClose
         <Spec as="p" className="m-0">
           One person steers an agent at a time. Everyone else can watch or take over.
         </Spec>
-        <Button
-          variant="outline"
-          className="self-start"
-          onClick={async () => {
-            const link = `astra://join?workspace=${encodeURIComponent(s.workspaceId)}&mission=${encodeURIComponent(missionId)}`
-            if (host.copy) await host.copy(link)
-            else await navigator.clipboard?.writeText(link)
-            setCopied(true)
-          }}
-        >
-          {copied ? 'Link copied' : 'Copy invite link'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {owner && shared ? (
+            <Select
+              aria-label="Access for invited people"
+              value={access}
+              onChange={(e) => setAccess(e.target.value as Access)}
+              className="px-2"
+            >
+              <option value="steer">Can steer</option>
+              <option value="watch">Can watch</option>
+            </Select>
+          ) : null}
+          <Button variant="outline" disabled={inviting} onClick={() => void copyInvite()}>
+            {copied ? 'Link copied' : 'Copy invite link'}
+          </Button>
+        </div>
+        {shared ? (
+          <Spec as="p" className="m-0">
+            {owner
+              ? 'Whoever opens the link and signs in joins this workspace and this mission, synced live. It works for 7 days.'
+              : 'Whoever opens the link and signs in joins this workspace, synced live. It works for 7 days.'}
+          </Spec>
+        ) : null}
+        {inviteError ? (
+          <div role="status" className="text-[13px]">
+            <Status tone="danger">{inviteError}</Status>
+          </div>
+        ) : null}
       </div>
     </div>
   )

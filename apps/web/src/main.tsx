@@ -5,6 +5,7 @@ import {
   type HostCapabilities,
   type Platform,
   SignIn,
+  type WorkspacesHost,
 } from '@astra/app'
 import {
   type AstraClient,
@@ -12,7 +13,9 @@ import {
   browserRedirect,
   clearSession,
   demoSeed,
+  explainWorkspaceError,
   type GpuHost,
+  INVITE_PARAM,
   type KnownComputer,
   loadSession,
   loadViewing,
@@ -25,15 +28,19 @@ import {
   PostHogTelemetry,
   RelayAuth,
   RelayBilling,
+  RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
   type Session,
   type SshHost,
+  savePendingInvite,
   saveSession,
   type Telemetry,
+  takePendingInvite,
   WebRemoteAccess,
+  workspacesHost,
 } from '@astra/client'
-import { StrictMode, useEffect, useMemo, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Handoff } from './Handoff'
@@ -58,6 +65,38 @@ if (billingReturned) {
   const clean = new URL(location.href)
   clean.searchParams.delete('astraBilling')
   history.replaceState(history.state, '', clean.toString())
+}
+
+/**
+ * A teammate's invite link (`?astraInvite=<code>`): kept until this browser is signed in, then accepted, which
+ * opens their workspace. Taken out of the address bar so it isn't shared on by accident.
+ */
+if (params.get(INVITE_PARAM)) {
+  savePendingInvite(params.get(INVITE_PARAM) ?? '')
+  const clean = new URL(location.href)
+  clean.searchParams.delete(INVITE_PARAM)
+  history.replaceState(history.state, '', clean.toString())
+}
+
+/** The workspace each person last had open in this browser, reopened when they sign in again. */
+const LAST_WORKSPACE = 'astra.lastWorkspace'
+function lastWorkspace(personId: string): string | null {
+  try {
+    return (
+      (JSON.parse(localStorage.getItem(LAST_WORKSPACE) ?? '{}') as Record<string, string>)[personId] ?? null
+    )
+  } catch {
+    return null
+  }
+}
+function rememberWorkspace(session: Session) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_WORKSPACE) ?? '{}') as Record<string, string>
+    all[session.person.id] = session.workspaceId
+    localStorage.setItem(LAST_WORKSPACE, JSON.stringify(all))
+  } catch {
+    /* storage blocked: sign-in opens your own workspace */
+  }
 }
 
 /** `?platform=mac|windows|linux|ios|android` previews another platform's chrome (design review, screenshots). */
@@ -93,6 +132,7 @@ function Workspace({
   syncServer,
   membership,
   billing,
+  workspaces,
 }: {
   client: AstraClient
   onSignOut?: () => void
@@ -108,6 +148,8 @@ function Workspace({
   membership?: HostCapabilities['membership']
   /** Astra Pro through the relay's Stripe billing. */
   billing?: HostBilling
+  /** Shared workspaces on the relay: invite links, joining, switching. */
+  workspaces?: WorkspacesHost
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
   const host = useMemo(
@@ -119,9 +161,10 @@ function Workspace({
       syncServer,
       membership,
       billing,
+      workspaces,
       appVersion: __ASTRA_VERSION__,
     }),
-    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing],
+    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, workspaces],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -144,11 +187,40 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     setViewing(null)
     setSession(null)
   }
+  // Opens a session's workspace (another one you belong to, or one you just joined), remembered for next time.
+  const shown = useRef<RemoteClient | null>(null)
+  const open = useCallback(
+    (s: Session) => {
+      // The workspace on screen stops syncing; addresses belong to one workspace, so start from the home.
+      shown.current?.close()
+      history.replaceState(null, '', `/${location.search}`)
+      saveSession(relay, s)
+      rememberWorkspace(s)
+      setViewing(null)
+      setSession(s)
+    },
+    [relay],
+  )
   const signedIn = (s: Session, method: 'github' | 'member') => {
-    saveSession(relay, s)
     telemetry.capture('signed_in', { app: 'web', method })
-    setSession(s)
+    // Sign-in opens your own workspace; go back to the one you had open last, if you still belong to it.
+    const last = lastWorkspace(s.person.id)
+    if (!last || last === s.workspaceId) return open(s)
+    new RelayWorkspaces(relay, s.token).switchTo(last).then(open, () => open(s))
   }
+  // An invite link opened in this browser: join that workspace once signed in.
+  useEffect(() => {
+    if (!session) return
+    const code = takePendingInvite()
+    if (!code) return
+    new RelayWorkspaces(relay, session.token).accept(code).then(
+      (joined) => {
+        telemetry.capture('workspace_joined', { app: 'web' })
+        open(joined)
+      },
+      (e: unknown) => window.alert(explainWorkspaceError(e)),
+    )
+  }, [session, relay, open])
   // Signed in to an Astra account (now, or still from before): trade its token for an Astra session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per Clerk sign-in, not per render
   useEffect(() => {
@@ -212,6 +284,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
         })
     return [current, remoteAccess]
   }, [session, relay, viewing])
+  shown.current = client
   // Stripe's pages, in this tab; they come back to where you were (Settings).
   const billing = useMemo<HostBilling | undefined>(() => {
     if (!session) return undefined
@@ -223,6 +296,10 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       returned: billingReturned,
     }
   }, [session, relay])
+  const workspaces = useMemo<WorkspacesHost | undefined>(
+    () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
+    [session, viewing, relay, open],
+  )
   const hostMembership = useMemo(
     () => (membership?.signedIn ? { email: membership.email, manage: membership.manage } : undefined),
     [membership?.signedIn, membership?.email, membership?.manage],
@@ -263,12 +340,13 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
   return (
     <Workspace
       // A different workspace: nothing on screen carries over.
-      key={viewing?.nodeId ?? 'own'}
+      key={viewing?.nodeId ?? session.workspaceId}
       client={client}
       remoteAccess={remoteAccess}
       syncServer={relay}
       membership={hostMembership}
       billing={billing}
+      workspaces={workspaces}
       onSignOut={() => {
         client.close()
         void client.forget()

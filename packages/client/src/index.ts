@@ -63,6 +63,7 @@ export {
   tauriGit,
   tauriLoopback,
   tauriTerminal,
+  tauriWorkspaces,
 } from './tauri'
 export {
   hashedPersonId,
@@ -91,3 +92,4 @@ export {
   WebRemoteAccess,
   type WebRemoteAccessOptions,
 } from './webRemoteAccess'
+export * from './workspaces'

@@ -192,6 +192,9 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - Ops made offline are queued and pushed after reconnecting, and the cursor-based catch-up replays what was
     missed.
 - **Presence** ("Lin is reading result B") is relayed but never stored.
+- **Teams.** Everyone signs in to their own workspace; a teammate joins yours with an invite link and syncs the
+  same op log, live. Sessions are per workspace, and Settings lists and switches between yours. See "Shared
+  workspaces" in [PROTOCOL.md](PROTOCOL.md).
 
 ## Agent runtime
 
