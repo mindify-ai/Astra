@@ -8,7 +8,9 @@
 
 use std::sync::Arc;
 
-use astra_gpu::{Gcloud, Glows, Instance, Lambda, Launch, Offer, Provider, ProviderStatus};
+use astra_gpu::{
+    Gcloud, Glows, Image, Instance, Lambda, Launch, Offer, OfferQuery, Provider, ProviderStatus,
+};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
 
@@ -149,14 +151,63 @@ pub async fn gpu_key_set(
     Ok(())
 }
 
+/// What a provider rents. `query` picks the machine kind and the image they boot (Glows.AI); the other
+/// providers rent fixed GPU machines and ignore it.
 #[tauri::command]
-pub async fn gpu_offers(gpu: State<'_, Gpu>, provider: Provider) -> Result<Vec<Offer>, String> {
+pub async fn gpu_offers(
+    gpu: State<'_, Gpu>,
+    provider: Provider,
+    query: Option<OfferQuery>,
+) -> Result<Vec<Offer>, String> {
+    let query = query.unwrap_or_default();
     match provider {
         Provider::Lambda => gpu.lambda().await?.offers().await,
-        Provider::Glows => glows().await?.offers().await,
+        Provider::Glows => glows().await?.offers(&query).await,
         Provider::Gcp => Gcloud::new().offers().await,
     }
     .map_err(|e| e.to_string())
+}
+
+/// The images and snapshots a machine can boot. Only Glows.AI lets you choose; the others list none.
+#[tauri::command]
+pub async fn gpu_images(provider: Provider) -> Result<Vec<Image>, String> {
+    match provider {
+        Provider::Glows => glows().await?.images().await.map_err(|e| e.to_string()),
+        Provider::Lambda | Provider::Gcp => Ok(Vec::new()),
+    }
+}
+
+fn no_images(provider: Provider) -> String {
+    format!(
+        "{} boots its own image: there is none to add or remove.",
+        provider.name()
+    )
+}
+
+/// Adds a container image by its registry link (Glows.AI).
+#[tauri::command]
+pub async fn gpu_image_add(provider: Provider, link: String) -> Result<Image, String> {
+    match provider {
+        Provider::Glows => glows()
+            .await?
+            .add_image(&link)
+            .await
+            .map_err(|e| e.to_string()),
+        Provider::Lambda | Provider::Gcp => Err(no_images(provider)),
+    }
+}
+
+/// Deletes an image you added (Glows.AI).
+#[tauri::command]
+pub async fn gpu_image_remove(provider: Provider, id: String) -> Result<(), String> {
+    match provider {
+        Provider::Glows => glows()
+            .await?
+            .remove_image(&id)
+            .await
+            .map_err(|e| e.to_string()),
+        Provider::Lambda | Provider::Gcp => Err(no_images(provider)),
+    }
 }
 
 #[tauri::command]
@@ -172,8 +223,8 @@ pub async fn gpu_instances(
     .map_err(|e| e.to_string())
 }
 
-/// Rents a machine, which bills from now. Lambda and Google Cloud are given your SSH public key; Glows.AI
-/// uses the keys already on your Glows.AI account.
+/// Rents a machine, which bills from now. Every provider is given your SSH public key; on Glows.AI it is
+/// optional, and without one the keys already on your Glows.AI account are used.
 #[tauri::command]
 pub async fn gpu_launch(
     app: AppHandle,
@@ -185,7 +236,10 @@ pub async fn gpu_launch(
             let key = public_key(&app)?;
             gpu.lambda().await?.launch(&request, &key).await
         }
-        Provider::Glows => glows().await?.launch(&request).await,
+        Provider::Glows => {
+            let key = public_key(&app).ok();
+            glows().await?.launch(&request, key.as_deref()).await
+        }
         Provider::Gcp => {
             let key = public_key(&app)?;
             Gcloud::new().launch(&request, &local_user(), &key).await

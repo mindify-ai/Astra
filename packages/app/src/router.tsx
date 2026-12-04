@@ -1,3 +1,4 @@
+import { GPU_PROVIDERS, type GpuProvider } from '@astra/client'
 import {
   createHashHistory,
   createMemoryHistory,
@@ -27,6 +28,7 @@ import { Connect } from './screens/Connect'
 import { Editor } from './screens/Editor'
 import { Git } from './screens/Git'
 import { Gpu } from './screens/Gpu'
+import { GpuDesktop } from './screens/GpuDesktop'
 import { Guide, MobileGuide } from './screens/Guide'
 import { Home } from './screens/Home'
 import { Launch } from './screens/Launch'
@@ -222,6 +224,19 @@ const gpuRoute = createRoute({
   path: '/gpu',
   component: () => <Adaptive desktop={<Gpu />} mobile={<MobileGpu />} />,
 })
+const gpuDesktopRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/gpu/desktop',
+  validateSearch: (search: Record<string, unknown>): { provider: GpuProvider; id: string } => ({
+    provider: GPU_PROVIDERS.find((p) => p === search.provider) ?? 'lambda',
+    id: typeof search.id === 'string' ? search.id : '',
+  }),
+  // GPU machines are rented from the desktop app only, so the phone form is the GPU screen's.
+  component: function GpuDesktopRoute() {
+    const { provider, id } = gpuDesktopRoute.useSearch()
+    return <Adaptive desktop={<GpuDesktop provider={provider} id={id} />} mobile={<MobileGpu />} />
+  },
+})
 
 // Loaded on demand: the solver and its screen stay out of the first download.
 const Thermal = lazy(() => import('./screens/Thermal').then((m) => ({ default: m.Thermal })))
@@ -268,6 +283,7 @@ const routeTree = rootRoute.addChildren([
   remotesRoute,
   roboticsRoute,
   gpuRoute,
+  gpuDesktopRoute,
   thermalRoute,
   settingsRoute,
   remoteSignInRoute,

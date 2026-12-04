@@ -83,10 +83,26 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   then `id_ecdsa.pub`, `id_rsa.pub`). Lambda and Glows.AI are their REST APIs. Google Cloud is your own `gcloud`
   command with its sign-in and project: Astra makes a Deep Learning VM from a short table of one-GPU shapes and
   labels it `astra=gpu`; the list shows only machines with that label and Astra deletes no other.
+- **Choose in detail.** The catalogue can be searched, filtered by region, accelerator count and capacity, and
+  sorted by price, count or memory. Lambda and Google Cloud rent fixed virtual machines. Glows.AI also lets you
+  pick the machine kind (GPU, vGPU, NPU or CPU only), the image it boots (one Glows.AI provides, one you add by
+  its registry link, or a snapshot of an earlier machine), how many units of a class, extra CPU, memory or disk,
+  container or virtual machine, and a start command, environment variables and HTTP ports to expose. Prices are
+  per region, and the configuration shows the hourly and daily total before anything is rented. A launch with
+  options a fixed-machine provider cannot take is refused before any request.
 - **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
   _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
   key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
   saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+- **Desktop.** A running machine's _Desktop_ opens its streamed desktop inside the app (`/gpu/desktop`): the
+  Selkies web client the machine serves, NVENC video at up to 240 fps over WebSockets, in a frame that takes the
+  keyboard, mouse, pointer lock, gamepads and the clipboard but never the app's origin. The desktop app reaches it
+  through an `ssh -L` it opens to `127.0.0.1:8080` on the machine (`astra_remote::Desktops`, the
+  `desktop_open`/`desktop_close` commands), so the desktop listens on the machine's loopback only and needs no
+  login: the SSH sign-in is the way in, and SSH encrypts the stream. Where the provider publishes the port
+  (a Glows.AI HTTP port), the viewer can use that address instead, and the desktop asks for its own login there.
+  The forward closes when the viewer does. `images/unreal-gamedev` is an image that serves such a desktop, with
+  the Unreal Engine toolchain.
 - **Train.** A mission runs on the node of its first enabled agent, so a training mission is an ordinary mission
   whose first agent runs on the GPU machine.
 - **Terminate.** A rented machine is billed by its provider until it is terminated, here or on the provider's
@@ -95,7 +111,8 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   webview can save or forget one and learn whether one is saved; no command returns a key, a key is sent only to
   its provider's fixed HTTPS address with redirects off, and nothing about GPUs is an op, so none of it reaches
   the relay or another device. There is no Google credential in Astra at all. Glows.AI also sets a password on
-  each machine; Astra never reads it, so add your SSH public key to your Glows.AI account.
+  each machine; Astra never reads it, and instead asks for port 22 with your SSH public key on it (keys on your
+  Glows.AI account work too).
 
 **Robotics.** The _Robotics_ screen (`/robotics`) is a workbench for robot code in the selected repository.
 

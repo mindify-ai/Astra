@@ -13,8 +13,8 @@ use tokio::process::Command;
 
 use crate::http::lenient;
 use crate::{
-    GpuError, Instance, InstanceState, Launch, Offer, Provider, ProviderState, ProviderStatus,
-    Region, Result, check_launch, destination, key_parts, last_segment,
+    GpuError, Instance, InstanceState, Launch, MachineKind, Offer, Provider, ProviderState,
+    ProviderStatus, Region, Result, Runtime, check_launch, destination, key_parts, last_segment,
 };
 
 /// Runs the provider's command line tool.
@@ -367,6 +367,7 @@ fn to_instance(vm: Vm, fallback_user: &str) -> Instance {
         destination,
         detail,
         created_at: vm.creation_timestamp.filter(|t| !t.is_empty()),
+        web: Vec::new(),
     }
 }
 
@@ -453,6 +454,7 @@ impl<C: Cli> Gcloud<C> {
                 Offer {
                     provider: Provider::Gcp,
                     id: shape.id.into(),
+                    kind: MachineKind::Gpu,
                     gpu: shape.gpu.into(),
                     gpu_count: 1,
                     vcpus: shape.vcpus,
@@ -462,11 +464,11 @@ impl<C: Cli> Gcloud<C> {
                     image: None,
                     regions: zones
                         .into_iter()
-                        .map(|zone| Region {
-                            id: zone.into(),
-                            name: zone.into(),
-                        })
+                        .map(|zone| Region::named(zone, zone))
                         .collect(),
+                    runtimes: vec![Runtime::Vm],
+                    max_units: 1,
+                    extras: Vec::new(),
                 }
             })
             .collect())
@@ -555,6 +557,7 @@ impl<C: Cli> Gcloud<C> {
                 destination: None,
                 detail: Some("PROVISIONING".into()),
                 created_at: None,
+                web: Vec::new(),
             },
         })
     }
@@ -655,12 +658,7 @@ mod tests {
     }
 
     fn launch(offer: &str) -> Launch {
-        Launch {
-            provider: Provider::Gcp,
-            offer_id: offer.into(),
-            region: "us-central1-a".into(),
-            name: "astra-gpu".into(),
-        }
+        Launch::basic(Provider::Gcp, offer, "us-central1-a", "astra-gpu")
     }
 
     fn vm(name: &str, status: &str, ip: Option<&str>) -> serde_json::Value {
@@ -859,6 +857,7 @@ mod tests {
                 destination: None,
                 detail: Some("PROVISIONING".into()),
                 created_at: Some("2026-01-02T03:04:05.678-08:00".into()),
+                web: Vec::new(),
             }
         );
     }
@@ -993,6 +992,7 @@ mod tests {
                 destination: Some("me@203.0.113.7".into()),
                 detail: None,
                 created_at: Some("2026-01-02T03:04:05.678-08:00".into()),
+                web: Vec::new(),
             }
         );
         let seen: Vec<Row> = instances

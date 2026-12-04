@@ -266,7 +266,8 @@ function Demo() {
     [],
   )
   // Demo GPU providers, so the GPU compute screen shows offers, a rental and an attach without a real account.
-  const gpu = useMemo(() => new MockGpuHost(), [])
+  // Glows.AI is set up too, so the image picker and the detailed configuration can be tried.
+  const gpu = useMemo(() => new MockGpuHost(['lambda', 'glows']), [])
   // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
   if (!signedIn)

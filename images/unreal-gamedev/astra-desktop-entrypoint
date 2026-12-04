@@ -1,0 +1,57 @@
+#!/bin/bash
+# Picks how the streamed desktop is reached, then starts the Selkies session (/etc/container-entrypoint.sh, which
+# hands the services to s6; they inherit this environment).
+#
+#   ASTRA_DESKTOP_ACCESS=tunnel (default)
+#       The desktop listens on the loopback only, with no login: only someone who can sign in to the machine
+#       over SSH reaches it, through a port forward (`ssh -L 8080:127.0.0.1:8080 …`, or Astra's viewer). On a
+#       VM, run the container with `--network host` so the forward lands on it.
+#   ASTRA_DESKTOP_ACCESS=public
+#       The desktop listens on every interface and asks for a login (user `ubuntu`, password PASSWD or
+#       SELKIES_BASIC_AUTH_PASSWORD), for a provider that publishes the port over HTTPS. Refuses to start with
+#       no password or the image's published placeholder.
+set -euo pipefail
+
+placeholder="mypasswd"
+
+case "${ASTRA_DESKTOP_ACCESS:-tunnel}" in
+  tunnel)
+    addr="${SELKIES_ADDR:-localhost}"
+    case "${addr}" in
+      localhost | 127.0.0.1 | ::1 | "127.0.0.1,::1" | "::1,127.0.0.1") ;;
+      *)
+        echo "astra: ASTRA_DESKTOP_ACCESS=tunnel serves the loopback only, but SELKIES_ADDR is ${addr}; use ASTRA_DESKTOP_ACCESS=public to listen elsewhere (it asks for a login)" >&2
+        exit 64
+        ;;
+    esac
+    # The Selkies service is patched to take its listen flag from here (see the Dockerfile).
+    unset SELKIES_PUBLIC SELKIES_ADDR
+    export ASTRA_SELKIES_LISTEN="--addr=${addr}"
+    export SELKIES_ENABLE_BASIC_AUTH=false
+    echo "astra: desktop on 127.0.0.1:${SELKIES_PORT:-8080}, reached through an SSH port forward"
+    ;;
+  public)
+    unset SELKIES_ADDR SELKIES_PUBLIC
+    export ASTRA_SELKIES_LISTEN="--public"
+    export SELKIES_ENABLE_BASIC_AUTH=true
+    password="${SELKIES_BASIC_AUTH_PASSWORD:-${PASSWORD:-${PASSWD:-}}}"
+    if [ -z "${password}" ] || [ "${password}" = "${placeholder}" ]; then
+      echo "astra: ASTRA_DESKTOP_ACCESS=public puts the desktop on the network: set PASSWD to a password of your own" >&2
+      exit 64
+    fi
+    unset password
+    echo "astra: desktop on port ${SELKIES_PORT:-8080} of every interface, behind a login"
+    ;;
+  *)
+    echo "astra: ASTRA_DESKTOP_ACCESS must be tunnel or public, not ${ASTRA_DESKTOP_ACCESS}" >&2
+    exit 64
+    ;;
+esac
+
+if [ -x "${UE_ROOT:-/opt/unreal-engine}/Engine/Binaries/Linux/UnrealEditor" ]; then
+  echo "astra: Unreal Engine at ${UE_ROOT:-/opt/unreal-engine}"
+else
+  echo "astra: no Unreal Engine at ${UE_ROOT:-/opt/unreal-engine}; open a terminal on the desktop and run ue-install, or mount a built engine there"
+fi
+
+exec /etc/container-entrypoint.sh "$@"

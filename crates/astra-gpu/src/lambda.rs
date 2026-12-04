@@ -14,8 +14,8 @@ use tokio::time::Instant;
 
 use crate::http;
 use crate::{
-    GpuError, Instance, InstanceState, Launch, Offer, Provider, Region, Result, check_launch,
-    destination, key_parts, sort_offers,
+    GpuError, Instance, InstanceState, Launch, MachineKind, Offer, Provider, Region, Result,
+    Runtime, check_launch, destination, key_parts, sort_offers,
 };
 
 const BASE_URL: &str = "https://cloud.lambda.com/api/v1";
@@ -177,6 +177,7 @@ fn to_offer(entry: TypeEntry) -> Offer {
     Offer {
         provider: Provider::Lambda,
         id: t.name,
+        kind: MachineKind::Gpu,
         gpu: t.gpu_description,
         gpu_count: t.specs.gpus,
         vcpus: t.specs.vcpus,
@@ -188,15 +189,18 @@ fn to_offer(entry: TypeEntry) -> Offer {
             .regions_with_capacity_available
             .into_iter()
             .filter(|r| !r.name.is_empty())
-            .map(|r| Region {
-                name: if r.description.is_empty() {
+            .map(|r| {
+                let name = if r.description.is_empty() {
                     r.name.clone()
                 } else {
                     r.description
-                },
-                id: r.name,
+                };
+                Region::named(r.name, name)
             })
             .collect(),
+        runtimes: vec![Runtime::Vm],
+        max_units: 1,
+        extras: Vec::new(),
     }
 }
 
@@ -230,6 +234,7 @@ fn to_instance(dto: InstanceDto) -> Instance {
         destination,
         detail: (!running && !dto.status.is_empty()).then_some(dto.status),
         created_at: None,
+        web: Vec::new(),
     }
 }
 
@@ -421,6 +426,7 @@ impl Lambda {
             destination: None,
             detail: Some("booting".into()),
             created_at: None,
+            web: Vec::new(),
         }
     }
 
@@ -479,12 +485,7 @@ mod tests {
     }
 
     fn launch() -> Launch {
-        Launch {
-            provider: Provider::Lambda,
-            offer_id: "gpu_1x_a10".into(),
-            region: "us-west-1".into(),
-            name: "astra-gpu".into(),
-        }
+        Launch::basic(Provider::Lambda, "gpu_1x_a10", "us-west-1", "astra-gpu")
     }
 
     #[test]
@@ -547,6 +548,7 @@ mod tests {
                 Offer {
                     provider: Provider::Lambda,
                     id: "gpu_1x_a10".into(),
+                    kind: MachineKind::Gpu,
                     gpu: "A10 (24 GB PCIe)".into(),
                     gpu_count: 1,
                     vcpus: 30,
@@ -555,19 +557,17 @@ mod tests {
                     price_cents_per_hour: Some(75),
                     image: None,
                     regions: vec![
-                        Region {
-                            id: "us-west-1".into(),
-                            name: "California, USA".into()
-                        },
-                        Region {
-                            id: "us-east-1".into(),
-                            name: "Virginia, USA".into()
-                        },
+                        Region::named("us-west-1", "California, USA"),
+                        Region::named("us-east-1", "Virginia, USA"),
                     ],
+                    runtimes: vec![Runtime::Vm],
+                    max_units: 1,
+                    extras: Vec::new(),
                 },
                 Offer {
                     provider: Provider::Lambda,
                     id: "gpu_8x_h100_sxm5".into(),
+                    kind: MachineKind::Gpu,
                     gpu: "H100 (80 GB SXM5)".into(),
                     gpu_count: 8,
                     vcpus: 30,
@@ -576,6 +576,9 @@ mod tests {
                     price_cents_per_hour: Some(2392),
                     image: None,
                     regions: Vec::new(),
+                    runtimes: vec![Runtime::Vm],
+                    max_units: 1,
+                    extras: Vec::new(),
                 },
             ]
         );
@@ -782,6 +785,7 @@ mod tests {
                 destination: None,
                 detail: Some("booting".into()),
                 created_at: None,
+                web: Vec::new(),
             }
         );
     }

@@ -1,4 +1,12 @@
-import { demoSeed, MockClient, MockGpuHost, MockSshHost, memoryFiles, type TerminalHost } from '@astra/client'
+import {
+  basicGpuLaunch,
+  demoSeed,
+  MockClient,
+  MockGpuHost,
+  MockSshHost,
+  memoryFiles,
+  type TerminalHost,
+} from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -112,7 +120,9 @@ describe('Robotics', () => {
 
   it('shows the GPU machines you have, and how many are attached', async () => {
     const gpu = new MockGpuHost()
-    await gpu.launch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' })
+    await gpu.launch(
+      basicGpuLaunch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'astra-arm' }),
+    )
     mount('/robotics', { gpu, ssh: new MockSshHost() })
     expect(await screen.findByText('1 GPU machine, 0 attached')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'GPU compute →' })).toBeTruthy()
