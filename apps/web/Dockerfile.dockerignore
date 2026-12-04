@@ -1,0 +1,14 @@
+# Build context for apps/web/Dockerfile: the pnpm workspace's web app and the packages it uses.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/web/
+!apps/desktop/package.json
+!packages/
+!fixtures/
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
