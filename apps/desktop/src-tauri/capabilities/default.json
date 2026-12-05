@@ -38,6 +38,15 @@
         },
         {
           "url": "http://localhost:*/v1/auth/clerk/begin*"
+        },
+        {
+          "url": "https://checkout.stripe.com/*"
+        },
+        {
+          "url": "https://billing.stripe.com/*"
+        },
+        {
+          "url": "https://*/v1/billing/begin*"
         }
       ]
     }

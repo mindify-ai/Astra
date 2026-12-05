@@ -244,9 +244,9 @@ export const tauriGit: GitHost = {
  * Astra Member from the desktop and phone apps. The shell asks the sync server for Stripe's page with the session
  * token it keeps, and `openUrl` opens that page in the system browser: Checkout to become a member, the billing
  * portal to manage it. Stripe sends the browser back to the relay's own page (`/v1/billing/done`), so nobody signs
- * in to the web app on the way. Rejects with a `BillingError`.
+ * in to the web app on the way. Rejects with a `BillingError`, also when the browser could not be opened.
  */
-export function tauriBilling(openUrl: (url: string) => void): {
+export function tauriBilling(openUrl: (url: string) => void | Promise<void>): {
   upgrade(): Promise<void>
   manage(): Promise<void>
 } {
@@ -267,7 +267,12 @@ export function tauriBilling(openUrl: (url: string) => void): {
       ]
       throw new BillingError(known.find((k) => k === code) ?? 'server')
     }
-    openUrl(page)
+    try {
+      await openUrl(page)
+    } catch {
+      // The shell refuses addresses its capability does not list: say the browser did not open, not nothing.
+      throw new BillingError('notOpened')
+    }
   }
   return { upgrade: () => open('upgrade'), manage: () => open('manage') }
 }

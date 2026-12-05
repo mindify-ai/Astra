@@ -30,6 +30,8 @@ export type BillingErrorCode =
   | 'alreadyPro'
   /** Never subscribed: nothing to manage yet. */
   | 'noSubscription'
+  /** The desktop or phone app could not open Stripe's page in the browser. */
+  | 'notOpened'
   | 'network'
   | 'server'
 
@@ -159,6 +161,8 @@ export function explainBillingError(e: unknown): string {
       return 'You are already an Astra Member.'
     case 'noSubscription':
       return 'There is no Astra Member subscription to manage yet.'
+    case 'notOpened':
+      return 'Astra could not open your browser for Stripe’s page. Try again, or become a member in the web app.'
     case 'network':
       return 'Could not reach the sync server. Check your connection and try again.'
     default:

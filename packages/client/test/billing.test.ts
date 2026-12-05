@@ -125,7 +125,7 @@ describe('billing links', () => {
 describe('tauriBilling', () => {
   it("opens the page the shell got from the sync server, and explains the shell's errors", async () => {
     const opened: string[] = []
-    const billing = tauriBilling((url) => opened.push(url))
+    const billing = tauriBilling((url) => void opened.push(url))
     invoke.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/cs_1')
     await billing.upgrade()
     expect(invoke).toHaveBeenLastCalledWith('billing_page', { action: 'upgrade' })
@@ -143,6 +143,16 @@ describe('tauriBilling', () => {
     await expect(billing.manage()).rejects.toMatchObject({ code: 'server' })
     // Nothing opens when the shell could not get a page.
     expect(opened).toHaveLength(2)
+  })
+
+  it('says so when the browser does not open', async () => {
+    const billing = tauriBilling(async () => {
+      throw new Error('not allowed by the capability')
+    })
+    invoke.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/cs_1')
+    const failed = await billing.upgrade().catch((e: unknown) => e)
+    expect(failed).toMatchObject({ name: 'BillingError', code: 'notOpened' })
+    expect(explainBillingError(failed)).toMatch(/could not open your browser/i)
   })
 })
 

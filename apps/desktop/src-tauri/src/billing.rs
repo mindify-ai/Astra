@@ -44,6 +44,24 @@ mod tests {
         assert!(request("https://sync.example.com", "refund").is_none());
     }
 
+    /// The webview may only open addresses its capability lists, and it refuses the rest without a word.
+    #[test]
+    fn the_webview_may_open_stripes_pages() {
+        let capability: Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).expect("json");
+        let allowed: Vec<&str> = capability["permissions"]
+            .as_array()
+            .expect("permissions")
+            .iter()
+            .filter(|p| p["identifier"] == "opener:allow-open-url")
+            .flat_map(|p| p["allow"].as_array().expect("allow"))
+            .filter_map(|a| a["url"].as_str())
+            .collect();
+        // Checkout to become a member, the billing portal to manage it.
+        assert!(allowed.contains(&"https://checkout.stripe.com/*"));
+        assert!(allowed.contains(&"https://billing.stripe.com/*"));
+    }
+
     #[test]
     fn opens_only_an_https_page() {
         let stripe = json!({"url": "https://checkout.stripe.com/c/pay/cs_1"});
