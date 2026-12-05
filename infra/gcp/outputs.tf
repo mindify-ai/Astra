@@ -1,15 +1,15 @@
 output "load_balancer_ip" {
-  description = "Point web_domain and sync_domain A records here (done for you when dns_zone_name is set)."
+  description = "Point the domain's A records here (done for you with dns_zone_name or create_dns_zone)."
   value       = google_compute_global_address.lb.address
 }
 
 output "web_url" {
-  value = "https://${var.web_domain}"
+  value = local.web_url
 }
 
 output "relay_url" {
   description = "Build the web app with VITE_ASTRA_RELAY_URL set to this."
-  value       = "https://${var.sync_domain}"
+  value       = local.relay_url
 }
 
 output "web_bucket" {
@@ -45,6 +45,24 @@ output "github_actions_variables" {
     GCP_RELAY        = google_cloud_run_v2_service.relay.name
     GCP_WEB_BUCKET   = google_storage_bucket.web.name
     GCP_URL_MAP      = google_compute_url_map.https.name
-    ASTRA_RELAY_URL  = "https://${var.sync_domain}"
+    ASTRA_RELAY_URL  = local.relay_url
+  }
+}
+
+output "dns_name_servers" {
+  description = "With create_dns_zone: add these as NS records for the domain where its parent domain's DNS is run."
+  value       = var.create_dns_zone ? google_dns_managed_zone.this[0].name_servers : []
+}
+
+output "member_setup" {
+  description = "Where to point GitHub, Stripe and Clerk so sign-in, invites and Astra Member work on this domain."
+  value = {
+    github_oauth_callback_url = "${local.relay_url}/v1/auth/redirect/callback"
+    stripe_webhook_url        = "${local.relay_url}/v1/billing/webhook"
+    stripe_webhook_events     = ["checkout.session.completed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed"]
+    invite_link_base          = "${local.web_url}/?invite="
+    billing_return_url        = "${local.web_url}/settings"
+    clerk_allowed_origin      = local.web_url
+    member_billing_enabled    = length(local.stripe_secrets) == 2 && var.stripe_pro_price_id != ""
   }
 }

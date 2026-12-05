@@ -1,4 +1,5 @@
-# One global HTTPS load balancer: web_domain → bucket + CDN, sync_domain → Cloud Run relay.
+# One global HTTPS load balancer: the web app → bucket + CDN, the relay → Cloud Run. On one custom domain the relay
+# is path-routed (/v1/*, /healthz, /readyz); on two hostnames, the sync hostname goes to the relay.
 
 resource "google_compute_global_address" "lb" {
   name = "${var.name}-lb"
@@ -72,22 +73,51 @@ resource "google_compute_url_map" "https" {
   name            = "${var.name}-lb"
   default_service = google_compute_backend_bucket.web.id
 
-  host_rule {
-    hosts        = [var.sync_domain]
-    path_matcher = "relay"
+  # Two hostnames: everything on the sync hostname is the relay.
+  dynamic "host_rule" {
+    for_each = local.single_host ? [] : [local.sync_domain]
+    content {
+      hosts        = [host_rule.value]
+      path_matcher = "relay"
+    }
   }
 
-  path_matcher {
-    name            = "relay"
-    default_service = google_compute_backend_service.relay.id
+  dynamic "path_matcher" {
+    for_each = local.single_host ? [] : ["relay"]
+    content {
+      name            = path_matcher.value
+      default_service = google_compute_backend_service.relay.id
+    }
+  }
+
+  # One hostname: the relay's paths go to the relay, the rest to the web app.
+  dynamic "host_rule" {
+    for_each = local.single_host ? [local.web_domain] : []
+    content {
+      hosts        = [host_rule.value]
+      path_matcher = "app"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.single_host ? ["app"] : []
+    content {
+      name            = path_matcher.value
+      default_service = google_compute_backend_bucket.web.id
+
+      path_rule {
+        paths   = local.relay_paths
+        service = google_compute_backend_service.relay.id
+      }
+    }
   }
 }
 
 resource "google_compute_managed_ssl_certificate" "this" {
-  name = "${var.name}-cert-${substr(sha1(join(",", [var.web_domain, var.sync_domain])), 0, 6)}"
+  name = "${var.name}-cert-${substr(sha1(join(",", local.domains)), 0, 6)}"
 
   managed {
-    domains = [var.web_domain, var.sync_domain]
+    domains = local.domains
   }
 
   lifecycle {

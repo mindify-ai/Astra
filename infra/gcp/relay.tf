@@ -105,13 +105,19 @@ resource "google_cloud_run_v2_service" "relay" {
 
       env {
         name  = "ASTRA_ALLOWED_ORIGINS"
-        value = "https://${var.web_domain}"
+        value = local.web_url
       }
 
       # GitHub sends sign-ins back to <this>/v1/auth/redirect/callback.
       env {
         name  = "ASTRA_PUBLIC_URL"
-        value = "https://${var.sync_domain}"
+        value = local.relay_url
+      }
+
+      # Members: workspace invite links (<this>/?invite=…), and where Stripe Checkout and the billing portal return.
+      env {
+        name  = "ASTRA_WEB_URL"
+        value = local.web_url
       }
 
       dynamic "env" {
@@ -199,6 +205,13 @@ resource "google_cloud_run_v2_service" "relay" {
   }
 
   lifecycle {
+    # Astra Member needs all three Stripe settings: Checkout needs the key and the price, and without the webhook
+    # secret no subscription would ever turn a member on.
+    precondition {
+      condition     = length(local.stripe_secrets) == 0 && var.stripe_pro_price_id == "" || length(local.stripe_secrets) == 2 && var.stripe_pro_price_id != ""
+      error_message = "Astra Member: set stripe_secret_key, stripe_webhook_secret and stripe_pro_price_id together, or none of them."
+    }
+
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.
     ignore_changes = [
       template[0].containers[0].image,

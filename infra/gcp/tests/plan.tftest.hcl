@@ -87,6 +87,18 @@ run "secure_defaults" {
     error_message = "The relay must know its public URL for the GitHub callback."
   }
   assert {
+    condition     = one(google_compute_url_map.https.host_rule).hosts == toset(["sync.example.com"]) && length(one(google_compute_url_map.https.path_matcher).path_rule) == 0
+    error_message = "With two hostnames, everything on the sync hostname is the relay."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_WEB_URL" && e.value == "https://app.example.com"]) == 1
+    error_message = "Invite links and billing returns point at the web app."
+  }
+  assert {
+    condition     = length(google_dns_managed_zone.this) == 0
+    error_message = "No DNS zone unless asked for."
+  }
+  assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_DEV_AUTH"]) == 0
     error_message = "Developer sign-in (ASTRA_DEV_AUTH) must never be set on the deployed relay."
   }
@@ -206,6 +218,74 @@ run "dns_and_scale_out" {
     condition     = !strcontains(google_iam_workload_identity_pool_provider.github.attribute_condition, "assertion.ref")
     error_message = "An empty deploy ref allows any ref."
   }
+}
+
+run "one_custom_domain" {
+  command = plan
+
+  variables {
+    domain          = "goastra.cloud.run"
+    web_domain      = ""
+    sync_domain     = ""
+    create_dns_zone = true
+  }
+
+  assert {
+    condition     = google_compute_managed_ssl_certificate.this.managed[0].domains == tolist(["goastra.cloud.run"])
+    error_message = "One hostname, one certificate domain."
+  }
+  assert {
+    condition     = length(google_compute_url_map.https.host_rule) == 1 && one(google_compute_url_map.https.host_rule).hosts == toset(["goastra.cloud.run"])
+    error_message = "The custom domain is the only host rule."
+  }
+  assert {
+    condition     = toset(one(one(google_compute_url_map.https.path_matcher).path_rule).paths) == toset(["/v1/*", "/healthz", "/readyz"])
+    error_message = "The relay's API, sync socket and health checks are path-routed to it on the shared hostname."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["ASTRA_ALLOWED_ORIGINS", "ASTRA_PUBLIC_URL", "ASTRA_WEB_URL"], e.name) && e.value == "https://goastra.cloud.run"]) == 3
+    error_message = "Origins, the relay's public URL and the web URL (invites, billing returns) are all the custom domain."
+  }
+  assert {
+    condition     = google_dns_managed_zone.this[0].dns_name == "goastra.cloud.run." && google_dns_managed_zone.this[0].visibility == "public"
+    error_message = "create_dns_zone makes a public zone for the domain."
+  }
+  assert {
+    condition     = keys(google_dns_record_set.this) == ["goastra.cloud.run"] && google_dns_record_set.this["goastra.cloud.run"].type == "A"
+    error_message = "The domain gets an A record (to the load balancer)."
+  }
+  assert {
+    condition     = google_dns_record_set.caa[0].type == "CAA"
+    error_message = "Only the managed certificate's CAs may issue for the domain."
+  }
+  assert {
+    condition     = output.relay_url == "https://goastra.cloud.run" && output.member_setup.stripe_webhook_url == "https://goastra.cloud.run/v1/billing/webhook"
+    error_message = "The web app and Stripe reach the relay on the custom domain."
+  }
+  assert {
+    condition     = output.member_setup.github_oauth_callback_url == "https://goastra.cloud.run/v1/auth/redirect/callback"
+    error_message = "GitHub's callback is on the custom domain."
+  }
+}
+
+run "member_billing_needs_every_stripe_setting" {
+  command = plan
+
+  variables {
+    stripe_secret_key   = "not-a-real-secret"
+    stripe_pro_price_id = "price_example"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+run "requires_a_domain" {
+  command = plan
+  variables {
+    web_domain  = ""
+    sync_domain = ""
+  }
+  expect_failures = [var.web_domain]
 }
 
 run "rejects_bad_name" {

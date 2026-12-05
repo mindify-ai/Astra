@@ -38,9 +38,37 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 | `registry.tf` | Artifact Registry for images, with a cleanup policy                                                                                   |
 | `relay.tf`    | Cloud Run v2 service, its least-privilege service account, and health probes (`/readyz` startup, `/healthz` liveness)                 |
 | `web.tf`      | Website bucket (SPA fallback to `index.html`), CDN backend bucket, security headers (HSTS, no framing)                                |
-| `lb.tf`       | Global IP, managed certificate for both domains, URL map, Cloud Armor throttle, HTTP redirect                                         |
-| `dns.tf`      | A records, only when `dns_zone_name` is set                                                                                           |
+| `lb.tf`       | Global IP, managed certificate, URL map (one domain path-routed, or two hostnames), Cloud Armor throttle, HTTP redirect               |
+| `dns.tf`      | A records in an existing zone (`dns_zone_name`), or a new public zone for the domain with a CAA record (`create_dns_zone`)            |
 | `ci.tf`       | Workload Identity pool for this repo and a deployer account scoped to the registry, this service, the web bucket and CDN invalidation |
+
+## One custom domain
+
+Set only `domain` (for example `goastra.cloud.run`) and one hostname serves everything:
+
+| Path                             | Goes to                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `/v1/*`, `/healthz`, `/readyz`   | the relay: sync socket, sign-in, invites, Astra Member billing, remote   |
+| everything else                  | the web app (bucket + CDN, SPA fallback)                                 |
+
+The web app and the relay then share an origin, so the web app's service worker already leaves `/v1/` alone. Set
+`web_domain` and `sync_domain` to split them across two hostnames instead.
+
+You must control DNS for the domain: own it, or have its parent domain's owner delegate it to you. With
+`create_dns_zone = true`, Terraform makes a public Cloud DNS zone for it; add the NS records from
+`terraform output dns_name_servers` at the parent. Otherwise add an A record for the domain pointing at
+`terraform output load_balancer_ip`.
+
+## Members
+
+Two things make up membership, and both run in the relay:
+
+- **Workspace members.** Invites (`/v1/invites`) give a link to `<web URL>/?invite=…`. The relay gets the web URL
+  from `ASTRA_WEB_URL`, which Terraform sets to the web app's hostname.
+- **Astra Member** (US$10 a month: remote access and monitoring) through Stripe. Set `stripe_secret_key`,
+  `stripe_webhook_secret` and `stripe_pro_price_id` together, or none of them; a plan with only some fails. The
+  keys go to Secret Manager. `terraform output member_setup` lists the webhook URL and the events Stripe must send,
+  the GitHub callback URL, and the URL billing returns to.
 
 ## First deploy
 
@@ -76,7 +104,9 @@ The first apply runs the relay with a placeholder image. The first deploy (step 
 
 **4. DNS.**
 
-- If you didn't set `dns_zone_name`, point `web_domain` and `sync_domain` A records at `terraform output load_balancer_ip`.
+- With `create_dns_zone`, delegate the domain to `terraform output dns_name_servers`.
+- With neither `dns_zone_name` nor `create_dns_zone`, point the domain's A records (both hostnames, if split) at
+  `terraform output load_balancer_ip`.
 - The managed certificate becomes active once DNS resolves. That usually takes 15–60 minutes.
 
 **5. Deploy.**
