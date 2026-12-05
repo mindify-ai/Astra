@@ -144,9 +144,9 @@ function startNode() {
                   .catch(() => {})
               },
               account,
-              // Astra Member: Stripe's pages open in the browser, asked of the sync server with this app's own
-              // session (signed in to a sync server), so there is no second sign-in on the way.
-              billing: signedIn ? { ...tauriBilling((url) => openUrl(url)), elsewhere: true } : undefined,
+              // Astra Member: the shell opens Stripe's pages in the default browser, asked of the sync server
+              // with this app's own session (signed in to a sync server), so there is no second sign-in on the way.
+              billing: signedIn ? { ...tauriBilling(), elsewhere: true } : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).

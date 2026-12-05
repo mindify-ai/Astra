@@ -242,19 +242,19 @@ export const tauriGit: GitHost = {
 
 /**
  * Astra Member from the desktop and phone apps. The shell asks the sync server for Stripe's page with the session
- * token it keeps, and `openUrl` opens that page in the system browser: Checkout to become a member, the billing
- * portal to manage it. Stripe sends the browser back to the relay's own page (`/v1/billing/done`), so nobody signs
- * in to the web app on the way. Rejects with a `BillingError`, also when the browser could not be opened.
+ * token it keeps and opens it in the default browser itself (`billing_open`): Checkout to become a member, the
+ * billing portal to manage it. The webview never opens the page, so its allowlist of addresses cannot refuse one
+ * Stripe serves from another domain. Stripe sends the browser back to the relay's own page (`/v1/billing/done`),
+ * so nobody signs in to the web app on the way. Rejects with a `BillingError`, also when no browser opened.
  */
-export function tauriBilling(openUrl: (url: string) => void | Promise<void>): {
+export function tauriBilling(): {
   upgrade(): Promise<void>
   manage(): Promise<void>
 } {
   const open = async (action: 'upgrade' | 'manage') => {
     const { invoke } = await import('@tauri-apps/api/core')
-    let page: string
     try {
-      page = await invoke<string>('billing_page', { action })
+      await invoke('billing_open', { action })
     } catch (e) {
       const code = String(e)
       const known: BillingErrorCode[] = [
@@ -263,15 +263,10 @@ export function tauriBilling(openUrl: (url: string) => void | Promise<void>): {
         'badRedirect',
         'alreadyPro',
         'noSubscription',
+        'notOpened',
         'network',
       ]
       throw new BillingError(known.find((k) => k === code) ?? 'server')
-    }
-    try {
-      await openUrl(page)
-    } catch {
-      // The shell refuses addresses its capability does not list: say the browser did not open, not nothing.
-      throw new BillingError('notOpened')
     }
   }
   return { upgrade: () => open('upgrade'), manage: () => open('manage') }

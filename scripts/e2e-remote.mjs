@@ -87,7 +87,7 @@ async function signedIn(browser, name) {
   await page.goto(`${WEB}/?platform=mac`)
   await page.getByLabel('Developer name').fill(name)
   await page.getByRole('button', { name: 'Dev sign-in' }).click()
-  await page.getByText(`Signed in as ${name}`).waitFor()
+  await page.getByText(`Signed in to sync as ${name}`).waitFor()
   return page
 }
 
@@ -341,7 +341,7 @@ async function main() {
     await section.getByText('Remote access, encrypted end to end').waitFor()
     await shot(page, 'remote-browser-showing')
     await section.getByRole('button', { name: 'Back to this browser' }).click()
-    await page.getByText('Signed in as Mark').waitFor()
+    await page.getByText('Signed in to sync as Mark').waitFor()
     const back = await state(page)
     check(back.workspaceId === mark.workspaceId && back.missions === 0, "back on the browser's own workspace")
     section = await computers(page)

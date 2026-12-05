@@ -2,7 +2,7 @@ import { BillingError, demoSeed, type Entity, MockClient } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AstraApp, type HostBilling } from '../src'
+import { AstraApp, type HostBilling, type HostCapabilities } from '../src'
 
 type Seed = typeof demoSeed
 
@@ -22,9 +22,9 @@ function withPlan(tier: 'free' | 'pro' | null, extra: Partial<Extract<Entity, { 
   return { ...demoSeed, entities }
 }
 
-function mount(seed: Seed, path = '/', billing?: HostBilling) {
+function mount(seed: Seed, path = '/', billing?: HostBilling, host: HostCapabilities = {}) {
   const client = new MockClient({ seed, latency: 0 })
-  render(<AstraApp client={client} platform="mac" history={{ memory: path }} host={{ billing }} />)
+  render(<AstraApp client={client} platform="mac" history={{ memory: path }} host={{ ...host, billing }} />)
   return { client, user: userEvent.setup() }
 }
 
@@ -107,5 +107,20 @@ describe('Astra Member in Settings', () => {
     mount(withPlan(null), '/settings')
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
+    expect(within(section).queryByRole('link', { name: 'Sign in to become a member' })).toBeNull()
+  })
+
+  it('asks the desktop app to sign in first: Stripe’s page is opened with your session', async () => {
+    const account = {
+      server: '',
+      person: null,
+      auth: vi.fn(),
+      signIn: vi.fn(),
+    } as HostCapabilities['account']
+    mount(withPlan(null), '/settings', undefined, { account })
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
+    const link = within(section).getByRole('link', { name: 'Sign in to become a member' })
+    expect(link.getAttribute('href')).toMatch(/\/signin$/)
   })
 })

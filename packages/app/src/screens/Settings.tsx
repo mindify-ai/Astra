@@ -416,6 +416,12 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
             Manage billing
           </Button>
         ) : null}
+        {!billing && host.account && !host.account.person ? (
+          // Stripe's page is asked for with your session: sign in first, then BECOME A MEMBER opens it.
+          <Link to="/signin" className={buttonClass('primary', size)}>
+            Sign in to become a member
+          </Link>
+        ) : null}
       </div>
       <div role="status" className="min-h-5 text-[13px]">
         {note ? <Status tone={note.tone}>{note.text}</Status> : null}

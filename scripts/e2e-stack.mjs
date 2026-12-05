@@ -148,7 +148,7 @@ async function main() {
     await page.getByLabel('Developer name').fill('Mark')
     await page.getByRole('button', { name: 'Dev sign-in' }).click()
     // A new workspace has no repository yet, so it opens on Welcome, which says who signed in.
-    await page.getByText('Signed in as Mark').waitFor()
+    await page.getByText('Signed in to sync as Mark').waitFor()
     check(true, 'signed in through the relay')
 
     const agent = (id, name, script) => ({
