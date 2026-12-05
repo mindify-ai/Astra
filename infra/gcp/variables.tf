@@ -20,20 +20,56 @@ variable "name" {
   }
 }
 
-variable "web_domain" {
-  description = "Domain for the web app, e.g. app.example.com."
+variable "domain" {
+  description = <<-EOT
+    The custom domain Astra is served on, e.g. goastra.cloud.run. With only this set, one hostname serves
+    everything: the web app at its root and the relay at /v1/*, /healthz and /readyz (path routing on the load
+    balancer). Set web_domain or sync_domain to split them across hostnames instead.
+  EOT
   type        = string
+  default     = ""
+
+  validation {
+    condition     = var.domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$", var.domain))
+    error_message = "Use a lowercase hostname without a scheme or path, e.g. goastra.cloud.run."
+  }
+}
+
+variable "web_domain" {
+  description = "Hostname for the web app, e.g. app.example.com. Empty: domain."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.web_domain != "" || var.domain != ""
+    error_message = "Set domain (one hostname for everything), or web_domain."
+  }
 }
 
 variable "sync_domain" {
-  description = "Domain for the sync relay (WebSocket), e.g. sync.example.com."
+  description = "Hostname for the sync relay (WebSocket), e.g. sync.example.com. Empty: the web app's hostname, with the relay under /v1."
   type        = string
+  default     = ""
 }
 
 variable "dns_zone_name" {
-  description = "Existing Cloud DNS managed zone to create A records in. Leave empty to manage DNS elsewhere."
+  description = "Existing Cloud DNS managed zone to create A records in. Leave empty to manage DNS elsewhere (or set create_dns_zone)."
   type        = string
   default     = ""
+}
+
+variable "create_dns_zone" {
+  description = <<-EOT
+    Create a public Cloud DNS zone for `domain` (or web_domain) and its A records. Then delegate the domain to the
+    zone: add the NS records from output `dns_name_servers` at whoever runs the parent domain.
+  EOT
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !(var.create_dns_zone && var.dns_zone_name != "")
+    error_message = "Use either create_dns_zone or dns_zone_name, not both."
+  }
 }
 
 variable "github_repository" {

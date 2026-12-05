@@ -12,8 +12,8 @@ behind one HTTPS load balancer. Agents and their keys never run here: they stay 
 - Terraform 1.9 or later.
 - A GCP project with billing linked (`gcloud billing projects link YOUR_PROJECT --billing-account=XXXXXX-XXXXXX-XXXXXX`),
   and Owner (or equivalent) on it.
-- Two hostnames whose DNS you control: one for the web app (`web_domain`, e.g. `app.example.com`) and one for the
-  relay (`sync_domain`, e.g. `sync.example.com`).
+- A domain whose DNS you control, e.g. `goastra.cloud.run` (`domain`): the web app is served at its root and the
+  relay at `/v1` on the same hostname. Or two hostnames, `web_domain` and `sync_domain`, to split them.
 - Admin on the GitHub repository, to set Actions variables. Deploying from a fork? Set `github_repository` to it.
 
 ## Steps
@@ -27,8 +27,8 @@ gcloud storage buckets create gs://YOUR_PROJECT-astra-tfstate --project YOUR_PRO
 gcloud storage buckets update gs://YOUR_PROJECT-astra-tfstate --versioning
 ```
 
-**2. Configure.** Copy the examples, then set `bucket` in `backend.hcl` and `project_id`, `region`, `web_domain` and
-`sync_domain` in `terraform.tfvars`. Both files are git-ignored.
+**2. Configure.** Copy the examples, then set `bucket` in `backend.hcl` and `project_id`, `region` and `domain` (or
+`web_domain` and `sync_domain`) in `terraform.tfvars`. Both files are git-ignored.
 
 ```bash
 cp backend.hcl.example backend.hcl && cp terraform.tfvars.example terraform.tfvars
@@ -41,8 +41,9 @@ terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
-**4. DNS and certificate.** Point A records for both domains at the load balancer. Terraform does this for you if you
-set `dns_zone_name` to a Cloud DNS zone. The managed certificate turns active once DNS resolves, usually within 15–60
+**4. DNS and certificate.** Point the domain's A record at the load balancer. Terraform does this for you if you set
+`dns_zone_name` to a Cloud DNS zone, or `create_dns_zone = true` (then delegate the domain to
+`terraform output dns_name_servers`). The managed certificate turns active once DNS resolves, usually within 15–60
 minutes.
 
 ```bash
@@ -95,11 +96,25 @@ terraform apply
 
 The secret goes to Secret Manager and only the relay reads it. Without it, sign-in uses GitHub's device flow.
 
+## Optional: Astra Member (Stripe)
+
+1. In Stripe, create a product with a recurring US$10/month price.
+2. Add a webhook endpoint at the `stripe_webhook_url` from `terraform output member_setup`, sending the events listed
+   there.
+3. Set `stripe_pro_price_id` in `terraform.tfvars`, pass both keys through the environment, then apply:
+
+```bash
+export TF_VAR_stripe_secret_key='sk_live_…' TF_VAR_stripe_webhook_secret='whsec_…'
+terraform apply
+```
+
+All three settings go together: a plan with only some of them fails.
+
 ## Check it works
 
 ```bash
-curl -fsS https://<sync_domain>/healthz   # "ok": the relay is up
-curl -fsS https://<sync_domain>/readyz    # "ok": and it can reach the database
+curl -fsS https://<domain>/healthz   # "ok": the relay is up
+curl -fsS https://<domain>/readyz    # "ok": and it can reach the database
 ```
 
 Then open `https://<web_domain>` (`terraform output web_url`) and sign in.
