@@ -89,6 +89,14 @@ describe('Astra Member in Settings', () => {
     ).toBeTruthy()
   })
 
+  it('says Stripe is open in the browser when the app stays on screen', async () => {
+    const b = billing({ elsewhere: true })
+    const { user } = mount(withPlan(null), '/settings', b)
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    await user.click(within(section).getByRole('button', { name: 'Become a member' }))
+    expect(await within(section).findByText(/payment page is open in your browser/)).toBeTruthy()
+  })
+
   it('thanks you on the way back from Stripe', async () => {
     mount(withPlan(null), '/settings', { ...billing(), returned: 'success' })
     const section = await screen.findByRole('region', { name: 'Astra Member' })

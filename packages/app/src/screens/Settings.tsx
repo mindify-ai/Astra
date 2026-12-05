@@ -348,7 +348,19 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
     setNote(null)
     telemetry.capture('billing_opened', { action })
     billing[action]().then(
-      () => setBusy(false),
+      () => {
+        setBusy(false)
+        // The app stays on screen while Stripe's page is open in the browser: say where to look.
+        if (billing.elsewhere) {
+          setNote({
+            tone: 'idle',
+            text:
+              action === 'upgrade'
+                ? 'Stripe’s payment page is open in your browser. Your membership turns on as soon as Stripe confirms the payment.'
+                : 'Stripe’s billing page is open in your browser.',
+          })
+        }
+      },
       (e: unknown) => {
         setBusy(false)
         setNote({ tone: 'danger', text: explainBillingError(e) })

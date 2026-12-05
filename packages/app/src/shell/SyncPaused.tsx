@@ -16,6 +16,7 @@ export function SyncPaused() {
   const telemetry = useTelemetry()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [opened, setOpened] = useState(false)
   if (relay !== 'proRequired') return null
   // Back from Stripe's payment page: the plan turns on when Stripe's confirmation reaches the sync server.
   const paid = billing?.returned === 'success'
@@ -25,7 +26,11 @@ export function SyncPaused() {
     setError(null)
     telemetry.capture('billing_opened', { action: 'upgrade', from: 'syncPaused' })
     billing.upgrade().then(
-      () => setBusy(false),
+      () => {
+        setBusy(false)
+        // The app stays on screen while Stripe's page is open in the browser: say where to look.
+        setOpened(!!billing.elsewhere)
+      },
       (e: unknown) => {
         setBusy(false)
         setError(explainBillingError(e))
@@ -41,12 +46,14 @@ export function SyncPaused() {
       <span className="min-w-0 grow basis-60 text-[13px] text-ink-muted">
         {paid
           ? 'Thanks! Sync starts by itself as soon as Stripe confirms the payment, usually within a minute.'
-          : `Syncing through the sync server is part of ${ASTRA_MEMBER.name} (${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}). Your work stays on this device until then.`}
+          : opened
+            ? 'Stripe’s payment page is open in your browser. Sync starts by itself as soon as Stripe confirms the payment.'
+            : `Syncing through the sync server is part of ${ASTRA_MEMBER.name} (${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}). Your work stays on this device until then.`}
       </span>
       {error ? <Status tone="danger">{error}</Status> : null}
       {paid ? null : billing ? (
         <Button variant="text" size="sm" disabled={busy} onClick={checkout}>
-          {busy ? 'Opening Stripe…' : 'Become a member →'}
+          {busy ? 'Opening Stripe…' : opened ? 'Open it again →' : 'Become a member →'}
         </Button>
       ) : (
         <Link to="/settings" hash="membership" className={buttonClass('text', 'sm')}>

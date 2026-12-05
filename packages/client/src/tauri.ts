@@ -1,5 +1,6 @@
 import type { RedirectDriver, Session } from './auth'
 import { toBase64 } from './base64'
+import { BillingError, type BillingErrorCode } from './billing'
 import type { FileEntry, FilesHost } from './files'
 import { type GitHost, gitError } from './git'
 import { HlcClock } from './hlc'
@@ -237,6 +238,38 @@ export const tauriGit: GitHost = {
   checkMerge: (root, branch, into) => gitInvoke('git_check_merge', { root, branch, into }),
   pullRequests: (root) => gitInvoke('git_pull_requests', { root }),
   createPullRequest: (root, draft) => gitInvoke('git_create_pull_request', { root, draft }),
+}
+
+/**
+ * Astra Member from the desktop and phone apps. The shell asks the sync server for Stripe's page with the session
+ * token it keeps, and `openUrl` opens that page in the system browser: Checkout to become a member, the billing
+ * portal to manage it. Stripe sends the browser back to the relay's own page (`/v1/billing/done`), so nobody signs
+ * in to the web app on the way. Rejects with a `BillingError`.
+ */
+export function tauriBilling(openUrl: (url: string) => void): {
+  upgrade(): Promise<void>
+  manage(): Promise<void>
+} {
+  const open = async (action: 'upgrade' | 'manage') => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    let page: string
+    try {
+      page = await invoke<string>('billing_page', { action })
+    } catch (e) {
+      const code = String(e)
+      const known: BillingErrorCode[] = [
+        'notConfigured',
+        'unauthorized',
+        'badRedirect',
+        'alreadyPro',
+        'noSubscription',
+        'network',
+      ]
+      throw new BillingError(known.find((k) => k === code) ?? 'server')
+    }
+    openUrl(page)
+  }
+  return { upgrade: () => open('upgrade'), manage: () => open('manage') }
 }
 
 const workspaceInvoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {

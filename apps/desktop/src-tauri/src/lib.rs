@@ -11,6 +11,7 @@ use astra_protocol::{Op, Presence, Snapshot};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod billing;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod desktop;
 mod files;
@@ -158,6 +159,17 @@ fn relay_session(state: &AppState) -> Result<(String, String), String> {
         (Some(account), Some(token)) if !token.is_empty() => Ok((account.server, token)),
         _ => Err("unauthorized".into()),
     }
+}
+
+/// Stripe's page for Astra Member (`upgrade`: Checkout; `manage`: the billing portal), asked of the sync server
+/// with the session this shell keeps. Returns the address for the app to open in the system browser. Errors are
+/// the relay's codes (`alreadyPro`, `noSubscription`, `notConfigured`, …), `network` or `server`.
+#[tauri::command]
+async fn billing_page(state: State<'_, AppState>, action: String) -> Result<String, String> {
+    let (server, token) = relay_session(&state)?;
+    let (path, body) = billing::request(&server, &action).ok_or("server")?;
+    let answer = workspaces::call(&server, &token, reqwest::Method::POST, path, Some(body)).await?;
+    billing::page(&answer).ok_or_else(|| "server".to_string())
 }
 
 /// The workspaces you belong to on the sync server: `{workspaces: [{id, name, role}], current}`.
@@ -853,6 +865,7 @@ pub fn run() {
             oauth_loopback,
             sign_in,
             sign_out,
+            billing_page,
             workspaces_list,
             workspaces_invite,
             workspaces_switch,

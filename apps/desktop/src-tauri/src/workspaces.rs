@@ -4,8 +4,18 @@
 
 use serde_json::Value;
 
-/// Error codes the relay answers with that the app explains; anything else is `server`.
-const KNOWN: [&str; 4] = ["unauthorized", "notMember", "invalidInvite", "badAccess"];
+/// Error codes the relay answers with that the app explains (shared workspaces, then Astra Member, whose calls
+/// go through here too); anything else is `server`.
+const KNOWN: [&str; 8] = [
+    "unauthorized",
+    "notMember",
+    "invalidInvite",
+    "badAccess",
+    "notConfigured",
+    "badRedirect",
+    "alreadyPro",
+    "noSubscription",
+];
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()

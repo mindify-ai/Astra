@@ -199,6 +199,8 @@ export interface HostBilling {
   manage: () => Promise<void>
   /** What this page load came back from (Stripe's checkout, or the desktop app's link), if anything. */
   returned?: BillingReturn | null
+  /** Stripe's pages open outside this window (the system browser), so the app stays on screen meanwhile. */
+  elsewhere?: boolean
 }
 
 const noHost: HostCapabilities = {}

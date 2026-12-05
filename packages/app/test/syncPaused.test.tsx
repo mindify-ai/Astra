@@ -75,6 +75,22 @@ describe('sync is part of Astra Member', () => {
     expect(within(strip).getByRole('button', { name: 'Become a member →' })).toHaveProperty('disabled', false)
   })
 
+  it('says Stripe is open in the browser when the app stays on screen (desktop and phones)', async () => {
+    const upgrade = vi.fn(async () => {})
+    mount('proRequired', '/', 'mac', {
+      billing: { upgrade, manage: vi.fn(async () => {}), elsewhere: true },
+    })
+    const strip = (await screen.findByText('SYNC PAUSED', { exact: false })).closest(
+      '[role="status"]',
+    ) as HTMLElement
+    const user = userEvent.setup()
+    await user.click(within(strip).getByRole('button', { name: 'Become a member →' }))
+    expect(await within(strip).findByText(/payment page is open in your browser/)).toBeTruthy()
+    // The page can be opened again, in case its tab was closed.
+    await user.click(within(strip).getByRole('button', { name: 'Open it again →' }))
+    expect(upgrade).toHaveBeenCalledTimes(2)
+  })
+
   it('back from paying: says sync is turning on, and offers nothing more to pay', async () => {
     mount('proRequired', '/', 'mac', {
       billing: { upgrade: vi.fn(async () => {}), manage: vi.fn(async () => {}), returned: 'success' },

@@ -285,17 +285,22 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /v1/billing/checkout` `{returnUrl}` (bearer token) | `200 {url}` (Stripe Checkout for the `STRIPE_PRO_PRICE_ID` price); `401 {error: "unauthorized"}`; `400 {error: "badRedirect"}`; `409 {error: "alreadyPro"}`; `503 {error: "notConfigured"}`; `502 {error: "providerError"}` |
 | `POST /v1/billing/portal` `{returnUrl}` (bearer token)   | `200 {url}` (Stripe's billing portal); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                                          |
-| `GET /v1/billing/begin?action=upgrade\|manage`           | `303` to `<web app>/settings?astraBilling=<action>` (the desktop app opens it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                   |
+| `GET /v1/billing/begin?action=upgrade\|manage`           | `303` to `<web app>/settings?astraBilling=<action>` (older desktop apps open it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                 |
+| `GET /v1/billing/done?astraBilling=success\|cancelled`   | `200`: a page that says to go back to Astra. Where Stripe returns to when the desktop or phone app opened its page                                                                                                          |
 | `POST /v1/billing/webhook` (Stripe, `Stripe-Signature`)  | `200 {received: true}`; `400 {error: "badSignature" \| "badEvent"}`; `503 {error: "notConfigured"}`; `500` when applying the event failed (Stripe retries)                                                                  |
 
 - `returnUrl` follows the redirect flow's rule (an allowed origin, or loopback). Stripe comes back to it with
   `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
   person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
 - **From the app to Stripe.** BECOME A MEMBER (in Settings, and in the strip shown while sync is paused) calls
-  checkout and opens the page it returns: the web app in its own tab, the desktop and phone apps through
-  `/v1/billing/begin`. The web app keeps that link's `astraBilling=upgrade|manage` through sign-in (in
-  `sessionStorage`, since signing in can replace the page), opens the membership in Settings once signed in and
-  continues to Stripe from there.
+  checkout and opens the page it returns. The web app does it in its own tab and comes back to where it was. The
+  desktop and phone apps' shell calls checkout (and the portal) with the session token it keeps, with
+  `returnUrl` set to this relay's `/v1/billing/done`, and opens Stripe's page in the system browser: nobody signs
+  in to the web app on the way, and the app turns sync on by itself once the webhook has arrived. Besides the
+  allowed origins and loopback, `returnUrl` may be that `done` page on the host the request came to.
+  `/v1/billing/begin` remains for apps from before that: the web app keeps its `astraBilling=upgrade|manage`
+  through sign-in (in `sessionStorage`, since signing in can replace the page), opens the membership in Settings
+  once signed in and continues to Stripe from there.
 - **Invoices.** Checkout requires a billing address and offers a tax ID field (`billing_address_collection=required`,
   `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
   (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the

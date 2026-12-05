@@ -59,6 +59,7 @@ export {
   isTauri,
   type NodeInfo,
   TauriClient,
+  tauriBilling,
   tauriFiles,
   tauriGit,
   tauriLoopback,

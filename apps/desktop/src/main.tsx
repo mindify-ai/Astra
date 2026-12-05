@@ -1,6 +1,5 @@
 import { AstraApp, type HostAccount, type Platform } from '@astra/app'
 import {
-  billingBeginUrl,
   DEFAULT_SYNC_SERVER,
   isTauri,
   MockClient,
@@ -11,6 +10,7 @@ import {
   TauriClient,
   type Telemetry,
   tauriAgentSecrets,
+  tauriBilling,
   tauriFiles,
   tauriGit,
   tauriGithub,
@@ -144,12 +144,10 @@ function startNode() {
                   .catch(() => {})
               },
               account,
-              // Astra Pro: Stripe's pages open in the browser, through the web app (signed in to a sync server).
+              // Astra Member: Stripe's pages open in the browser, asked of the sync server with this app's own
+              // session (signed in to a sync server), so there is no second sign-in on the way.
               billing: signedIn
-                ? {
-                    upgrade: async () => void openUrl(billingBeginUrl(signedIn.server, 'upgrade')),
-                    manage: async () => void openUrl(billingBeginUrl(signedIn.server, 'manage')),
-                  }
+                ? { ...tauriBilling((url) => void openUrl(url)), elsewhere: true }
                 : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,

@@ -12,7 +12,11 @@ import {
   RelayBilling,
   savePendingBilling,
   starterSeed,
+  tauriBilling,
 } from '../src'
+
+const invoke = vi.hoisted(() => vi.fn())
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 const reply = (status: number, body: unknown) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
@@ -115,6 +119,30 @@ describe('billing links', () => {
   it('explains every error in plain words', () => {
     expect(explainBillingError(new BillingError('alreadyPro'))).toBe('You are already an Astra Member.')
     expect(explainBillingError(new Error('?'))).toMatch(/Try again/)
+  })
+})
+
+describe('tauriBilling', () => {
+  it("opens the page the shell got from the sync server, and explains the shell's errors", async () => {
+    const opened: string[] = []
+    const billing = tauriBilling((url) => opened.push(url))
+    invoke.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/cs_1')
+    await billing.upgrade()
+    expect(invoke).toHaveBeenLastCalledWith('billing_page', { action: 'upgrade' })
+    invoke.mockResolvedValueOnce('https://billing.stripe.com/p/session/bps_1')
+    await billing.manage()
+    expect(invoke).toHaveBeenLastCalledWith('billing_page', { action: 'manage' })
+    expect(opened).toEqual([
+      'https://checkout.stripe.com/c/pay/cs_1',
+      'https://billing.stripe.com/p/session/bps_1',
+    ])
+
+    invoke.mockRejectedValueOnce('alreadyPro')
+    await expect(billing.upgrade()).rejects.toMatchObject({ name: 'BillingError', code: 'alreadyPro' })
+    invoke.mockRejectedValueOnce('something else')
+    await expect(billing.manage()).rejects.toMatchObject({ code: 'server' })
+    // Nothing opens when the shell could not get a page.
+    expect(opened).toHaveLength(2)
   })
 })
 
