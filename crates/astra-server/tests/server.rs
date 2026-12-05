@@ -1287,6 +1287,7 @@ async fn billing_scenario(base: ServerConfig) {
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
             automatic_tax: true,
+            portal_configuration: Some("bpc_astra".into()),
             api_base: stripe.uri(),
         },
         ..base
@@ -1380,6 +1381,29 @@ async fn billing_scenario(base: ServerConfig) {
         })
     };
 
+    // Another product's checkout on the same Stripe account (no `astra_person`): not linked to anyone.
+    let r = webhook(
+        json!({"id": "evt_other", "type": "checkout.session.completed", "created": 90,
+            "data": {"object": {"id": "cs_other", "client_reference_id": "cortex-user-9",
+                "customer": "cus_other", "subscription": null, "metadata": {}}}}),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        s.state.billing.get("cortex-user-9").await.expect("billing"),
+        None
+    );
+    assert_eq!(
+        s.state
+            .billing
+            .person_of("cus_other")
+            .await
+            .expect("billing"),
+        None
+    );
+
     // A forged event (wrong secret) changes nothing.
     let r = webhook(
         subscription("active", 100, "customer.subscription.created"),
@@ -1430,6 +1454,7 @@ async fn billing_scenario(base: ServerConfig) {
     assert_eq!(r.status(), 409);
     Mock::given(method("POST"))
         .and(path("/v1/billing_portal/sessions"))
+        .and(body_string_contains("configuration=bpc_astra"))
         .and(body_string_contains("customer=cus_1"))
         .respond_with(
             ResponseTemplate::new(200)
