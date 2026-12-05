@@ -285,7 +285,9 @@ nothing else is gated, and it does not turn any agent on. The wire names (`pro`,
   `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
   (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the
   account's customer emails turned on (Dashboard → Settings → Customer emails: successful payments; Billing →
-  Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal.
+  Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal. With
+  `STRIPE_AUTOMATIC_TAX` on, Checkout also sends `automatic_tax[enabled]=true`: Stripe Tax adds tax from the
+  billing address, and the subscription keeps it for renewals.
 - **Webhook.** `Stripe-Signature` must carry `t` within five minutes and a `v1` HMAC-SHA256 of `"<t>.<raw body>"`
   with the signing secret. Handled events: `checkout.session.completed` (links the customer to the person, then
   reads the subscription) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is

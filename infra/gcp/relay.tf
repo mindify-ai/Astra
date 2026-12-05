@@ -176,6 +176,7 @@ resource "google_cloud_run_v2_service" "relay" {
           GITLAB_CLIENT_ID      = var.gitlab_oauth_client_id
           CLERK_PUBLISHABLE_KEY = var.clerk_publishable_key
           STRIPE_PRO_PRICE_ID   = var.stripe_pro_price_id
+          STRIPE_AUTOMATIC_TAX  = var.stripe_automatic_tax ? "true" : ""
         } : k => v if v != "" }
         content {
           name  = env.key

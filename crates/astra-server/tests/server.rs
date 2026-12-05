@@ -1286,6 +1286,7 @@ async fn billing_scenario(base: ServerConfig) {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            automatic_tax: true,
             api_base: stripe.uri(),
         },
         ..base
@@ -1333,6 +1334,7 @@ async fn billing_scenario(base: ServerConfig) {
         ))
         .and(body_string_contains("billing_address_collection=required"))
         .and(body_string_contains("tax_id_collection%5Benabled%5D=true"))
+        .and(body_string_contains("automatic_tax%5Benabled%5D=true"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
                 json!({"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"}),

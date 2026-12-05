@@ -82,6 +82,10 @@ struct Cli {
     /// The Astra Member price (`price_…`, US$10 a month, recurring).
     #[arg(long, env = "STRIPE_PRO_PRICE_ID")]
     stripe_pro_price_id: Option<String>,
+    /// Stripe Tax on Astra Member (Checkout and renewals). Only once the Stripe account's tax settings are complete.
+    /// Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off` from the environment.
+    #[arg(long, env = "STRIPE_AUTOMATIC_TAX", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
+    stripe_automatic_tax: bool,
     #[arg(
         long,
         env = "ASTRA_STRIPE_API_BASE",
@@ -156,6 +160,7 @@ async fn main() -> anyhow::Result<()> {
             secret_key: cli.stripe_secret_key,
             webhook_secret: cli.stripe_webhook_secret,
             pro_price_id: cli.stripe_pro_price_id,
+            automatic_tax: cli.stripe_automatic_tax,
             api_base: cli.stripe_api_base.trim_end_matches('/').into(),
         },
         allowed_origins: cli.allowed_origins.map(|s| {

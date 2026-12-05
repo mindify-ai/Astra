@@ -42,6 +42,9 @@ pub struct StripeConfig {
     pub webhook_secret: Option<String>,
     /// `STRIPE_PRO_PRICE_ID`: the Astra Member price (US$10 a month, recurring).
     pub pro_price_id: Option<String>,
+    /// `STRIPE_AUTOMATIC_TAX`: Stripe Tax calculates tax in Checkout and on every renewal invoice. Turn it on only
+    /// once the account's tax settings are complete (head office and registrations), or Checkout fails.
+    pub automatic_tax: bool,
     /// `https://api.stripe.com` (override: `ASTRA_STRIPE_API_BASE`).
     pub api_base: String,
 }
@@ -52,6 +55,7 @@ impl Default for StripeConfig {
             secret_key: None,
             webhook_secret: None,
             pro_price_id: None,
+            automatic_tax: false,
             api_base: "https://api.stripe.com".into(),
         }
     }
@@ -64,6 +68,7 @@ impl std::fmt::Debug for StripeConfig {
             .field("secret_key", &redacted(&self.secret_key))
             .field("webhook_secret", &redacted(&self.webhook_secret))
             .field("pro_price_id", &self.pro_price_id)
+            .field("automatic_tax", &self.automatic_tax)
             .field("api_base", &self.api_base)
             .finish()
     }
@@ -434,6 +439,10 @@ pub async fn checkout(
         ("billing_address_collection", "required".into()),
         ("tax_id_collection[enabled]", "true".into()),
     ];
+    if stripe.automatic_tax {
+        // Tax from the billing address; the subscription keeps it on for renewals.
+        form.push(("automatic_tax[enabled]", "true".into()));
+    }
     if let Some(customer) = current.and_then(|c| c.customer_id) {
         form.push(("customer", customer));
         // A returning customer: save what Checkout collects on them, so later invoices carry it too. Stripe
