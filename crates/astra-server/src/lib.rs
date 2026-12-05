@@ -1,4 +1,4 @@
-//! The Astra SaaS backend: identity, sync relay (per-workspace op log, replay, fan-out, command routing),
+//! The Astra SaaS backend: identity, shared workspaces (invites), sync relay (per-workspace op log, replay, fan-out, command routing),
 //! presence relay and node registry. It never stores or runs agents and never sees agent keys.
 //!
 //! Runtime contract (env): `PORT` (default 8080) or `ASTRA_BIND`; `DATABASE_URL` (unset → in-memory);
@@ -14,6 +14,7 @@ pub mod clerk;
 pub mod pg;
 pub mod ratelimit;
 pub mod remote;
+pub mod workspaces;
 pub mod ws;
 
 use std::net::SocketAddr;
@@ -186,7 +187,7 @@ pub async fn build_state(
             (
                 Arc::new(MemoryOpLog::new()),
                 None,
-                Directory::Memory(Mutex::new(Default::default())),
+                Directory::Memory(Mutex::new(auth::MemoryDirectory::default())),
                 billing::BillingStore::Memory(Mutex::new(Default::default())),
             )
         }
@@ -272,6 +273,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/clerk/handoff", post(clerk::handoff))
         .route("/v1/auth/clerk/begin", get(clerk::begin))
         .route("/v1/me", get(auth::me))
+        .route("/v1/workspaces", get(workspaces::list))
+        .route("/v1/workspaces/switch", post(workspaces::switch))
+        .route("/v1/invites", post(workspaces::create))
+        .route("/v1/invites/accept", post(workspaces::accept))
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))

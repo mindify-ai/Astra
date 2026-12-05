@@ -20,6 +20,7 @@ import {
   type State,
   type Telemetry,
   type TerminalHost,
+  type WorkspaceList,
 } from '@astra/client'
 import type { DesktopPlatform, MobilePlatform, WindowActions } from '@astra/ui'
 import {
@@ -173,6 +174,22 @@ export interface HostCapabilities {
    * from a phone, through the sync server (the desktop and mobile apps).
    */
   remoteAccess?: RemoteAccessHost
+  /** Shared workspaces on the sync server: invite teammates, join theirs, switch (signed in to a sync server). */
+  workspaces?: WorkspacesHost
+}
+
+/** Workspaces on the sync server you are signed in to: each person has their own, and can join others' by invite. */
+export interface WorkspacesHost {
+  list: () => Promise<WorkspaceList>
+  /** Reopens the app on another workspace you belong to. */
+  switchTo: (workspaceId: string) => Promise<void>
+  /**
+   * A link that lets whoever opens it join this workspace; with a mission, they also get that access to it.
+   * Rejects with a `WorkspaceError`.
+   */
+  invite: (missionId: string | null, access: 'steer' | 'watch' | null) => Promise<string>
+  /** Joins with a pasted invite link or code, then reopens the app on that workspace. */
+  join: (linkOrCode: string) => Promise<void>
 }
 
 /** Subscribing to Astra Pro and managing it, in Stripe's pages (the web app here, the browser on the desktop). */

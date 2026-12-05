@@ -6,6 +6,13 @@ import { HlcClock } from './hlc'
 import { Store } from './store'
 import type { TerminalHost } from './terminal'
 import type { Connectivity, Op, Person, Presence, Snapshot } from './types'
+import {
+  type Invite,
+  inviteLink,
+  WorkspaceError,
+  type WorkspaceErrorCode,
+  type WorkspaceList,
+} from './workspaces'
 
 /** The sync server this app signed in to, and as whom. */
 export interface DesktopAccount {
@@ -230,4 +237,27 @@ export const tauriGit: GitHost = {
   checkMerge: (root, branch, into) => gitInvoke('git_check_merge', { root, branch, into }),
   pullRequests: (root) => gitInvoke('git_pull_requests', { root }),
   createPullRequest: (root, draft) => gitInvoke('git_create_pull_request', { root, draft }),
+}
+
+const workspaceInvoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+  const { invoke } = await import('@tauri-apps/api/core')
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    const code = String(e)
+    const known: WorkspaceErrorCode[] = ['unauthorized', 'notMember', 'invalidInvite', 'badAccess', 'network']
+    throw new WorkspaceError(known.find((k) => k === code) ?? 'server')
+  }
+}
+
+/**
+ * Shared workspaces on the sync server the desktop app is signed in to. The shell makes the relay calls with
+ * the session token it keeps; switching and joining restart the app on that workspace.
+ */
+export const tauriWorkspaces = {
+  list: () => workspaceInvoke<WorkspaceList>('workspaces_list'),
+  switchTo: (workspaceId: string) => workspaceInvoke<void>('workspaces_switch', { workspaceId }),
+  invite: async (missionId: string | null, access: 'steer' | 'watch' | null) =>
+    inviteLink(await workspaceInvoke<Invite>('workspaces_invite', { missionId, access })),
+  join: (link: string) => workspaceInvoke<void>('workspaces_join', { link }),
 }

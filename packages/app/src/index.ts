@@ -9,6 +9,7 @@ export {
   useClient,
   usePlatform,
   useTelemetry,
+  type WorkspacesHost,
 } from './context'
 export { createAstraRouter } from './router'
 export { explain as explainSignInError, type MemberSignIn, SignIn, type SignInProps } from './screens/SignIn'

@@ -34,8 +34,8 @@ pub struct Claims {
 /// HS256 signer/verifier.
 #[derive(Clone)]
 pub struct Jwt {
-    enc: EncodingKey,
-    dec: DecodingKey,
+    pub(crate) enc: EncodingKey,
+    pub(crate) dec: DecodingKey,
 }
 
 impl Jwt {
@@ -150,14 +150,34 @@ fn error(status: StatusCode, code: &str) -> Response {
     (status, Json(json!({"error": code}))).into_response()
 }
 
-/// People known to the server.
+/// A workspace a person belongs to, with their role in it (`owner` of their personal workspace, `member` of one
+/// they joined with an invite).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceInfo {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+}
+
+/// The in-memory directory: people, workspace names, and who belongs where.
+#[derive(Default)]
+pub struct MemoryDirectory {
+    people: HashMap<String, Person>,
+    names: HashMap<String, String>,
+    /// `(person, workspace)` → role.
+    members: std::collections::BTreeMap<(String, String), String>,
+}
+
+/// People known to the server, and the workspaces they belong to.
 pub enum Directory {
-    Memory(Mutex<HashMap<String, (Person, String)>>),
+    Memory(Mutex<MemoryDirectory>),
     Postgres(sqlx::PgPool),
 }
 
 impl Directory {
-    /// Record a person; returns true when they were not known before.
+    /// Record a person as the owner of `workspace` (their personal one); returns true when they were not known
+    /// before.
     pub async fn upsert(
         &self,
         person: &Person,
@@ -168,8 +188,14 @@ impl Directory {
         match self {
             Directory::Memory(m) => {
                 let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
-                let new = !m.contains_key(&person.id);
-                m.insert(person.id.clone(), (person.clone(), workspace.to_string()));
+                let new = !m.people.contains_key(&person.id);
+                m.people.insert(person.id.clone(), person.clone());
+                m.names
+                    .entry(workspace.to_string())
+                    .or_insert_with(|| person.name.clone());
+                m.members
+                    .entry((person.id.clone(), workspace.to_string()))
+                    .or_insert_with(|| "owner".into());
                 Ok(new)
             }
             Directory::Postgres(pool) => {
@@ -196,28 +222,102 @@ impl Directory {
 
     /// The workspaces a person belongs to.
     pub async fn workspaces(&self, id: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .memberships(id)
+            .await?
+            .into_iter()
+            .map(|w| w.id)
+            .collect())
+    }
+
+    /// The workspaces a person belongs to, with names and roles, ordered by id.
+    pub async fn memberships(&self, id: &str) -> Result<Vec<WorkspaceInfo>, String> {
         match self {
-            Directory::Memory(m) => Ok(m
-                .lock()
-                .map_err(|_| "poisoned".to_string())?
-                .get(id)
-                .map(|(_, ws)| vec![ws.clone()])
-                .unwrap_or_default()),
-            Directory::Postgres(pool) => sqlx::query_as::<_, (String,)>(
-                "SELECT workspace_id FROM memberships WHERE person_id = $1 ORDER BY workspace_id",
+            Directory::Memory(m) => {
+                let m = m.lock().map_err(|_| "poisoned".to_string())?;
+                Ok(m.members
+                    .iter()
+                    .filter(|((p, _), _)| p == id)
+                    .map(|((_, ws), role)| WorkspaceInfo {
+                        id: ws.clone(),
+                        name: m.names.get(ws).cloned().unwrap_or_default(),
+                        role: role.clone(),
+                    })
+                    .collect())
+            }
+            Directory::Postgres(pool) => sqlx::query_as::<_, (String, String, String)>(
+                "SELECT m.workspace_id, w.name, m.role FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+                 WHERE m.person_id = $1 ORDER BY m.workspace_id",
             )
             .bind(id)
             .fetch_all(pool)
             .await
-            .map(|rows| rows.into_iter().map(|(w,)| w).collect())
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(id, name, role)| WorkspaceInfo { id, name, role })
+                    .collect()
+            })
             .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// The person's role in `workspace`, if they belong to it.
+    pub async fn role(&self, workspace: &str, person: &str) -> Result<Option<String>, String> {
+        match self {
+            Directory::Memory(m) => Ok(m
+                .lock()
+                .map_err(|_| "poisoned".to_string())?
+                .members
+                .get(&(person.to_string(), workspace.to_string()))
+                .cloned()),
+            Directory::Postgres(pool) => sqlx::query_as::<_, (String,)>(
+                "SELECT role FROM memberships WHERE workspace_id = $1 AND person_id = $2",
+            )
+            .bind(workspace)
+            .bind(person)
+            .fetch_optional(pool)
+            .await
+            .map(|r| r.map(|(role,)| role))
+            .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Adds `person` (already known) to `workspace` as a `member`; returns true when they were not in it before.
+    pub async fn add_member(&self, workspace: &str, person: &str) -> Result<bool, String> {
+        match self {
+            Directory::Memory(m) => {
+                let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
+                let key = (person.to_string(), workspace.to_string());
+                if m.members.contains_key(&key) {
+                    return Ok(false);
+                }
+                m.members.insert(key, "member".into());
+                Ok(true)
+            }
+            Directory::Postgres(pool) => {
+                sqlx::query("INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING")
+                    .bind(workspace)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                sqlx::query(
+                    "INSERT INTO memberships (workspace_id, person_id, role) VALUES ($1, $2, 'member')
+                     ON CONFLICT DO NOTHING",
+                )
+                .bind(workspace)
+                .bind(person)
+                .execute(pool)
+                .await
+                .map(|r| r.rows_affected() == 1)
+                .map_err(|e| e.to_string())
+            }
         }
     }
 
     /// Look a person up.
     pub async fn get(&self, id: &str) -> Option<Person> {
         match self {
-            Directory::Memory(m) => m.lock().ok()?.get(id).map(|(p, _)| p.clone()),
+            Directory::Memory(m) => m.lock().ok()?.people.get(id).cloned(),
             Directory::Postgres(pool) => {
                 let row: Option<(String, String, Option<String>)> =
                     sqlx::query_as("SELECT id, name, provider_id FROM people WHERE id = $1")
@@ -271,6 +371,15 @@ pub async fn sign_in(
         Ok(None) => {}
         Err(e) => tracing::warn!(error = %e, "billing lookup failed at sign-in"),
     }
+    issue_session(state, &person, workspace)
+}
+
+/// A session for `person` in `workspace` (the caller has checked they belong to it).
+pub fn issue_session(
+    state: &AppState,
+    person: &Person,
+    workspace: &str,
+) -> Result<Session, String> {
     let (token, claims) = state
         .jwt
         .issue(&person.id, workspace)
@@ -281,9 +390,18 @@ pub async fn sign_in(
     Ok(Session {
         token,
         workspace_id: workspace.into(),
-        person: person_json(&person),
+        person: person_json(person),
         expires_at,
     })
+}
+
+/// The claims of the `Authorization: Bearer` session token, if it is valid.
+pub fn bearer_claims(state: &AppState, headers: &HeaderMap) -> Option<Claims> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .and_then(|t| state.jwt.verify(t).ok())
 }
 
 /// A server-side HLC for ops the server emits.

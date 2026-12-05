@@ -1,4 +1,10 @@
-import { ASTRA_AGENT_ID, ASTRA_PRO, explainBillingError } from '@astra/client'
+import {
+  ASTRA_AGENT_ID,
+  ASTRA_PRO,
+  explainBillingError,
+  explainWorkspaceError,
+  type WorkspaceSummary,
+} from '@astra/client'
 import {
   Avatar,
   Button,
@@ -15,6 +21,7 @@ import {
   Spec,
   Status,
   TextArea,
+  TextInput,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -175,6 +182,132 @@ function AccountSection({ mobile }: { mobile?: boolean }) {
             Sign out
           </Button>
         ) : null}
+      </div>
+    </Section>
+  )
+}
+
+// ── Workspaces ─────────────────────────────────────────────────────────────
+
+/**
+ * The workspaces you belong to on the sync server: yours, and teammates' you joined with an invite link. Switching
+ * reopens the app on that workspace, synced live with everyone in it.
+ */
+function WorkspacesSection({ mobile }: { mobile?: boolean }) {
+  const s = useAstraState()
+  const host = useHost()
+  const telemetry = useTelemetry()
+  const workspaces = host.workspaces
+  const size = mobile ? 'touch' : 'sm'
+  const [list, setList] = useState<WorkspaceSummary[] | null>(null)
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<PlanNote | null>(null)
+  useEffect(() => {
+    if (!workspaces) return
+    let live = true
+    workspaces.list().then(
+      (r) => live && setList(r.workspaces),
+      (e: unknown) => live && setNote({ tone: 'danger', text: explainWorkspaceError(e) }),
+    )
+    return () => {
+      live = false
+    }
+  }, [workspaces])
+  if (!workspaces) return null
+  const copyInvite = () => {
+    setBusy(true)
+    setNote(null)
+    workspaces
+      .invite(null, null)
+      .then(async (link) => {
+        if (host.copy) await host.copy(link)
+        else await navigator.clipboard?.writeText(link)
+        telemetry.capture('workspace_invite_copied')
+        setNote({ tone: 'success', text: 'Invite link copied. It works for 7 days.' })
+      })
+      .catch((e: unknown) => setNote({ tone: 'danger', text: explainWorkspaceError(e) }))
+      .finally(() => setBusy(false))
+  }
+  const run = (what: 'switched' | 'joined', go: () => Promise<void>) => {
+    setBusy(true)
+    setNote(null)
+    go().then(
+      () => {
+        telemetry.capture(`workspace_${what}`)
+        setBusy(false)
+        if (what === 'joined') setLink('')
+      },
+      (e: unknown) => {
+        setBusy(false)
+        setNote({ tone: 'danger', text: explainWorkspaceError(e) })
+      },
+    )
+  }
+  return (
+    <Section id="workspaces" title="Workspaces">
+      <p className="m-0 text-ink-muted">
+        Everyone in a workspace syncs the same missions, live. Send a teammate an invite link to this
+        workspace, or paste one here to join theirs.
+      </p>
+      <ul className="m-0 list-none border-t border-line p-0">
+        {list === null ? (
+          <li className="flex min-h-12 items-center border-b border-line text-ink-muted">Loading…</li>
+        ) : (
+          list.map((w) => (
+            <li key={w.id} className="flex min-h-12 flex-wrap items-center gap-3 border-b border-line py-2">
+              <span className="flex min-w-0 grow flex-col">
+                <span className="font-medium">{w.name || w.id}</span>
+                <Spec>
+                  {w.role === 'owner' ? 'YOURS' : 'MEMBER'} · <span className="break-all">{w.id}</span>
+                </Spec>
+              </span>
+              {w.id === s.workspaceId ? (
+                <Status tone="success">Open</Status>
+              ) : (
+                <Button
+                  variant="outline"
+                  size={size}
+                  disabled={busy}
+                  onClick={() => run('switched', () => workspaces.switchTo(w.id))}
+                >
+                  Switch
+                </Button>
+              )}
+            </li>
+          ))
+        )}
+      </ul>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="outline" size={size} disabled={busy} onClick={copyInvite}>
+          Copy invite link
+        </Button>
+      </div>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (link.trim()) run('joined', () => workspaces.join(link))
+        }}
+      >
+        <Field label="Invite link" className="flex-[1_1_240px]">
+          {(id) => (
+            <TextInput
+              id={id}
+              size={size}
+              mono
+              placeholder="Paste an invite link"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+          )}
+        </Field>
+        <Button type="submit" size={size} disabled={busy || !link.trim()}>
+          Join
+        </Button>
+      </form>
+      <div role="status" className="min-h-5 text-[13px]">
+        {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
     </Section>
   )
@@ -598,6 +731,7 @@ function AboutSection() {
 
 const SECTIONS = [
   { id: 'account', label: 'Account' },
+  { id: 'workspaces', label: 'Workspaces', workspaces: true },
   { id: 'plan', label: ASTRA_PRO.name },
   { id: 'remote', label: 'Remote access', remote: 'offer' },
   { id: 'computers', label: 'Your computers', remote: 'view' },
@@ -613,7 +747,9 @@ export function Settings() {
   const host = useHost()
   // The web app opens your computers; a computer offers itself.
   const remote = host.remoteAccess ? (host.remoteAccess.viewerOnly ? 'view' : 'offer') : null
-  const sections = SECTIONS.filter((sec) => !sec.remote || sec.remote === remote)
+  const sections = SECTIONS.filter(
+    (sec) => (!sec.remote || sec.remote === remote) && (!sec.workspaces || host.workspaces),
+  )
   return (
     <Page header={<AppHeader nav={null} />}>
       <div className="flex min-w-0 grow gap-12 p-8">
@@ -645,6 +781,7 @@ export function Settings() {
             </p>
           </div>
           <AccountSection />
+          <WorkspacesSection />
           <PlanSection />
           {remote === 'view' ? <RemoteComputersSection /> : <RemoteAccessSection />}
           <AppearanceSection />
@@ -675,6 +812,7 @@ export function MobileSettings() {
       className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <AccountSection mobile />
+      <WorkspacesSection mobile />
       <RemoteComputersSection />
       <PlanSection mobile />
       <AppearanceSection />

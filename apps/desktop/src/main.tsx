@@ -18,6 +18,7 @@ import {
   tauriRemoteAccess,
   tauriSsh,
   tauriTerminal,
+  tauriWorkspaces,
 } from '@astra/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -143,6 +144,8 @@ function startNode() {
                 : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
+              // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).
+              workspaces: signedIn ? tauriWorkspaces : undefined,
               terminal: desktop ? tauriTerminal : undefined,
               files: desktop ? tauriFiles : undefined,
               git: desktop ? tauriGit : undefined,

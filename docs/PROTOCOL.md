@@ -231,6 +231,39 @@ returns to the local-only store.
 `workspaceId` that doesn't match the token's `ws` claim, gets `{t: "error", message: "unauthorized"}` and the
 socket is closed with code 4401. Clients then sign in again.
 
+## Shared workspaces (relay HTTP API)
+
+Signing in opens your own workspace (`ws-gh-<login>`, `ws-ck-<id>`; everyone signed in with dev auth shares
+`ws-dev`). Teammates work in one workspace by invitation: a member makes an invite link, the teammate opens it and
+signs in, and the relay makes them a `member` of that workspace and gives them a session for it. Their clients
+then sync the same op log as everyone else in it, live (replay from the cursor, then fan-out, presence).
+
+| Request                                                                             | Response                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/workspaces` (bearer token)                                                 | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401`             |
+| `POST /v1/workspaces/switch` `{workspaceId}` (bearer token)                         | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                                         |
+| `POST /v1/invites` `{missionId: string\|null, access: steer\|watch\|null}` (bearer) | `200 {code, url: string\|null, workspaceId, expiresAt}` for the token's workspace; `400 {error: "badAccess"}`; `403 notMember`; `401` |
+| `POST /v1/invites/accept` `{code}` (bearer token)                                   | `200 {session, joined}`; `400 {error: "invalidInvite"}` (unknown, forged, expired, or its sender left); `401`                         |
+
+- **Invite codes** are HS256 JWTs signed with the session secret under their own audience (`astra-invite`), so a
+  code never passes for a session token or the reverse. They hold the workspace (`ws`), the inviter (`by`), an
+  optional `mission` and `access` (default `steer` with a mission; `owner` can't be given), a nonce and a 7-day
+  `exp`. They are not stored: anyone holding one can join until it expires, so share it like a password.
+- `url` is the web app's join link, `<ASTRA_WEB_URL or the first allowed origin>/?astraInvite=<code>`, or `null`
+  when the relay knows neither; apps then share the bare code. Apps accept a pasted join link, an
+  `astra://join?invite=<code>` link or the code itself.
+- **Accepting.** The first time, the relay adds the person to `memberships` (role `member`) and appends, as
+  `server`, the person's `person` entity and, when the invite names a mission, their
+  `membership {id: "<missionId>:<personId>", access}`; their `plan` follows as at sign-in. Accepting again (or an
+  invite to a workspace you're already in) only issues the session (`joined: false`). Nothing is written for the
+  mission when an existing member accepts, so an owner's own membership is never overwritten.
+- **Sessions are per workspace.** A token's `ws` claim must match the `hello`'s `workspaceId` (see "Sync
+  authentication"); `switch` trades a session for one in another workspace you belong to. The web app remembers
+  the workspace each person last had open and switches back to it after signing in. The desktop app makes these
+  calls from its Rust shell with the token it keeps (`workspaces_*` commands) and restarts on the new workspace,
+  in that workspace's own store. A runner node (`astrad --token`) serving a shared workspace takes a session
+  for that workspace.
+
 ## Billing (Astra Pro, relay HTTP API)
 
 Astra Pro is $30 a month through Stripe. It turns the Astra agent (`a-astra`) on by default. The relay holds
