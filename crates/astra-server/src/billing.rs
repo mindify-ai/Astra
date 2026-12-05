@@ -429,9 +429,17 @@ pub async fn checkout(
         ("subscription_data[metadata][astra_person]", me.clone()),
         ("success_url", success),
         ("cancel_url", cancel),
+        // Stripe emails an invoice and receipt for every payment (Dashboard → Settings → Customer emails), so
+        // collect what an invoice needs: the billing address, and a tax ID for people who buy as a business.
+        ("billing_address_collection", "required".into()),
+        ("tax_id_collection[enabled]", "true".into()),
     ];
     if let Some(customer) = current.and_then(|c| c.customer_id) {
         form.push(("customer", customer));
+        // A returning customer: save what Checkout collects on them, so later invoices carry it too. Stripe
+        // needs `name` saved to collect a tax ID from an existing customer.
+        form.push(("customer_update[address]", "auto".into()));
+        form.push(("customer_update[name]", "auto".into()));
     }
     match stripe_post(&state, "/v1/checkout/sessions", &form).await {
         Ok(v) => match v["url"].as_str() {

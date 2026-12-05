@@ -281,6 +281,11 @@ nothing else is gated, and it does not turn any agent on. The wire names (`pro`,
 - `returnUrl` follows the redirect flow's rule (an allowed origin, or loopback). Stripe comes back to it with
   `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
   person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
+- **Invoices.** Checkout requires a billing address and offers a tax ID field (`billing_address_collection=required`,
+  `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
+  (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the
+  account's customer emails turned on (Dashboard → Settings → Customer emails: successful payments; Billing →
+  Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal.
 - **Webhook.** `Stripe-Signature` must carry `t` within five minutes and a `v1` HMAC-SHA256 of `"<t>.<raw body>"`
   with the signing secret. Handled events: `checkout.session.completed` (links the customer to the person, then
   reads the subscription) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is
