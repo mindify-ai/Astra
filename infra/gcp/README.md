@@ -46,10 +46,10 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 
 Set only `domain` (for example `goastra.cloud.run`) and one hostname serves everything:
 
-| Path                             | Goes to                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------ |
-| `/v1/*`, `/healthz`, `/readyz`   | the relay: sync socket, sign-in, invites, Astra Member billing, remote   |
-| everything else                  | the web app (bucket + CDN, SPA fallback)                                 |
+| Path                           | Goes to                                                                |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `/v1/*`, `/healthz`, `/readyz` | the relay: sync socket, sign-in, invites, Astra Member billing, remote |
+| everything else                | the web app (bucket + CDN, SPA fallback)                               |
 
 The web app and the relay then share an origin, so the web app's service worker already leaves `/v1/` alone. Set
 `web_domain` and `sync_domain` to split them across two hostnames instead.
