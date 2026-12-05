@@ -22,9 +22,11 @@ variable "name" {
 
 variable "domain" {
   description = <<-EOT
-    The custom domain Astra is served on, e.g. goastra.cloud.run. With only this set, one hostname serves
+    The custom domain Astra is served on, e.g. astra.example.com. With only this set, one hostname serves
     everything: the web app at its root and the relay at /v1/*, /healthz and /readyz (path routing on the load
     balancer). Set web_domain or sync_domain to split them across hostnames instead.
+    A Cloud Run custom URL (NAME.cloud.run, e.g. goastra.cloud.run) maps straight to the relay, which then serves
+    the web app itself: no load balancer, certificate or DNS. It must be the one domain, with no DNS settings.
   EOT
   type        = string
   default     = ""
@@ -50,6 +52,14 @@ variable "sync_domain" {
   description = "Hostname for the sync relay (WebSocket), e.g. sync.example.com. Empty: the web app's hostname, with the relay under /v1."
   type        = string
   default     = ""
+
+  validation {
+    condition = !(
+      (endswith(var.sync_domain, ".cloud.run") || endswith(coalesce(var.web_domain, var.domain, "-"), ".cloud.run")) &&
+      var.sync_domain != "" && var.sync_domain != coalesce(var.web_domain, var.domain, "-")
+    )
+    error_message = "A *.cloud.run custom URL serves both the web app and the relay: use it as the one domain, not split."
+  }
 }
 
 variable "dns_zone_name" {
@@ -70,6 +80,11 @@ variable "create_dns_zone" {
     condition     = !(var.create_dns_zone && var.dns_zone_name != "")
     error_message = "Use either create_dns_zone or dns_zone_name, not both."
   }
+
+  validation {
+    condition     = !((var.create_dns_zone || var.dns_zone_name != "") && endswith(coalesce(var.web_domain, var.domain, "-"), ".cloud.run"))
+    error_message = "A *.cloud.run custom URL is answered by Google: leave create_dns_zone and dns_zone_name unset."
+  }
 }
 
 variable "github_repository" {
@@ -82,6 +97,15 @@ variable "github_deploy_ref" {
   description = "Git ref allowed to deploy (empty allows any ref of the repository)."
   type        = string
   default     = "refs/heads/main"
+}
+
+variable "relay_service_name" {
+  description = <<-EOT
+    The relay's Cloud Run service name. Empty: <name>-relay. Set it to adopt a service that already holds a
+    *.cloud.run custom URL: the URL can't move between services without being released (run_url.tf).
+  EOT
+  type        = string
+  default     = ""
 }
 
 variable "relay_image" {
@@ -211,7 +235,7 @@ variable "db_disk_gb" {
 }
 
 variable "rate_limit_per_minute" {
-  description = "Requests per minute allowed from one IP before Cloud Armor throttles it."
+  description = "Requests per minute allowed from one IP before Cloud Armor throttles it (behind the load balancer; the relay also limits each IP itself)."
   type        = number
   default     = 600
 }

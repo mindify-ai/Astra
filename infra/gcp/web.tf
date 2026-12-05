@@ -1,6 +1,8 @@
 # The web SaaS (apps/web): a static PWA in a bucket, served through the load balancer with Cloud CDN.
 
 resource "google_storage_bucket" "web" {
+  count = local.use_lb ? 1 : 0
+
   name                        = "${var.project_id}-${var.name}-web"
   location                    = upper(var.region)
   storage_class               = "STANDARD"
@@ -24,14 +26,18 @@ resource "google_storage_bucket" "web" {
 
 # Objects are public: the app shell and hashed assets contain no data. All data flows through the relay.
 resource "google_storage_bucket_iam_member" "web_public" {
-  bucket = google_storage_bucket.web.name
+  count = local.use_lb ? 1 : 0
+
+  bucket = google_storage_bucket.web[0].name
   role   = "roles/storage.objectViewer"
   member = "allUsers"
 }
 
 resource "google_compute_backend_bucket" "web" {
+  count = local.use_lb ? 1 : 0
+
   name        = "${var.name}-web"
-  bucket_name = google_storage_bucket.web.name
+  bucket_name = google_storage_bucket.web[0].name
   enable_cdn  = true
 
   cdn_policy {

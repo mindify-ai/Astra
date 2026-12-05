@@ -13,8 +13,16 @@ locals {
   # Relay paths when it shares the web app's hostname. Everything else is the web app.
   relay_paths = ["/v1/*", "/healthz", "/readyz"]
 
-  services = concat(var.create_dns_zone || var.dns_zone_name != "" ? ["dns.googleapis.com"] : [], [
+  # A *.cloud.run custom URL maps straight to one Cloud Run service (run_url.tf); it can't sit behind a load
+  # balancer or be delegated. There the relay is all of Astra: it serves the web app too (ASTRA_WEB_DIR in its
+  # image), and there is no load balancer, certificate, DNS zone or web bucket. Any other domain uses them.
+  cloud_run_url = local.single_host && endswith(local.web_domain, ".cloud.run")
+  relay_service = var.relay_service_name != "" ? var.relay_service_name : "${var.name}-relay"
+  use_lb        = !local.cloud_run_url
+
+  services = concat(local.use_lb && (var.create_dns_zone || var.dns_zone_name != "") ? ["dns.googleapis.com"] : [], [
     "artifactregistry.googleapis.com",
+    "cloudbuild.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",

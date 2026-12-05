@@ -1,0 +1,30 @@
+# The relay image (crates/astra-server/Dockerfile, with the web app inside) on Cloud Build. From the repository root:
+#   gcloud builds submit --region "$GCP_REGION" --config infra/gcp/cloudbuild.relay.yaml \
+#     --service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA" \
+#     --gcs-source-staging-dir "gs://$GCP_BUILD_BUCKET/source" \
+#     --substitutions "_IMAGE=$GCP_IMAGE_REPO/astra-server:$(git rev-parse HEAD),_RELAY_URL=$ASTRA_RELAY_URL,_CLERK_PUBLISHABLE_KEY=…" .
+# Values come from `terraform output github_actions_variables` and `terraform output image_build_args`; none is a
+# secret (a Clerk publishable key is public).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args:
+      - build
+      - -f
+      - crates/astra-server/Dockerfile
+      - --build-arg
+      - VITE_ASTRA_RELAY_URL=${_RELAY_URL}
+      - --build-arg
+      - VITE_CLERK_PUBLISHABLE_KEY=${_CLERK_PUBLISHABLE_KEY}
+      - -t
+      - ${_IMAGE}
+      - .
+images: ["${_IMAGE}"]
+substitutions:
+  _RELAY_URL: ""
+  _CLERK_PUBLISHABLE_KEY: ""
+options:
+  machineType: E2_HIGHCPU_32
+  # The build runs as its own service account (GCP_BUILD_SA), so logs go to Cloud Logging only.
+  logging: CLOUD_LOGGING_ONLY
+timeout: 3600s

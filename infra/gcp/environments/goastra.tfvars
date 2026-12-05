@@ -3,8 +3,12 @@
 # terraform.tfvars (git-ignored) still sets project_id, and the Stripe keys come from the environment:
 #   export TF_VAR_stripe_secret_key='rk_live_…' TF_VAR_stripe_webhook_secret='whsec_…'
 
-domain          = "goastra.cloud.run"
-create_dns_zone = true
+# A Cloud Run custom URL: Google answers for it and sends it straight to the relay, which serves the web app too.
+# No load balancer, certificate or DNS zone (run_url.tf).
+domain = "goastra.cloud.run"
+# The service goastra.cloud.run is mapped to. A custom URL can't move between services without being released, so
+# the relay runs as the service that holds it.
+relay_service_name = "astra-cloud-service"
 
 # Astra Member in Stripe (Mindify AI Inc., live mode). The webhook endpoint (we_1UjBcmJhtf8ntAD88LK86N8b) already
 # sends its six events to https://goastra.cloud.run/v1/billing/webhook; its signing secret is the whsec_ above.

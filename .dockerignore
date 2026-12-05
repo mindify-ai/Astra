@@ -1,7 +1,19 @@
-# Only the Rust workspace and fixtures go into server images.
+# Build context for crates/astra-server/Dockerfile: the Rust workspace, fixtures, and the web app it serves.
+# (apps/web/Dockerfile has its own, apps/web/Dockerfile.dockerignore.)
 *
 !Cargo.toml
 !Cargo.lock
 !crates/
 !fixtures/
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/web/
+!apps/desktop/package.json
+!packages/
 crates/**/target
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report

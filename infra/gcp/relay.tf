@@ -1,6 +1,7 @@
 # The sync relay (crates/astra-server) on Cloud Run.
 # Long-lived WebSockets: 60-minute request timeout (clients reconnect with backoff), always-allocated CPU so
-# keepalive pings run, session affinity, and ingress only through the load balancer.
+# keepalive pings run, session affinity. Ingress only through the load balancer, except with a *.cloud.run custom
+# URL, which reaches the service directly (the relay rate-limits each IP itself either way).
 
 resource "google_service_account" "relay" {
   account_id   = "${var.name}-relay"
@@ -43,9 +44,9 @@ resource "google_project_iam_member" "relay" {
 }
 
 resource "google_cloud_run_v2_service" "relay" {
-  name                 = "${var.name}-relay"
+  name                 = local.relay_service
   location             = var.region
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  ingress              = local.use_lb ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" : "INGRESS_TRAFFIC_ALL"
   deletion_protection  = var.deletion_protection
   invoker_iam_disabled = true # public endpoint; the relay authenticates every connection with its own JWT
   labels               = local.labels
@@ -178,6 +179,8 @@ resource "google_cloud_run_v2_service" "relay" {
           STRIPE_PRO_PRICE_ID            = var.stripe_pro_price_id
           STRIPE_AUTOMATIC_TAX           = var.stripe_automatic_tax ? "true" : ""
           STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
+          # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
+          ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }
         content {
           name  = env.key

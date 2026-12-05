@@ -61,20 +61,73 @@ resource "google_service_account_iam_member" "deployer_act_as_relay" {
 
 # Upload the web build.
 resource "google_storage_bucket_iam_member" "deployer" {
-  bucket = google_storage_bucket.web.name
+  count = local.use_lb ? 1 : 0
+
+  bucket = google_storage_bucket.web[0].name
   role   = "roles/storage.objectAdmin"
   member = google_service_account.deployer.member
 }
 
 # Invalidate the CDN after a web deploy — nothing else on the load balancer.
 resource "google_project_iam_custom_role" "cdn_invalidator" {
+  count = local.use_lb ? 1 : 0
+
   role_id     = replace("${var.name}_cdn_invalidator", "-", "_")
   title       = "Astra CDN invalidator"
   permissions = ["compute.urlMaps.get", "compute.urlMaps.invalidateCache", "compute.globalOperations.get"]
 }
 
 resource "google_project_iam_member" "deployer_cdn" {
+  count = local.use_lb ? 1 : 0
+
   project = var.project_id
-  role    = google_project_iam_custom_role.cdn_invalidator.id
+  role    = google_project_iam_custom_role.cdn_invalidator[0].id
   member  = google_service_account.deployer.member
+}
+
+# Image builds on Cloud Build, as their own account rather than the project's default compute account: it reads
+# the uploaded source from its own bucket, pushes to the registry and writes build logs, nothing else.
+#   gcloud builds submit --config infra/gcp/cloudbuild.relay.yaml --service-account <GCP_BUILD_SA> \
+#     --gcs-source-staging-dir gs://<GCP_BUILD_BUCKET>/source …   (docs/DEPLOY-GCP.md)
+resource "google_service_account" "builder" {
+  account_id   = "${var.name}-builder"
+  display_name = "Astra image builds (Cloud Build)"
+}
+
+resource "google_storage_bucket" "build" {
+  name                        = "${var.project_id}-${var.name}-build"
+  location                    = upper(var.region)
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = true
+  labels                      = local.labels
+
+  # Uploaded sources are only needed while a build runs.
+  lifecycle_rule {
+    condition {
+      age = 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
+}
+
+resource "google_storage_bucket_iam_member" "builder_source" {
+  bucket = google_storage_bucket.build.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.builder.member
+}
+
+resource "google_artifact_registry_repository_iam_member" "builder" {
+  repository = google_artifact_registry_repository.this.name
+  location   = google_artifact_registry_repository.this.location
+  role       = "roles/artifactregistry.writer"
+  member     = google_service_account.builder.member
+}
+
+resource "google_project_iam_member" "builder_logs" {
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = google_service_account.builder.member
 }

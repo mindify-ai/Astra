@@ -2,9 +2,10 @@
 # - dns_zone_name: A records in an existing Cloud DNS zone;
 # - create_dns_zone: a new public zone for the domain, then delegate it with output `dns_name_servers`;
 # - neither: point every hostname at output `load_balancer_ip` wherever the domain's DNS lives.
+# A *.cloud.run custom URL needs none of this: Google answers for it (run_url.tf).
 
 resource "google_dns_managed_zone" "this" {
-  count       = var.create_dns_zone ? 1 : 0
+  count       = local.use_lb && var.create_dns_zone ? 1 : 0
   name        = "${var.name}-${substr(sha1(local.web_domain), 0, 6)}"
   dns_name    = "${local.web_domain}."
   description = "Astra: ${local.web_domain}"
@@ -26,17 +27,17 @@ locals {
 }
 
 resource "google_dns_record_set" "this" {
-  for_each     = var.create_dns_zone || var.dns_zone_name != "" ? toset(local.dns_hosts) : toset([])
+  for_each     = local.use_lb && (var.create_dns_zone || var.dns_zone_name != "") ? toset(local.dns_hosts) : toset([])
   managed_zone = local.dns_zone
   name         = "${each.value}."
   type         = "A"
   ttl          = 300
-  rrdatas      = [google_compute_global_address.lb.address]
+  rrdatas      = [google_compute_global_address.lb[0].address]
 }
 
 # Only Google may issue certificates for the domain (the load balancer's managed certificate).
 resource "google_dns_record_set" "caa" {
-  count        = var.create_dns_zone ? 1 : 0
+  count        = local.use_lb && var.create_dns_zone ? 1 : 0
   managed_zone = local.dns_zone
   name         = "${local.web_domain}."
   type         = "CAA"

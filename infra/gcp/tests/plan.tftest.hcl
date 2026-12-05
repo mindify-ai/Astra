@@ -63,7 +63,7 @@ run "secure_defaults" {
     error_message = "Only main may deploy by default."
   }
   assert {
-    condition     = toset(google_compute_managed_ssl_certificate.this.managed[0].domains) == toset(["app.example.com", "sync.example.com"])
+    condition     = toset(google_compute_managed_ssl_certificate.this[0].managed[0].domains) == toset(["app.example.com", "sync.example.com"])
     error_message = "One certificate covers both domains."
   }
   assert {
@@ -87,7 +87,7 @@ run "secure_defaults" {
     error_message = "The relay must know its public URL for the GitHub callback."
   }
   assert {
-    condition     = one(google_compute_url_map.https.host_rule).hosts == toset(["sync.example.com"]) && length(one(google_compute_url_map.https.path_matcher).path_rule) == 0
+    condition     = one(google_compute_url_map.https[0].host_rule).hosts == toset(["sync.example.com"]) && length(one(google_compute_url_map.https[0].path_matcher).path_rule) == 0
     error_message = "With two hostnames, everything on the sync hostname is the relay."
   }
   assert {
@@ -103,11 +103,11 @@ run "secure_defaults" {
     error_message = "Developer sign-in (ASTRA_DEV_AUTH) must never be set on the deployed relay."
   }
   assert {
-    condition     = contains(google_compute_backend_bucket.web.custom_response_headers, "X-Frame-Options: DENY") && contains(google_compute_backend_bucket.web.custom_response_headers, "Content-Security-Policy: frame-ancestors 'none'")
+    condition     = contains(google_compute_backend_bucket.web[0].custom_response_headers, "X-Frame-Options: DENY") && contains(google_compute_backend_bucket.web[0].custom_response_headers, "Content-Security-Policy: frame-ancestors 'none'")
     error_message = "No other site may frame the web app."
   }
   assert {
-    condition     = contains(google_compute_backend_bucket.web.custom_response_headers, "Strict-Transport-Security: max-age=31536000; includeSubDomains")
+    condition     = contains(google_compute_backend_bucket.web[0].custom_response_headers, "Strict-Transport-Security: max-age=31536000; includeSubDomains")
     error_message = "The web app must send HSTS."
   }
 }
@@ -230,34 +230,34 @@ run "one_custom_domain" {
   command = plan
 
   variables {
-    domain          = "goastra.cloud.run"
+    domain          = "astra.example.com"
     web_domain      = ""
     sync_domain     = ""
     create_dns_zone = true
   }
 
   assert {
-    condition     = google_compute_managed_ssl_certificate.this.managed[0].domains == tolist(["goastra.cloud.run"])
+    condition     = google_compute_managed_ssl_certificate.this[0].managed[0].domains == tolist(["astra.example.com"])
     error_message = "One hostname, one certificate domain."
   }
   assert {
-    condition     = length(google_compute_url_map.https.host_rule) == 1 && one(google_compute_url_map.https.host_rule).hosts == toset(["goastra.cloud.run"])
+    condition     = length(google_compute_url_map.https[0].host_rule) == 1 && one(google_compute_url_map.https[0].host_rule).hosts == toset(["astra.example.com"])
     error_message = "The custom domain is the only host rule."
   }
   assert {
-    condition     = toset(one(one(google_compute_url_map.https.path_matcher).path_rule).paths) == toset(["/v1/*", "/healthz", "/readyz"])
+    condition     = toset(one(one(google_compute_url_map.https[0].path_matcher).path_rule).paths) == toset(["/v1/*", "/healthz", "/readyz"])
     error_message = "The relay's API, sync socket and health checks are path-routed to it on the shared hostname."
   }
   assert {
-    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["ASTRA_ALLOWED_ORIGINS", "ASTRA_PUBLIC_URL", "ASTRA_WEB_URL"], e.name) && e.value == "https://goastra.cloud.run"]) == 3
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["ASTRA_ALLOWED_ORIGINS", "ASTRA_PUBLIC_URL", "ASTRA_WEB_URL"], e.name) && e.value == "https://astra.example.com"]) == 3
     error_message = "Origins, the relay's public URL and the web URL (invites, billing returns) are all the custom domain."
   }
   assert {
-    condition     = google_dns_managed_zone.this[0].dns_name == "goastra.cloud.run." && google_dns_managed_zone.this[0].visibility == "public"
+    condition     = google_dns_managed_zone.this[0].dns_name == "astra.example.com." && google_dns_managed_zone.this[0].visibility == "public"
     error_message = "create_dns_zone makes a public zone for the domain."
   }
   assert {
-    condition     = keys(google_dns_record_set.this) == ["goastra.cloud.run"] && google_dns_record_set.this["goastra.cloud.run"].type == "A"
+    condition     = keys(google_dns_record_set.this) == ["astra.example.com"] && google_dns_record_set.this["astra.example.com"].type == "A"
     error_message = "The domain gets an A record (to the load balancer)."
   }
   assert {
@@ -265,13 +265,77 @@ run "one_custom_domain" {
     error_message = "Only the managed certificate's CAs may issue for the domain."
   }
   assert {
-    condition     = output.relay_url == "https://goastra.cloud.run" && output.member_setup.stripe_webhook_url == "https://goastra.cloud.run/v1/billing/webhook"
-    error_message = "The web app and Stripe reach the relay on the custom domain."
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PROXY_HOPS" && e.value == "2"]) == 1
+    error_message = "Behind the load balancer, the rate limiter skips the balancer's own X-Forwarded-For entry."
+  }
+}
+
+# A Cloud Run custom URL: straight to the relay, which serves the web app; no load balancer, certificate or DNS.
+run "cloud_run_custom_url" {
+  command = plan
+
+  variables {
+    domain      = "goastra.cloud.run"
+    web_domain  = ""
+    sync_domain = ""
+  }
+
+  assert {
+    condition     = output.cloud_run_url.url == "https://goastra.cloud.run" && output.cloud_run_url.service == "astra-relay"
+    error_message = "The custom URL is reported with the service its mapping must point at."
   }
   assert {
-    condition     = output.member_setup.github_oauth_callback_url == "https://goastra.cloud.run/v1/auth/redirect/callback"
-    error_message = "GitHub's callback is on the custom domain."
+    condition     = google_cloud_run_v2_service.relay.ingress == "INGRESS_TRAFFIC_ALL"
+    error_message = "A custom URL reaches the service directly, so ingress is open (the relay rate-limits each IP)."
   }
+  assert {
+    condition     = length(google_compute_global_address.lb) == 0 && length(google_compute_url_map.https) == 0 && length(google_compute_managed_ssl_certificate.this) == 0 && length(google_compute_backend_service.relay) == 0
+    error_message = "No load balancer or certificate: Google answers for the name."
+  }
+  assert {
+    condition     = length(google_storage_bucket.web) == 0 && length(google_compute_backend_bucket.web) == 0
+    error_message = "No web bucket: the relay image carries the web app."
+  }
+  assert {
+    condition     = length(google_dns_managed_zone.this) == 0 && length(google_dns_record_set.this) == 0
+    error_message = "No DNS: the name is Google's to answer."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PROXY_HOPS"]) == 0
+    error_message = "Cloud Run directly: one X-Forwarded-For hop, the relay's default."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["ASTRA_ALLOWED_ORIGINS", "ASTRA_PUBLIC_URL", "ASTRA_WEB_URL"], e.name) && e.value == "https://goastra.cloud.run"]) == 3
+    error_message = "Origins, the relay's public URL and the web URL are all the custom URL."
+  }
+  assert {
+    condition     = output.relay_url == "https://goastra.cloud.run" && output.member_setup.github_oauth_callback_url == "https://goastra.cloud.run/v1/auth/redirect/callback"
+    error_message = "The web app, desktop and GitHub reach the relay on the custom URL."
+  }
+  assert {
+    condition     = output.load_balancer_ip == null && output.web_bucket == null && output.image_build_args.VITE_ASTRA_RELAY_URL == "https://goastra.cloud.run"
+    error_message = "Outputs describe a deployment without a load balancer, and the image's web build points at the custom URL."
+  }
+}
+
+run "cloud_run_custom_url_takes_no_dns" {
+  command = plan
+  variables {
+    domain          = "goastra.cloud.run"
+    web_domain      = ""
+    sync_domain     = ""
+    create_dns_zone = true
+  }
+  expect_failures = [var.create_dns_zone]
+}
+
+run "cloud_run_custom_url_is_not_split" {
+  command = plan
+  variables {
+    web_domain  = "app.example.com"
+    sync_domain = "goastra.cloud.run"
+  }
+  expect_failures = [var.sync_domain]
 }
 
 # The values in environments/goastra.tfvars, with stand-in keys.
@@ -282,20 +346,24 @@ run "goastra_deployment" {
     domain                         = "goastra.cloud.run"
     web_domain                     = ""
     sync_domain                    = ""
-    create_dns_zone                = true
     stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC"
     stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"
     stripe_secret_key              = "not-a-real-secret"
     stripe_webhook_secret          = "not-a-real-secret-either"
+    relay_service_name             = "astra-cloud-service"
   }
 
   assert {
     condition     = output.member_setup.member_billing_enabled && output.member_setup.stripe_webhook_url == "https://goastra.cloud.run/v1/billing/webhook"
-    error_message = "Astra Member is on, with Stripe's webhook on the custom domain."
+    error_message = "Astra Member is on, with Stripe's webhook on the custom URL."
   }
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION_ID"], e.name)]) == 2
     error_message = "The relay gets the price and the portal configuration."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.relay.name == "astra-cloud-service" && google_cloud_run_v2_service.relay.ingress == "INGRESS_TRAFFIC_ALL"
+    error_message = "The relay is the service goastra.cloud.run is mapped to, open to it."
   }
 }
 
