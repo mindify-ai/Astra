@@ -136,7 +136,9 @@ now.
   $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
-  its old name). Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+  its old name). If the Stripe account sells other products, also set `STRIPE_PORTAL_CONFIGURATION` to a
+  billing portal configuration (`bpc_…`) made for Astra Member, so MANAGE BILLING doesn't open the account's
+  default portal. Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
   --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).

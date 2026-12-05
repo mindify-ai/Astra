@@ -1286,6 +1286,7 @@ async fn billing_scenario(base: ServerConfig) {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            portal_configuration: Some("bpc_astra".into()),
             api_base: stripe.uri(),
         },
         ..base
@@ -1426,6 +1427,7 @@ async fn billing_scenario(base: ServerConfig) {
     Mock::given(method("POST"))
         .and(path("/v1/billing_portal/sessions"))
         .and(body_string_contains("customer=cus_1"))
+        .and(body_string_contains("configuration=bpc_astra"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"url": "https://billing.stripe.com/p/session/1"})),

@@ -42,6 +42,9 @@ pub struct StripeConfig {
     pub webhook_secret: Option<String>,
     /// `STRIPE_PRO_PRICE_ID`: the Astra Member price (US$10 a month, recurring).
     pub pro_price_id: Option<String>,
+    /// `STRIPE_PORTAL_CONFIGURATION` (`bpc_…`): the billing portal configuration to open. Unset: the Stripe
+    /// account's default portal, which an account selling other products may have set up for them.
+    pub portal_configuration: Option<String>,
     /// `https://api.stripe.com` (override: `ASTRA_STRIPE_API_BASE`).
     pub api_base: String,
 }
@@ -52,6 +55,7 @@ impl Default for StripeConfig {
             secret_key: None,
             webhook_secret: None,
             pro_price_id: None,
+            portal_configuration: None,
             api_base: "https://api.stripe.com".into(),
         }
     }
@@ -64,6 +68,7 @@ impl std::fmt::Debug for StripeConfig {
             .field("secret_key", &redacted(&self.secret_key))
             .field("webhook_secret", &redacted(&self.webhook_secret))
             .field("pro_price_id", &self.pro_price_id)
+            .field("portal_configuration", &self.portal_configuration)
             .field("api_base", &self.api_base)
             .finish()
     }
@@ -82,6 +87,9 @@ impl StripeConfig {
     }
     fn price(&self) -> Option<&str> {
         set(&self.pro_price_id)
+    }
+    fn portal(&self) -> Option<&str> {
+        set(&self.portal_configuration)
     }
     /// True when people can subscribe (a secret key and the Pro price).
     pub fn checkout_ready(&self) -> bool {
@@ -470,7 +478,10 @@ pub async fn portal(
     let Some(customer) = customer else {
         return error(StatusCode::NOT_FOUND, "noSubscription");
     };
-    let form = [("customer", customer), ("return_url", req.return_url)];
+    let mut form = vec![("customer", customer), ("return_url", req.return_url)];
+    if let Some(configuration) = state.config.stripe.portal() {
+        form.push(("configuration", configuration.to_string()));
+    }
     match stripe_post(&state, "/v1/billing_portal/sessions", &form).await {
         Ok(v) => match v["url"].as_str() {
             Some(url) => Json(json!({"url": url})).into_response(),

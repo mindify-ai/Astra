@@ -6,7 +6,7 @@
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
 //! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
 //! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`,
-//! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `RUST_LOG`; `ASTRA_LOG_FORMAT=json`.
+//! `STRIPE_PORTAL_CONFIGURATION`, `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `RUST_LOG`; `ASTRA_LOG_FORMAT=json`.
 
 pub mod auth;
 pub mod billing;

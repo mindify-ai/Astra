@@ -176,6 +176,8 @@ resource "google_cloud_run_v2_service" "relay" {
           GITLAB_CLIENT_ID      = var.gitlab_oauth_client_id
           CLERK_PUBLISHABLE_KEY = var.clerk_publishable_key
           STRIPE_PRO_PRICE_ID   = var.stripe_pro_price_id
+          # Only with the Stripe keys: a portal setting alone is meaningless.
+          STRIPE_PORTAL_CONFIGURATION = length(local.stripe_secrets) > 0 ? var.stripe_portal_configuration_id : ""
         } : k => v if v != "" }
         content {
           name  = env.key

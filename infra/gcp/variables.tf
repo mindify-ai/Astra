@@ -161,6 +161,22 @@ variable "stripe_pro_price_id" {
   description = "The Astra Member price in Stripe (price_…): US$10 a month, recurring."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.stripe_pro_price_id == "" || startswith(var.stripe_pro_price_id, "price_")
+    error_message = "A Stripe price id starts with price_."
+  }
+}
+
+variable "stripe_portal_configuration_id" {
+  description = "Stripe billing portal configuration (bpc_…) for Astra Member's MANAGE BILLING. Empty: the Stripe account's default portal. Set it when the account sells other products."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.stripe_portal_configuration_id == "" || startswith(var.stripe_portal_configuration_id, "bpc_")
+    error_message = "A billing portal configuration id starts with bpc_."
+  }
 }
 
 variable "gitlab_oauth_client_id" {
