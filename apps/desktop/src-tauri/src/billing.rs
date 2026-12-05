@@ -1,7 +1,8 @@
 //! Astra Member from this app (docs/PROTOCOL.md "Billing"): the shell asks the sync server it is signed in to
-//! for Stripe's page, with the session token it keeps, and the app opens that page in the system browser. Stripe
-//! sends the browser back to the relay's own page (`/v1/billing/done`), so nobody signs in to the web app on the
-//! way. The Stripe keys stay on the relay. Std and serde only, so it is tested without the Tauri toolchain.
+//! for Stripe's page, with the session token it keeps, and opens that page in the default browser itself
+//! (`billing_open`), whatever domain Stripe serves it from. Stripe sends the browser back to the relay's own page
+//! (`/v1/billing/done`), so nobody signs in to the web app on the way. The Stripe keys stay on the relay. Std and
+//! serde only, so it is tested without the Tauri toolchain.
 
 use serde_json::{Value, json};
 
@@ -44,30 +45,18 @@ mod tests {
         assert!(request("https://sync.example.com", "refund").is_none());
     }
 
-    /// The webview may only open addresses its capability lists, and it refuses the rest without a word.
-    #[test]
-    fn the_webview_may_open_stripes_pages() {
-        let capability: Value =
-            serde_json::from_str(include_str!("../capabilities/default.json")).expect("json");
-        let allowed: Vec<&str> = capability["permissions"]
-            .as_array()
-            .expect("permissions")
-            .iter()
-            .filter(|p| p["identifier"] == "opener:allow-open-url")
-            .flat_map(|p| p["allow"].as_array().expect("allow"))
-            .filter_map(|a| a["url"].as_str())
-            .collect();
-        // Checkout to become a member, the billing portal to manage it.
-        assert!(allowed.contains(&"https://checkout.stripe.com/*"));
-        assert!(allowed.contains(&"https://billing.stripe.com/*"));
-    }
-
     #[test]
     fn opens_only_an_https_page() {
         let stripe = json!({"url": "https://checkout.stripe.com/c/pay/cs_1"});
         assert_eq!(
             page(&stripe).as_deref(),
             Some("https://checkout.stripe.com/c/pay/cs_1")
+        );
+        // Stripe serves Checkout from the account's own domain when one is set up.
+        let custom = json!({"url": "https://pay.example.com/c/pay/cs_1"});
+        assert_eq!(
+            page(&custom).as_deref(),
+            Some("https://pay.example.com/c/pay/cs_1")
         );
         assert_eq!(page(&json!({"url": "file:///etc/passwd"})), None);
         assert_eq!(page(&json!({"url": "http://checkout.example.com/"})), None);

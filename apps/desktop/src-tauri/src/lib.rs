@@ -161,15 +161,25 @@ fn relay_session(state: &AppState) -> Result<(String, String), String> {
     }
 }
 
-/// Stripe's page for Astra Member (`upgrade`: Checkout; `manage`: the billing portal), asked of the sync server
-/// with the session this shell keeps. Returns the address for the app to open in the system browser. Errors are
-/// the relay's codes (`alreadyPro`, `noSubscription`, `notConfigured`, …), `network` or `server`.
+/// Opens Stripe's page for Astra Member (`upgrade`: Checkout; `manage`: the billing portal) in the default
+/// browser. The page is asked of the sync server with the session this shell keeps, and the shell opens it
+/// itself: the webview may only open addresses its capability lists, and Stripe's page can be on another domain
+/// (a custom Checkout domain), which it would refuse without a word. Errors are the relay's codes (`alreadyPro`,
+/// `noSubscription`, `notConfigured`, …), `network`, `server`, or `notOpened` when no browser could be started.
 #[tauri::command]
-async fn billing_page(state: State<'_, AppState>, action: String) -> Result<String, String> {
+async fn billing_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    action: String,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
     let (server, token) = relay_session(&state)?;
     let (path, body) = billing::request(&server, &action).ok_or("server")?;
     let answer = workspaces::call(&server, &token, reqwest::Method::POST, path, Some(body)).await?;
-    billing::page(&answer).ok_or_else(|| "server".to_string())
+    let page = billing::page(&answer).ok_or_else(|| "server".to_string())?;
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|_| "notOpened".to_string())
 }
 
 /// The workspaces you belong to on the sync server: `{workspaces: [{id, name, role}], current}`.
@@ -865,7 +875,7 @@ pub fn run() {
             oauth_loopback,
             sign_in,
             sign_out,
-            billing_page,
+            billing_open,
             workspaces_list,
             workspaces_invite,
             workspaces_switch,

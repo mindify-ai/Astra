@@ -397,33 +397,44 @@ async fn stripe_get(state: &AppState, path: &str) -> Result<Value, String> {
 /// The path of this relay's own page for Stripe to come back to (`done`).
 const DONE_PATH: &str = "/v1/billing/done";
 
-/// True when `url` is this relay's own `done` page: the host the request came to, so not a redirect anywhere
-/// else. The desktop and phone apps return there, whatever the web app's origins are.
-fn is_done_page(headers: &HeaderMap, url: &str) -> bool {
-    let Ok(u) = url::Url::parse(url) else {
+/// `host[:port]` of `url`, without a default port; `None` for anything but a plain `http(s)` address.
+fn authority(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    if !matches!(u.scheme(), "http" | "https") || !u.username().is_empty() || u.password().is_some()
+    {
+        return None;
+    }
+    let host = u.host_str()?;
+    Some(match u.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_string(),
+    })
+}
+
+/// True when `url` is this relay's own `done` page: on the host the request came to, or on the relay's public
+/// address (`ASTRA_PUBLIC_URL`, for a proxy in front that rewrites `Host`), so not a redirect anywhere else. The
+/// desktop and phone apps return there, whatever the web app's origins are.
+fn is_done_page(public_url: Option<&str>, headers: &HeaderMap, url: &str) -> bool {
+    let Some(asked) = authority(url) else {
         return false;
     };
+    if url::Url::parse(url).map_or(true, |u| u.path() != DONE_PATH) {
+        return false;
+    }
     let host = headers
         .get(axum::http::header::HOST)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let authority = match (u.host_str(), u.port()) {
-        (Some(h), Some(p)) => format!("{h}:{p}"),
-        (Some(h), None) => h.to_string(),
-        (None, _) => return false,
-    };
-    matches!(u.scheme(), "http" | "https")
-        && u.username().is_empty()
-        && u.password().is_none()
-        && u.path() == DONE_PATH
-        && !host.is_empty()
-        && authority.eq_ignore_ascii_case(host)
+        .filter(|h| !h.is_empty());
+    let public = public_url.and_then(authority);
+    host.is_some_and(|h| asked.eq_ignore_ascii_case(h))
+        || public.is_some_and(|p| asked.eq_ignore_ascii_case(&p))
 }
 
 /// Where Stripe may send the browser back to: the web app's origins or loopback (`redirect_allowed`), or this
 /// relay's own `done` page.
 fn return_allowed(state: &AppState, headers: &HeaderMap, url: &str) -> bool {
-    crate::auth::redirect_allowed(&state.config, url) || is_done_page(headers, url)
+    crate::auth::redirect_allowed(&state.config, url)
+        || is_done_page(state.config.public_url.as_deref(), headers, url)
 }
 
 #[derive(Deserialize)]
@@ -795,42 +806,78 @@ mod tests {
         };
         let here = to("sync.example.com");
         assert!(is_done_page(
+            None,
             &here,
             "https://sync.example.com/v1/billing/done"
         ));
         assert!(is_done_page(
+            None,
             &here,
             "https://SYNC.example.com/v1/billing/done"
         ));
         assert!(is_done_page(
+            None,
             &to("127.0.0.1:8080"),
             "http://127.0.0.1:8080/v1/billing/done"
         ));
         // Another host, another page, a user in the address, or no Host header.
         assert!(!is_done_page(
+            None,
             &here,
             "https://evil.example.com/v1/billing/done"
         ));
         assert!(!is_done_page(
+            None,
             &here,
             "https://sync.example.com:8443/v1/billing/done"
         ));
-        assert!(!is_done_page(&here, "https://sync.example.com/settings"));
         assert!(!is_done_page(
+            None,
+            &here,
+            "https://sync.example.com/settings"
+        ));
+        assert!(!is_done_page(
+            None,
             &here,
             "https://sync.example.com/v1/billing/done/../x"
         ));
         assert!(!is_done_page(
+            None,
             &here,
             "https://u@sync.example.com/v1/billing/done"
         ));
         assert!(!is_done_page(
+            None,
             &here,
             "javascript://sync.example.com/v1/billing/done"
         ));
         assert!(!is_done_page(
+            None,
             &HeaderMap::new(),
             "https://sync.example.com/v1/billing/done"
+        ));
+        // Behind a proxy that rewrites `Host`, the relay's public address (`ASTRA_PUBLIC_URL`) still names it.
+        let proxied = to("astra-relay-abc.a.run.app");
+        let public = Some("https://sync.example.com/");
+        assert!(is_done_page(
+            public,
+            &proxied,
+            "https://sync.example.com/v1/billing/done"
+        ));
+        assert!(is_done_page(
+            public,
+            &HeaderMap::new(),
+            "https://sync.example.com/v1/billing/done"
+        ));
+        assert!(!is_done_page(
+            public,
+            &proxied,
+            "https://evil.example.com/v1/billing/done"
+        ));
+        assert!(!is_done_page(
+            public,
+            &proxied,
+            "https://sync.example.com/settings"
         ));
     }
 

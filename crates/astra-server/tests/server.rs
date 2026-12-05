@@ -1513,6 +1513,53 @@ async fn billing_scenario(base: ServerConfig) {
         .expect("json");
     assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_1");
 
+    // The desktop and phone apps come back to the relay's own page instead (their shell opens Stripe's page in
+    // the default browser): allowed on the host the request came to, though it is no allowed origin.
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(body_string_contains(
+            "success_url=https%3A%2F%2Fsync.example.com%2Fv1%2Fbilling%2Fdone%3FastraBilling%3Dsuccess",
+        ))
+        .and(body_string_contains(
+            "cancel_url=https%3A%2F%2Fsync.example.com%2Fv1%2Fbilling%2Fdone%3FastraBilling%3Dcancelled",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_app", "url": "https://checkout.stripe.com/c/pay/cs_app"}),
+            ),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let from_app = |host: &str, return_url: &str| {
+        http.post(format!("{}/v1/billing/checkout", s.http))
+            .header("host", host)
+            .bearer_auth(&token)
+            .json(&json!({"returnUrl": return_url}))
+            .send()
+    };
+    let r: Value = from_app(
+        "sync.example.com",
+        "https://sync.example.com/v1/billing/done",
+    )
+    .await
+    .expect("send")
+    .json()
+    .await
+    .expect("json");
+    assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_app");
+    // Not that page on another host, and no other page on this one.
+    for refused in [
+        "https://evil.example.com/v1/billing/done",
+        "https://sync.example.com/elsewhere",
+    ] {
+        let r = from_app("sync.example.com", refused).await.expect("send");
+        assert_eq!(r.status(), 400, "{refused}");
+        let v: Value = r.json().await.expect("json");
+        assert_eq!(v["error"], "badRedirect", "{refused}");
+    }
+
     // No customer yet: nothing to manage.
     let r = post("/v1/billing/portal", back.clone(), true)
         .await

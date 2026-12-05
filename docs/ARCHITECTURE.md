@@ -368,7 +368,7 @@ The web demo carries sample documents under `documents/`.
   app's GitHub token (scopes `repo read:user`), used only to list and clone your repositories.
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
-  clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core.
+  clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
 - **In-app browser.** The workbench's browser pane and the floating mini browser load pages in a sandboxed
   iframe that can never navigate or read the app. A page from the app's own origin never keeps that origin, so it
   can't reach the app's storage or session. The **isolated sandbox** (the `ISOLATED` toggle, kept per device)

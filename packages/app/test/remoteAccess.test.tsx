@@ -1,4 +1,5 @@
 import {
+  BillingError,
   demoComputers,
   demoSeed,
   formatPairingKey,
@@ -58,6 +59,45 @@ describe('remote access on a computer', () => {
     expect(await within(section).findByText('Needs Astra Member')).toBeTruthy()
     await user.click(within(section).getByRole('button', { name: 'Become a member · $10 a month' }))
     expect(openUrl).toHaveBeenCalledWith('https://sync.astra.dev/v1/billing/begin?action=upgrade')
+  })
+
+  it('goes straight to Stripe’s payment page with the app’s own billing, and says where it opened', async () => {
+    const upgrade = vi.fn(async () => {})
+    const openUrl = vi.fn()
+    const user = userEvent.setup()
+    mount('/settings', {
+      remoteAccess: new MockRemoteAccess({ pro: false }),
+      openUrl,
+      billing: { upgrade, manage: vi.fn(async () => {}), elsewhere: true },
+    })
+    const section = await screen.findByRole('region', { name: 'Remote access' })
+    await user.click(within(section).getByRole('button', { name: 'Turn on remote access' }))
+    await user.click(await within(section).findByRole('button', { name: 'Become a member · $10 a month' }))
+    expect(upgrade).toHaveBeenCalledOnce()
+    // Not the detour through the web app.
+    expect(openUrl).not.toHaveBeenCalled()
+    expect(await within(section).findByText(/payment page is open in your browser/)).toBeTruthy()
+  })
+
+  it('says why when Stripe’s page could not be opened', async () => {
+    const upgrade = vi.fn(async () => {
+      throw new BillingError('notOpened')
+    })
+    const user = userEvent.setup()
+    mount('/settings', {
+      remoteAccess: new MockRemoteAccess({ pro: false }),
+      billing: { upgrade, manage: vi.fn(async () => {}), elsewhere: true },
+    })
+    const section = await screen.findByRole('region', { name: 'Remote access' })
+    await user.click(within(section).getByRole('button', { name: 'Turn on remote access' }))
+    const button = await within(section).findByRole('button', { name: 'Become a member · $10 a month' })
+    await user.click(button)
+    expect(await within(section).findByText(/could not open your browser/i)).toBeTruthy()
+    // It can be tried again.
+    expect(within(section).getByRole('button', { name: 'Become a member · $10 a month' })).toHaveProperty(
+      'disabled',
+      false,
+    )
   })
 
   it('offers sign-in without an account, and hides itself without the capability', async () => {

@@ -295,9 +295,14 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
 - **From the app to Stripe.** BECOME A MEMBER (in Settings, and in the strip shown while sync is paused) calls
   checkout and opens the page it returns. The web app does it in its own tab and comes back to where it was. The
   desktop and phone apps' shell calls checkout (and the portal) with the session token it keeps, with
-  `returnUrl` set to this relay's `/v1/billing/done`, and opens Stripe's page in the system browser: nobody signs
-  in to the web app on the way, and the app turns sync on by itself once the webhook has arrived. Besides the
-  allowed origins and loopback, `returnUrl` may be that `done` page on the host the request came to.
+  `returnUrl` set to this relay's `/v1/billing/done`, and opens Stripe's page in the default browser itself
+  (the `billing_open` command; only an `https` page): nobody signs in to the web app on the way, and the app
+  turns sync on by itself once the webhook has arrived. The webview never opens the page, so its allowlist of
+  addresses cannot silently refuse one Stripe serves from another domain (a custom Checkout domain); when no
+  browser could be started the app says so (`notOpened`). An app that is not signed in to a sync server offers
+  SIGN IN TO BECOME A MEMBER instead, since Stripe's page is asked for with the session. Besides the allowed
+  origins and loopback, `returnUrl` may be that `done` page on the host the request came to, or on the relay's
+  public address (`ASTRA_PUBLIC_URL`, for a proxy in front that rewrites `Host`).
   `/v1/billing/begin` remains for apps from before that: the web app keeps its `astraBilling=upgrade|manage`
   through sign-in (in `sessionStorage`, since signing in can replace the page), opens the membership in Settings
   once signed in and continues to Stripe from there.

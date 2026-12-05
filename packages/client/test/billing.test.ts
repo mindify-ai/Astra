@@ -123,33 +123,24 @@ describe('billing links', () => {
 })
 
 describe('tauriBilling', () => {
-  it("opens the page the shell got from the sync server, and explains the shell's errors", async () => {
-    const opened: string[] = []
-    const billing = tauriBilling((url) => void opened.push(url))
-    invoke.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/cs_1')
+  it("has the shell open Stripe's page in the browser, and explains the shell's errors", async () => {
+    const billing = tauriBilling()
+    invoke.mockResolvedValueOnce(null)
     await billing.upgrade()
-    expect(invoke).toHaveBeenLastCalledWith('billing_page', { action: 'upgrade' })
-    invoke.mockResolvedValueOnce('https://billing.stripe.com/p/session/bps_1')
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'upgrade' })
+    invoke.mockResolvedValueOnce(null)
     await billing.manage()
-    expect(invoke).toHaveBeenLastCalledWith('billing_page', { action: 'manage' })
-    expect(opened).toEqual([
-      'https://checkout.stripe.com/c/pay/cs_1',
-      'https://billing.stripe.com/p/session/bps_1',
-    ])
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage' })
 
     invoke.mockRejectedValueOnce('alreadyPro')
     await expect(billing.upgrade()).rejects.toMatchObject({ name: 'BillingError', code: 'alreadyPro' })
     invoke.mockRejectedValueOnce('something else')
     await expect(billing.manage()).rejects.toMatchObject({ code: 'server' })
-    // Nothing opens when the shell could not get a page.
-    expect(opened).toHaveLength(2)
   })
 
   it('says so when the browser does not open', async () => {
-    const billing = tauriBilling(async () => {
-      throw new Error('not allowed by the capability')
-    })
-    invoke.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/cs_1')
+    const billing = tauriBilling()
+    invoke.mockRejectedValueOnce('notOpened')
     const failed = await billing.upgrade().catch((e: unknown) => e)
     expect(failed).toMatchObject({ name: 'BillingError', code: 'notOpened' })
     expect(explainBillingError(failed)).toMatch(/could not open your browser/i)

@@ -1,6 +1,7 @@
 import {
   ASTRA_MEMBER,
   billingBeginUrl,
+  explainBillingError,
   explainRemoteAccessError,
   type PairingKey,
   pairingKeyMatches,
@@ -78,26 +79,51 @@ function useRemoteStatus(): [RemoteAccessStatus | null, (s: RemoteAccessStatus) 
   return [status, setStatus]
 }
 
-/** UPGRADE TO PRO, through the sync server remote access uses (the browser on the desktop). */
+/**
+ * BECOME A MEMBER, where remote access needs it. With the app's own billing it goes straight to Stripe's payment
+ * page (the default browser on the desktop and phones) and says so, or says why it could not. An app signed in
+ * for remote access only opens the web app through the sync server instead, which continues to Stripe.
+ */
 function UpgradeButton({ server, size }: { server: string | null; size: 'sm' | 'touch' }) {
   const host = useHost()
   const telemetry = useTelemetry()
-  const open = host.billing
-    ? () => void host.billing?.upgrade()
-    : server && host.openUrl
-      ? () => host.openUrl?.(billingBeginUrl(server, 'upgrade'))
-      : null
-  if (!open) return null
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<Note | null>(null)
+  const billing = host.billing
+  const viaWeb = !billing && server && host.openUrl ? billingBeginUrl(server, 'upgrade') : null
+  if (!billing && !viaWeb) return null
+  const open = () => {
+    telemetry.capture('billing_opened', { action: 'upgrade', from: 'remoteAccess' })
+    if (!billing) {
+      if (viaWeb) host.openUrl?.(viaWeb)
+      return
+    }
+    setBusy(true)
+    setNote(null)
+    billing.upgrade().then(
+      () => {
+        setBusy(false)
+        // The app stays on screen while Stripe's page is open in the browser: say where to look.
+        if (billing.elsewhere)
+          setNote({ tone: 'idle', text: 'Stripe’s payment page is open in your browser.' })
+      },
+      (e: unknown) => {
+        setBusy(false)
+        setNote({ tone: 'danger', text: explainBillingError(e) })
+      },
+    )
+  }
   return (
-    <Button
-      size={size}
-      onClick={() => {
-        telemetry.capture('billing_opened', { action: 'upgrade' })
-        open()
-      }}
-    >
-      Become a member · {ASTRA_MEMBER.price} a {ASTRA_MEMBER.interval}
-    </Button>
+    <>
+      <Button size={size} disabled={busy} onClick={open}>
+        {busy ? 'Opening Stripe…' : `Become a member · ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`}
+      </Button>
+      {note ? (
+        <span role="status" className="flex items-center text-[13px]">
+          <Status tone={note.tone}>{note.text}</Status>
+        </span>
+      ) : null}
+    </>
   )
 }
 
