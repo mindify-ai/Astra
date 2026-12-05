@@ -161,13 +161,24 @@ variable "stripe_pro_price_id" {
   description = "The Astra Member price in Stripe (price_…): US$10 a month, recurring."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.stripe_pro_price_id == "" || startswith(var.stripe_pro_price_id, "price_")
+    error_message = "A Stripe price id starts with price_."
+  }
 }
 
 variable "stripe_portal_configuration_id" {
-  description = "The billing portal settings for Astra Member (bpc_…). Empty: the Stripe account's default portal."
+  description = "The billing portal settings for Astra Member (bpc_…). Empty: the Stripe account's default portal. Set it when the account sells other products."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.stripe_portal_configuration_id == "" || startswith(var.stripe_portal_configuration_id, "bpc_")
+    error_message = "A billing portal configuration id starts with bpc_."
+  }
 }
+
 
 variable "stripe_automatic_tax" {
   description = "Stripe Tax on Astra Member (Checkout and renewals). Turn on only once the Stripe account's tax settings are complete."

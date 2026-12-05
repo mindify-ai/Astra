@@ -46,10 +46,10 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 
 Set only `domain` (for example `goastra.cloud.run`) and one hostname serves everything:
 
-| Path                             | Goes to                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------ |
-| `/v1/*`, `/healthz`, `/readyz`   | the relay: sync socket, sign-in, invites, Astra Member billing, remote   |
-| everything else                  | the web app (bucket + CDN, SPA fallback)                                 |
+| Path                           | Goes to                                                                |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `/v1/*`, `/healthz`, `/readyz` | the relay: sync socket, sign-in, invites, Astra Member billing, remote |
+| everything else                | the web app (bucket + CDN, SPA fallback)                               |
 
 The web app and the relay then share an origin, so the web app's service worker already leaves `/v1/` alone. Set
 `web_domain` and `sync_domain` to split them across two hostnames instead.
@@ -68,7 +68,13 @@ Two things make up membership, and both run in the relay:
 - **Astra Member** (US$10 a month: remote access and monitoring) through Stripe. Set `stripe_secret_key`,
   `stripe_webhook_secret` and `stripe_pro_price_id` together, or none of them; a plan with only some fails. The
   keys go to Secret Manager. `terraform output member_setup` lists the webhook URL and the events Stripe must send,
-  the GitHub callback URL, and the URL billing returns to.
+  the GitHub callback URL, and the URL billing returns to. If the Stripe account sells other products, set
+  `stripe_portal_configuration_id` to a billing portal made for Astra Member, so MANAGE BILLING doesn't open the
+  account's default portal.
+
+The hosted deployment's public settings (domain, Stripe price and portal) are in `environments/goastra.tfvars`:
+`terraform apply -var-file=environments/goastra.tfvars`, with `project_id` in `terraform.tfvars` and the two Stripe
+keys as `TF_VAR_stripe_secret_key` and `TF_VAR_stripe_webhook_secret`.
 
 ## First deploy
 

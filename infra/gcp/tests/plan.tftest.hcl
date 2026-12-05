@@ -168,9 +168,15 @@ run "astra_pro_billing" {
   command = plan
 
   variables {
-    stripe_secret_key     = "not-a-real-secret"
-    stripe_webhook_secret = "not-a-real-secret-either"
-    stripe_pro_price_id   = "price_example"
+    stripe_secret_key              = "not-a-real-secret"
+    stripe_webhook_secret          = "not-a-real-secret-either"
+    stripe_pro_price_id            = "price_example"
+    stripe_portal_configuration_id = "bpc_example"
+  }
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_PORTAL_CONFIGURATION_ID" && e.value == "bpc_example"]) == 1
+    error_message = "MANAGE BILLING opens Astra Member's own billing portal."
   }
 
   assert {
@@ -268,6 +274,31 @@ run "one_custom_domain" {
   }
 }
 
+# The values in environments/goastra.tfvars, with stand-in keys.
+run "goastra_deployment" {
+  command = plan
+
+  variables {
+    domain                         = "goastra.cloud.run"
+    web_domain                     = ""
+    sync_domain                    = ""
+    create_dns_zone                = true
+    stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC"
+    stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"
+    stripe_secret_key              = "not-a-real-secret"
+    stripe_webhook_secret          = "not-a-real-secret-either"
+  }
+
+  assert {
+    condition     = output.member_setup.member_billing_enabled && output.member_setup.stripe_webhook_url == "https://goastra.cloud.run/v1/billing/webhook"
+    error_message = "Astra Member is on, with Stripe's webhook on the custom domain."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION_ID"], e.name)]) == 2
+    error_message = "The relay gets the price and the portal configuration."
+  }
+}
+
 run "member_billing_needs_every_stripe_setting" {
   command = plan
 
@@ -277,6 +308,14 @@ run "member_billing_needs_every_stripe_setting" {
   }
 
   expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+run "rejects_a_non_price_id" {
+  command = plan
+  variables {
+    stripe_pro_price_id = "prod_Vkh0ZwRyQQIWS0"
+  }
+  expect_failures = [var.stripe_pro_price_id]
 }
 
 run "requires_a_domain" {
