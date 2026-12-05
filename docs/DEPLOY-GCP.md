@@ -23,8 +23,8 @@ Run these from `infra/gcp`.
 **1. Create a private state bucket** (once per project). State holds the generated database password and JWT secret.
 
 ```bash
-gcloud storage buckets create gs://YOUR_PROJECT-astra-tfstate --project YOUR_PROJECT --location asia-east1 --uniform-bucket-level-access --public-access-prevention
-gcloud storage buckets update gs://YOUR_PROJECT-astra-tfstate --versioning
+gcloud storage buckets create gs://astra-516706-astra-tfstate --project astra-516706 --location asia-east1 --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update gs://astra-516706-astra-tfstate --versioning
 ```
 
 **2. Configure.** Copy the examples, then set `bucket` in `backend.hcl` and `project_id`, `region` and `domain` (or
