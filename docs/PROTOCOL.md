@@ -274,7 +274,7 @@ nothing else is gated, and it does not turn any agent on. The wire names (`pro`,
 | Request                                                  | Response                                                                                                                                                                                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /v1/billing/checkout` `{returnUrl}` (bearer token) | `200 {url}` (Stripe Checkout for the `STRIPE_PRO_PRICE_ID` price); `401 {error: "unauthorized"}`; `400 {error: "badRedirect"}`; `409 {error: "alreadyPro"}`; `503 {error: "notConfigured"}`; `502 {error: "providerError"}` |
-| `POST /v1/billing/portal` `{returnUrl}` (bearer token)   | `200 {url}` (Stripe's billing portal: `STRIPE_PORTAL_CONFIGURATION` if set, else the account's default); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                                          |
+| `POST /v1/billing/portal` `{returnUrl}` (bearer token)   | `200 {url}` (Stripe's billing portal); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                                          |
 | `GET /v1/billing/begin?action=upgrade\|manage`           | `303` to `<web app>/settings?astraBilling=<action>` (the desktop app opens it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                   |
 | `POST /v1/billing/webhook` (Stripe, `Stripe-Signature`)  | `200 {received: true}`; `400 {error: "badSignature" \| "badEvent"}`; `503 {error: "notConfigured"}`; `500` when applying the event failed (Stripe retries)                                                                  |
 
@@ -285,12 +285,14 @@ nothing else is gated, and it does not turn any agent on. The wire names (`pro`,
   `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
   (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the
   account's customer emails turned on (Dashboard → Settings → Customer emails: successful payments; Billing →
-  Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal. With
+  Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal, opened
+  with `STRIPE_PORTAL_CONFIGURATION_ID` when set (else the account's default portal). With
   `STRIPE_AUTOMATIC_TAX` on, Checkout also sends `automatic_tax[enabled]=true`: Stripe Tax adds tax from the
   billing address, and the subscription keeps it for renewals.
 - **Webhook.** `Stripe-Signature` must carry `t` within five minutes and a `v1` HMAC-SHA256 of `"<t>.<raw body>"`
   with the signing secret. Handled events: `checkout.session.completed` (links the customer to the person, then
-  reads the subscription) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is
+  reads the subscription; sessions without `metadata.astra_person` belong to other products on the same Stripe
+  account and are ignored) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is
   `metadata.astra_person`, else the person linked to the customer. The tier is `pro` while the status is
   `active`, `trialing` or `past_due` and an item is the membership price; otherwise `free`. `renewsAt` is the current
   period's end. State is kept per person, and an event older than the stored one changes nothing.

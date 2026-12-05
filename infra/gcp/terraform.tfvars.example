@@ -25,6 +25,6 @@ domain = "goastra.cloud.run"
 # - a webhook endpoint at https://<domain>/v1/billing/webhook (`terraform output member_setup` lists its events);
 # - the keys as TF_VAR_stripe_secret_key and TF_VAR_stripe_webhook_secret, never in this file.
 # stripe_pro_price_id            = "price_…"
-# stripe_portal_configuration_id = "bpc_…"   # a billing portal made for Astra Member, if the account sells other products
 # stripe_automatic_tax           = true      # once Stripe Tax has a head office and registrations
+# stripe_portal_configuration_id = "bpc_…"   # when the account's default portal serves other products
 # db_high_availability   = true

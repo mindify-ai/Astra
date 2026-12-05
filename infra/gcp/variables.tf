@@ -169,7 +169,7 @@ variable "stripe_pro_price_id" {
 }
 
 variable "stripe_portal_configuration_id" {
-  description = "Stripe billing portal configuration (bpc_…) for Astra Member's MANAGE BILLING. Empty: the Stripe account's default portal. Set it when the account sells other products."
+  description = "The billing portal settings for Astra Member (bpc_…). Empty: the Stripe account's default portal. Set it when the account sells other products."
   type        = string
   default     = ""
 
@@ -178,6 +178,7 @@ variable "stripe_portal_configuration_id" {
     error_message = "A billing portal configuration id starts with bpc_."
   }
 }
+
 
 variable "stripe_automatic_tax" {
   description = "Stripe Tax on Astra Member (Checkout and renewals). Turn on only once the Stripe account's tax settings are complete."

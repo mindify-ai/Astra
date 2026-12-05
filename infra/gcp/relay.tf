@@ -172,13 +172,12 @@ resource "google_cloud_run_v2_service" "relay" {
 
       dynamic "env" {
         for_each = { for k, v in {
-          GITHUB_CLIENT_ID      = var.github_oauth_client_id
-          GITLAB_CLIENT_ID      = var.gitlab_oauth_client_id
-          CLERK_PUBLISHABLE_KEY = var.clerk_publishable_key
-          STRIPE_PRO_PRICE_ID   = var.stripe_pro_price_id
-          # Only with the Stripe keys: a portal setting alone is meaningless.
-          STRIPE_PORTAL_CONFIGURATION = length(local.stripe_secrets) > 0 ? var.stripe_portal_configuration_id : ""
-          STRIPE_AUTOMATIC_TAX        = var.stripe_automatic_tax ? "true" : ""
+          GITHUB_CLIENT_ID               = var.github_oauth_client_id
+          GITLAB_CLIENT_ID               = var.gitlab_oauth_client_id
+          CLERK_PUBLISHABLE_KEY          = var.clerk_publishable_key
+          STRIPE_PRO_PRICE_ID            = var.stripe_pro_price_id
+          STRIPE_AUTOMATIC_TAX           = var.stripe_automatic_tax ? "true" : ""
+          STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
         } : k => v if v != "" }
         content {
           name  = env.key

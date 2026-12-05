@@ -136,15 +136,16 @@ now.
   $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
-  its old name). If the Stripe account sells other products, also set `STRIPE_PORTAL_CONFIGURATION` to a
-  billing portal configuration (`bpc_…`) made for Astra Member, so MANAGE BILLING doesn't open the account's
-  default portal. Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+  its old name). Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
   --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
   - **Invoices.** Checkout asks for a billing address and an optional tax ID, so every payment's invoice is
     complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →
     Successful payments** (the receipt, with the invoice to download) and **Settings → Billing → Subscriptions and
     emails → Send finalized invoices to customers** (plus failed-payment and expiring-card emails). The billing
-    portal (MANAGE BILLING) lists past invoices; give it a default configuration with invoice history on.
+    portal (MANAGE BILLING) lists past invoices; give it a configuration with invoice history on. On an account
+    that sells other products, create one for Astra Member and start the relay with
+    `STRIPE_PORTAL_CONFIGURATION_ID=bpc_…` (Terraform: `stripe_portal_configuration_id`), so members aren't offered
+    the other products' plans.
   - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
     registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
     Checkout fails if it is on before the tax settings are complete.

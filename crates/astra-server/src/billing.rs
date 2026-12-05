@@ -42,12 +42,12 @@ pub struct StripeConfig {
     pub webhook_secret: Option<String>,
     /// `STRIPE_PRO_PRICE_ID`: the Astra Member price (US$10 a month, recurring).
     pub pro_price_id: Option<String>,
-    /// `STRIPE_PORTAL_CONFIGURATION` (`bpc_…`): the billing portal configuration to open. Unset: the Stripe
-    /// account's default portal, which an account selling other products may have set up for them.
-    pub portal_configuration: Option<String>,
     /// `STRIPE_AUTOMATIC_TAX`: Stripe Tax calculates tax in Checkout and on every renewal invoice. Turn it on only
     /// once the account's tax settings are complete (head office and registrations), or Checkout fails.
     pub automatic_tax: bool,
+    /// `STRIPE_PORTAL_CONFIGURATION_ID` (`bpc_…`): the billing portal settings for Astra Member. Unset: Stripe's
+    /// default portal, which on an account that sells other products may offer their plans too.
+    pub portal_configuration: Option<String>,
     /// `https://api.stripe.com` (override: `ASTRA_STRIPE_API_BASE`).
     pub api_base: String,
 }
@@ -58,8 +58,8 @@ impl Default for StripeConfig {
             secret_key: None,
             webhook_secret: None,
             pro_price_id: None,
-            portal_configuration: None,
             automatic_tax: false,
+            portal_configuration: None,
             api_base: "https://api.stripe.com".into(),
         }
     }
@@ -72,8 +72,8 @@ impl std::fmt::Debug for StripeConfig {
             .field("secret_key", &redacted(&self.secret_key))
             .field("webhook_secret", &redacted(&self.webhook_secret))
             .field("pro_price_id", &self.pro_price_id)
-            .field("portal_configuration", &self.portal_configuration)
             .field("automatic_tax", &self.automatic_tax)
+            .field("portal_configuration", &self.portal_configuration)
             .field("api_base", &self.api_base)
             .finish()
     }
@@ -93,7 +93,7 @@ impl StripeConfig {
     fn price(&self) -> Option<&str> {
         set(&self.pro_price_id)
     }
-    fn portal(&self) -> Option<&str> {
+    fn portal_configuration(&self) -> Option<&str> {
         set(&self.portal_configuration)
     }
     /// True when people can subscribe (a secret key and the Pro price).
@@ -496,7 +496,7 @@ pub async fn portal(
         return error(StatusCode::NOT_FOUND, "noSubscription");
     };
     let mut form = vec![("customer", customer), ("return_url", req.return_url)];
-    if let Some(configuration) = state.config.stripe.portal() {
+    if let Some(configuration) = state.config.stripe.portal_configuration() {
         form.push(("configuration", configuration.to_string()));
     }
     match stripe_post(&state, "/v1/billing_portal/sessions", &form).await {
@@ -571,10 +571,11 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<(), String> {
     let object = &event["data"]["object"];
     match event["type"].as_str().unwrap_or("") {
         "checkout.session.completed" => {
-            let person = object["client_reference_id"]
-                .as_str()
-                .or_else(|| object["metadata"]["astra_person"].as_str());
-            let (Some(person), Some(customer)) = (person, object["customer"].as_str()) else {
+            // The Stripe account may sell other products too: only sessions the relay started carry `astra_person`.
+            let (Some(person), Some(customer)) = (
+                object["metadata"]["astra_person"].as_str(),
+                object["customer"].as_str(),
+            ) else {
                 return Ok(());
             };
             state.billing.link_customer(person, customer).await?;

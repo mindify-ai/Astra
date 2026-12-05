@@ -175,7 +175,7 @@ run "astra_pro_billing" {
   }
 
   assert {
-    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_PORTAL_CONFIGURATION" && e.value == "bpc_example"]) == 1
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_PORTAL_CONFIGURATION_ID" && e.value == "bpc_example"]) == 1
     error_message = "MANAGE BILLING opens Astra Member's own billing portal."
   }
 
@@ -294,7 +294,7 @@ run "goastra_deployment" {
     error_message = "Astra Member is on, with Stripe's webhook on the custom domain."
   }
   assert {
-    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION"], e.name)]) == 2
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION_ID"], e.name)]) == 2
     error_message = "The relay gets the price and the portal configuration."
   }
 }
