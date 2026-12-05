@@ -142,7 +142,10 @@ now.
     complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →
     Successful payments** (the receipt, with the invoice to download) and **Settings → Billing → Subscriptions and
     emails → Send finalized invoices to customers** (plus failed-payment and expiring-card emails). The billing
-    portal (MANAGE BILLING) lists past invoices; give it a default configuration with invoice history on.
+    portal (MANAGE BILLING) lists past invoices; give it a configuration with invoice history on. On an account
+    that sells other products, create one for Astra Member and start the relay with
+    `STRIPE_PORTAL_CONFIGURATION_ID=bpc_…` (Terraform: `stripe_portal_configuration_id`), so members aren't offered
+    the other products' plans.
   - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
     registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
     Checkout fails if it is on before the tax settings are complete.

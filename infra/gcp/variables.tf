@@ -163,6 +163,12 @@ variable "stripe_pro_price_id" {
   default     = ""
 }
 
+variable "stripe_portal_configuration_id" {
+  description = "The billing portal settings for Astra Member (bpc_…). Empty: the Stripe account's default portal."
+  type        = string
+  default     = ""
+}
+
 variable "stripe_automatic_tax" {
   description = "Stripe Tax on Astra Member (Checkout and renewals). Turn on only once the Stripe account's tax settings are complete."
   type        = bool
