@@ -47,7 +47,10 @@ export interface SyncWireEvents {
   /** Ready for the hello. */
   open(): void
   frame(frame: ServerFrame): void
-  /** Over. `fatal` names why reconnecting would not help (`unauthorized`, `keyMismatch`). */
+  /**
+   * Over. `fatal` names why reconnecting would not help (`unauthorized`, `keyMismatch`). `proRequired` is not
+   * fatal: the client keeps the session and retries, since subscribing is all it takes.
+   */
   close(fatal?: string): void
 }
 
@@ -63,6 +66,7 @@ export function relayDial(relay: string): SyncDial {
     const ws = new WebSocket(url)
     ws.onopen = () => events.open()
     ws.onmessage = (ev) => events.frame(JSON.parse(String(ev.data)) as ServerFrame)
+    // 4402: the relay syncs only for Astra Members. The client already heard it in the `error` frame.
     ws.onclose = () => events.close()
     return {
       send: (frame) => ws.send(JSON.stringify(frame)),
@@ -88,6 +92,8 @@ export class RemoteClient extends Store {
   private pending: Op[] = []
   private backoff = 500
   private closed = false
+  /** The relay said it syncs only for Astra Members; cleared by the next `welcome`. */
+  private proRequired = false
   private readonly db: UseStore
 
   constructor(private readonly opts: RemoteOptions) {
@@ -153,13 +159,16 @@ export class RemoteClient extends Store {
         if (this.wire !== wire) return
         this.wire = null
         this.live = false
-        this.setConnectivity({ online: online(), relay: 'disconnected' })
-        if (fatal) {
+        const refused = this.proRequired || fatal === 'proRequired'
+        this.setConnectivity({ online: online(), relay: refused ? 'proRequired' : 'disconnected' })
+        if (fatal && !refused) {
           this.closed = true
           this.opts.onUnauthorized?.(fatal)
         } else if (!this.closed) {
-          // A connection that opened earns a fresh, short wait; one that never did backs off.
-          if (opened) this.backoff = 500
+          // A connection that opened earns a fresh, short wait; one that never did backs off. Refused for the
+          // membership: nothing to hurry for, it changes when the person subscribes.
+          if (refused) this.backoff = Math.max(this.backoff, 5_000)
+          else if (opened) this.backoff = 500
           setTimeout(() => this.connect(), this.backoff)
           this.backoff = Math.min(this.backoff * 2, 30_000)
         }
@@ -171,6 +180,7 @@ export class RemoteClient extends Store {
   private onFrame(f: ServerFrame) {
     if (f.t === 'welcome') {
       this.backoff = 500
+      this.proRequired = false
       this.setConnectivity({ online: true, relay: 'connected' })
       this.flush()
     } else if (f.t === 'ops') {
@@ -187,6 +197,11 @@ export class RemoteClient extends Store {
     } else if (f.t === 'presence') {
       this.state = { ...this.state, presence: f.presence }
       this.emit()
+    } else if (f.t === 'error' && f.message === 'proRequired') {
+      // Not an Astra Member (yet): keep the session, say so, and try again later. The relay closes the socket.
+      this.proRequired = true
+      this.live = false
+      this.setConnectivity({ online: online(), relay: 'proRequired' })
     } else if (f.t === 'error' && f.message === 'unauthorized') {
       this.closed = true
       this.live = false

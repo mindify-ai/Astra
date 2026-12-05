@@ -89,7 +89,7 @@ Two things make up membership, and both run in the relay:
 
 - **Workspace members.** Invites (`/v1/invites`) give a link to `<web URL>/?invite=…`. The relay gets the web URL
   from `ASTRA_WEB_URL`, which Terraform sets to the web app's hostname.
-- **Astra Member** (US$10 a month: remote access and monitoring) through Stripe. Set `stripe_secret_key`,
+- **Astra Member** (US$10 a month: syncing through the relay, remote access and monitoring) through Stripe. With these set, the relay syncs only for members. Set `stripe_secret_key`,
   `stripe_webhook_secret` and `stripe_pro_price_id` together, or none of them; a plan with only some fails. The
   keys go to Secret Manager. `terraform output member_setup` lists the webhook URL and the events Stripe must send,
   the GitHub callback URL, and the URL billing returns to. If the Stripe account sells other products, set

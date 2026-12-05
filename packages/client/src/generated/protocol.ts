@@ -24,7 +24,7 @@ export type PlanState = 'done' | 'active' | 'pending'
 export type PlanTier = 'free' | 'pro'
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 export type ProviderPolicy = 'auto' | 'cloud' | 'local'
-export type RelayStatus = 'connected' | 'disconnected' | 'disabled'
+export type RelayStatus = 'connected' | 'disconnected' | 'disabled' | 'proRequired'
 
 export type Adapter =
   | { type: 'acp'; command: string; args: string[] }

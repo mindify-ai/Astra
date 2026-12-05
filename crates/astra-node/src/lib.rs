@@ -632,6 +632,15 @@ impl SyncHost for NodeSyncHost {
             relay: status,
         });
     }
+    fn pro_required(&self) {
+        if !self.current() {
+            return;
+        }
+        self.node.set_connectivity(Connectivity {
+            online: false,
+            relay: RelayStatus::ProRequired,
+        });
+    }
 }
 
 #[cfg(feature = "runtime")]

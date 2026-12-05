@@ -262,6 +262,37 @@ impl Hub {
         }
     }
 
+    /// Ends every connection signed in as `person`, with an `error` frame carrying `message` first (the relay
+    /// uses it when a membership ends). Returns how many were closed.
+    pub fn disconnect_person(&self, person: &str, message: &str) -> usize {
+        let conns: Vec<ConnId> = self
+            .lock()
+            .map(|inner| {
+                inner
+                    .conns
+                    .iter()
+                    .filter(|(_, c)| {
+                        c.principal
+                            .as_ref()
+                            .is_some_and(|p| p.person.as_deref() == Some(person))
+                    })
+                    .map(|(id, _)| *id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for conn in &conns {
+            self.send(
+                *conn,
+                ServerFrame::Error {
+                    message: message.to_string(),
+                },
+            );
+            // Dropping the sender ends the socket's loop once the frame above has gone out.
+            self.disconnect(*conn);
+        }
+        conns.len()
+    }
+
     /// Node ids currently connected (live) to a workspace.
     pub fn online_nodes(&self, workspace: &str) -> Vec<String> {
         self.lock()

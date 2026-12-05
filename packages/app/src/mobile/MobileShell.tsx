@@ -14,6 +14,7 @@ import { useRouter } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../context'
 import { currentMissionId } from '../select'
+import { SyncPaused } from '../shell/SyncPaused'
 
 /** Anchor that navigates through the router with a plain path (works with hash or browser history). */
 export function useLinkRenderer(): LinkRenderer {
@@ -81,6 +82,7 @@ export function MobileFrame({
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] text-ink">
       {top}
+      <SyncPaused />
       <div className={cx('min-h-0 flex-[1_1_0] overflow-y-auto', className)}>{children}</div>
       {bottom}
     </div>
@@ -92,7 +94,9 @@ export function BrandBar() {
   const { mobileVariant } = usePlatform()
   const s = useAstraState()
   const me = s.people[s.me]
-  const online = useConnectivity().online
+  const { online: connected, relay } = useConnectivity()
+  // Refused for the membership is not "offline": the strip under the bar says what it is.
+  const online = connected || relay === 'proRequired'
   const router = useRouter()
   // Remote access: this phone is showing one of your computers.
   const viewing = useHost().remoteAccess?.viewing ?? null

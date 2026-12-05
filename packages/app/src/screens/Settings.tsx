@@ -82,6 +82,7 @@ const relayStatus = {
   connected: { tone: 'success', label: 'Connected' },
   disconnected: { tone: 'needsYou', label: 'Reconnecting' },
   disabled: { tone: 'idle', label: 'Not syncing' },
+  proRequired: { tone: 'needsYou', label: 'Paused: Astra Member needed' },
 } as const
 
 const platformNames = {
@@ -324,7 +325,7 @@ type PlanNote = { tone: 'success' | 'idle' | 'danger'; text: string }
 /** The desktop app's BECOME A MEMBER or MANAGE link continues here once per page load. */
 let continued = false
 
-/** Astra Member: remote access to your computers and monitoring them, $10 a month through Stripe. */
+/** Astra Member: syncing through the sync server, remote access and monitoring, $10 a month through Stripe. */
 function MembershipSection({ mobile }: { mobile?: boolean }) {
   const s = useAstraState()
   const host = useHost()
@@ -367,8 +368,8 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
     <Section id="membership" title={ASTRA_MEMBER.name}>
       <p className="m-0 max-w-[640px] text-ink-muted">
         {member
-          ? 'You are an Astra Member. Remote access and monitoring are on for your account.'
-          : `Reach and monitor your computers from anywhere for ${price}, billed in US dollars through Stripe. Cancel any time. Everything else in Astra stays free.`}
+          ? 'You are an Astra Member. Sync, remote access and monitoring are on for your account.'
+          : `Sync your workspace across devices and teammates, and reach and monitor your computers from anywhere, for ${price}, billed in US dollars through Stripe. Cancel any time. Astra on this machine, with your own agents and repositories, stays free.`}
       </p>
       <ul className="m-0 flex max-w-[640px] list-disc flex-col gap-1 pl-5 text-ink-muted">
         {ASTRA_MEMBER.includes.map((line) => (

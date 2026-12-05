@@ -168,7 +168,7 @@ variable "clerk_secret_key" {
 }
 
 variable "stripe_secret_key" {
-  description = "Stripe secret key (sk_live_… or sk_test_…, or a restricted key with Checkout, billing portal and subscription read access): turns on Astra Member (US$10 a month: remote access and monitoring). Kept in Secret Manager. Empty: no billing."
+  description = "Stripe secret key (sk_live_… or sk_test_…, or a restricted key with Checkout, billing portal and subscription read access): turns on Astra Member (US$10 a month: syncing through the relay, remote access and monitoring); with it and the price set, the relay syncs only for members. Kept in Secret Manager. Empty: no billing."
   type        = string
   default     = ""
   sensitive   = true

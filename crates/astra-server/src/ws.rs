@@ -13,6 +13,8 @@ use crate::AppState;
 
 /// Close code for failed authentication.
 pub const CLOSE_UNAUTHORIZED: u16 = 4401;
+/// Close code when the relay syncs only for Astra Members and the account is not one. The session is still good.
+pub const CLOSE_PRO_REQUIRED: u16 = 4402;
 
 /// Upgrade handler.
 pub async fn sync_handler(
@@ -74,6 +76,10 @@ async fn serve_socket(mut socket: WebSocket, state: AppState, format: Format) {
                         SyncError::Unauthorized(reason) => {
                             tracing::info!(%reason, "sync: unauthorized");
                             close(&mut socket, CLOSE_UNAUTHORIZED, "unauthorized").await;
+                        }
+                        SyncError::ProRequired => {
+                            tracing::info!("sync: refused, not an Astra Member");
+                            close(&mut socket, CLOSE_PRO_REQUIRED, "proRequired").await;
                         }
                         other => {
                             tracing::debug!(error = %other, "sync: closing connection");

@@ -132,7 +132,7 @@ now.
   an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
   Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
   through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
-- **Astra Member (Stripe, US$10 a month).** Remote access and monitoring. In Stripe, create a recurring
+- **Astra Member (Stripe, US$10 a month).** Syncing through the sync server, remote access and monitoring: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create a recurring
   $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps

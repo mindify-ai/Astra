@@ -202,7 +202,15 @@ pub async fn build_state(
             )
         }
     };
-    let hub = Hub::new(log, Arc::new(JwtAuthorizer { jwt: jwt.clone() }));
+    let billing = Arc::new(billing);
+    let hub = Hub::new(
+        log,
+        Arc::new(JwtAuthorizer {
+            jwt: jwt.clone(),
+            // Syncing is for Astra Members wherever this relay sells the membership.
+            members: config.stripe.checkout_ready().then(|| billing.clone()),
+        }),
+    );
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -220,7 +228,7 @@ pub async fn build_state(
         limiter,
         oauth: Arc::new(auth::PendingCodes::default()),
         clerk_keys: Arc::new(clerk::ClerkKeys::default()),
-        billing: Arc::new(billing),
+        billing,
         remote: Arc::new(remote::RemoteRegistry::default()),
     })
 }

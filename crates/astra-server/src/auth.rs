@@ -6,9 +6,9 @@
 //! id, name and provider login is stored.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use astra_protocol::{HlcClock, Op, OpBody, Person};
+use astra_protocol::{HlcClock, Op, OpBody, Person, PlanTier};
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -73,9 +73,12 @@ impl Jwt {
     }
 }
 
-/// Authorizes sync `hello`s: a valid session token whose `ws` claim matches the workspace.
+/// Authorizes sync `hello`s: a valid session token whose `ws` claim matches the workspace and, when this relay
+/// sells Astra Member (`members` is set), a person whose subscription is on.
 pub struct JwtAuthorizer {
     pub jwt: Jwt,
+    /// Who subscribed; `None` when this relay doesn't sell Astra Member, and then anyone signed in may sync.
+    pub members: Option<Arc<crate::billing::BillingStore>>,
 }
 
 #[async_trait::async_trait]
@@ -96,6 +99,18 @@ impl astra_sync::Authorizer for JwtAuthorizer {
             return Err(astra_sync::SyncError::Unauthorized(
                 "workspace mismatch".into(),
             ));
+        }
+        // Syncing is part of Astra Member. The session stays good: signing in, billing and the rest of the HTTP
+        // API are open, so a person can subscribe and then sync.
+        if let Some(members) = &self.members {
+            match members.get(&claims.sub).await {
+                Ok(sub) if sub.as_ref().is_some_and(|s| s.tier == PlanTier::Pro) => {}
+                Ok(_) => return Err(astra_sync::SyncError::ProRequired),
+                Err(e) => {
+                    tracing::error!(error = %e, "billing lookup failed");
+                    return Err(astra_sync::SyncError::Server("internal".into()));
+                }
+            }
         }
         Ok(astra_sync::Principal {
             person: Some(claims.sub.clone()),

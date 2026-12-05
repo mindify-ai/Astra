@@ -384,7 +384,7 @@ The web demo carries sample documents under `documents/`.
   `CLERK_SECRET_KEY` stays on the relay (Secret Manager in `infra/gcp`) and is used only to read a user's name and
   verified GitHub account. The desktop app finishes sign-in in the system browser through the relay's
   `clerk/begin` and a loopback one-time code with PKCE; the web page asks before handing a session to the app.
-- **Astra Member (Stripe).** US$10 a month, for remote access and monitoring. The relay alone holds
+- **Astra Member (Stripe).** US$10 a month, for syncing through the relay, remote access and monitoring. The relay refuses the sync socket for anyone else (`proRequired`). The relay alone holds
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (Secret Manager in `infra/gcp`), starts Checkout and the billing
   portal, and verifies every webhook's signature. Card details stay with Stripe. Only the relay writes `plan`
   entities: it refuses pushed ops that touch one.

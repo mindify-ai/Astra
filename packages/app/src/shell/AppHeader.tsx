@@ -8,6 +8,7 @@ import { currentMissionId } from '../select'
 import { PaletteButton } from './CommandPalette'
 import { BrowserButton } from './MiniBrowser'
 import { RemoteIndicator } from './RemoteIndicator'
+import { SyncPaused } from './SyncPaused'
 import { TerminalButton } from './Terminal'
 
 export type View = 'thread' | 'map' | 'board' | 'git'
@@ -282,7 +283,7 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
         </nav>
       ) : null}
       <div data-tauri-drag-region className="h-14 grow" />
-      {!online ? (
+      {!online && relay !== 'proRequired' ? (
         <Spec className="flex items-center gap-2" title="Working offline. Changes sync when you reconnect.">
           OFFLINE
         </Spec>
@@ -363,6 +364,7 @@ export function Page({
   return (
     <div className={cx('flex min-h-dvh flex-col bg-surface text-ink', className)}>
       {header}
+      <SyncPaused />
       {children}
     </div>
   )

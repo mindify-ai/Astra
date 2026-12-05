@@ -143,11 +143,13 @@ string_enum!(
     ProviderPolicy { Auto, Cloud, Local }
 );
 string_enum!(
-    /// Relay connectivity reported to local clients.
+    /// Relay connectivity reported to local clients. `proRequired`: the relay refuses to sync for this account
+    /// until it is an Astra Member (it keeps retrying, so syncing starts by itself once the subscription is on).
     RelayStatus {
         Connected,
         Disconnected,
-        Disabled
+        Disabled,
+        ProRequired
     }
 );
 

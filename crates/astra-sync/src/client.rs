@@ -29,6 +29,9 @@ pub trait SyncHost: Send + Sync + 'static {
     fn remote_presence(&self, _presence: Vec<Presence>) {}
     /// Connection came up (after `welcome`) or went down.
     fn connectivity(&self, _online: bool) {}
+    /// The relay refused to sync because the account is not an Astra Member. Called after `connectivity(false)`;
+    /// the client keeps retrying, so a later `connectivity(true)` means the subscription is on.
+    fn pro_required(&self) {}
 }
 
 /// A [`SyncHost`] over a shared [`Store`] (no event fan-out).
@@ -159,6 +162,9 @@ impl ClientCore {
                 host.remote_presence(presence);
                 Ok(vec![])
             }
+            ServerFrame::Error { message } if message == "proRequired" => {
+                Err(SyncError::ProRequired)
+            }
             ServerFrame::Error { message } => Err(SyncError::Server(message)),
         }
     }
@@ -276,7 +282,11 @@ pub struct SyncClient {
 
 enum SessionEnd {
     Shutdown,
-    Lost { was_live: bool },
+    Lost {
+        was_live: bool,
+    },
+    /// The relay syncs only for Astra Members.
+    ProRequired,
 }
 
 impl SyncClient {
@@ -302,6 +312,7 @@ impl SyncClient {
     /// Run until [`SyncHandle::shutdown`] (or every handle is dropped).
     pub async fn run(mut self, connector: Arc<dyn Connector>) {
         let mut backoff = self.config.min_backoff;
+        let mut pro_required = false;
         loop {
             match connector.connect().await {
                 Ok(transport) => match self.session(transport).await {
@@ -311,11 +322,17 @@ impl SyncClient {
                             backoff = self.config.min_backoff;
                         }
                     }
+                    SessionEnd::ProRequired => pro_required = true,
                 },
                 Err(e) => tracing::warn!(error = %e, "sync connect failed; retrying"),
             }
             self.core.on_disconnected();
             self.host.connectivity(false);
+            if std::mem::take(&mut pro_required) {
+                self.host.pro_required();
+                // Nothing to hurry for: it changes when the person subscribes.
+                backoff = backoff.max(self.config.max_backoff.min(Duration::from_secs(5)));
+            }
             let sleep = tokio::time::sleep(backoff);
             tokio::pin!(sleep);
             loop {
@@ -375,6 +392,10 @@ impl SyncClient {
                     if send_all(&mut t, frames).await.is_err() {
                         return SessionEnd::Lost { was_live };
                     }
+                }
+                Err(SyncError::ProRequired) => {
+                    tracing::info!("sync refused: the relay syncs only for Astra Members");
+                    return SessionEnd::ProRequired;
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "sync session error");

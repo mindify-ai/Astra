@@ -31,6 +31,10 @@ pub enum SyncError {
     /// the reason is for server logs only.
     #[error("unauthorized")]
     Unauthorized(String),
+    /// The relay syncs only for Astra Members (US$10 a month) and this account is not one. Displays exactly
+    /// `proRequired`; unlike `unauthorized` the session is fine, so clients keep it and retry.
+    #[error("proRequired")]
+    ProRequired,
     #[error("protocol: {0}")]
     Protocol(String),
     #[error("storage: {0}")]

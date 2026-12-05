@@ -67,7 +67,7 @@ describe('Astra Member in Settings', () => {
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).getAllByText('Astra Member').length).toBeGreaterThan(0)
     expect(within(section).getByText('Renews')).toBeTruthy()
-    expect(within(section).getByText(/Remote access and monitoring are on/)).toBeTruthy()
+    expect(within(section).getByText(/Sync, remote access and monitoring are on/)).toBeTruthy()
     expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Manage billing' }))
     expect(b.manage).toHaveBeenCalledOnce()

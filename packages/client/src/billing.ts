@@ -2,7 +2,8 @@
 // this only asks it for a Checkout or billing-portal page and sends the browser there.
 
 /**
- * Astra Member, as shown in the apps: remote access to your computers and monitoring their agents from anywhere.
+ * Astra Member, as shown in the apps: syncing through the sync server, remote access to your computers and
+ * monitoring their agents from anywhere. The relay enforces each (`proRequired`).
  * Stripe's price (`STRIPE_PRO_PRICE_ID` on the relay) is what is charged; the wire names (`pro`, `alreadyPro`,
  * `proRequired`) predate the name.
  */
@@ -12,6 +13,7 @@ export const ASTRA_MEMBER = {
   currency: 'USD',
   interval: 'month',
   includes: [
+    'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
     'Remote access: open your computers’ workspaces from your phone or a browser, anywhere',
     'Monitoring: see which computers are online, and follow their missions, agents and approvals',
   ],

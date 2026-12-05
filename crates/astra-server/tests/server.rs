@@ -1308,6 +1308,132 @@ async fn postgres_backend_stripe_billing_turns_astra_pro_on_and_off() {
     );
 }
 
+/// Opens the sync socket and sends `hello`: the first frame's `t` (and `message`), and the close code if it closed.
+async fn hello_outcome(s: &Server, ws: &str, token: &str) -> (Value, Option<u16>) {
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello = json!({"t":"hello","workspaceId":ws,"nodeId":"n-probe","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    let mut first = Value::Null;
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), sock.next()).await {
+            Ok(Some(Ok(Message::Text(t)))) if first.is_null() => {
+                first = serde_json::from_str(&t).expect("json");
+                if first["t"] != "error" {
+                    return (first, None);
+                }
+            }
+            Ok(Some(Ok(Message::Close(c)))) => return (first, c.map(|c| u16::from(c.code))),
+            Ok(Some(Ok(_))) => {}
+            _ => return (first, None),
+        }
+    }
+}
+
+/// Where the relay sells Astra Member, only members sync; sign-in and billing stay open so people can subscribe.
+#[tokio::test]
+async fn sync_is_only_for_astra_members() {
+    let s = start(ServerConfig {
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            ..Default::default()
+        },
+        ..dev_config()
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+    let subscription = |status: &str, created: i64| {
+        let event = json!({
+            "id": format!("evt_{created}"), "type": "customer.subscription.updated", "created": created,
+            "data": {"object": {
+                "id": "sub_1", "object": "subscription", "customer": "cus_1", "status": status,
+                "cancel_at_period_end": false, "cancel_at": null,
+                "metadata": {"astra_person": "p-dev-mark"},
+                "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_798_761_600}]}
+            }}
+        });
+        let body = event.to_string();
+        let sig = astra_server::billing::sign(
+            "whsec_test",
+            body.as_bytes(),
+            chrono::Utc::now().timestamp(),
+        );
+        http.post(format!("{}/v1/billing/webhook", s.http))
+            .header("stripe-signature", sig)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+
+    // Not a member: the session is good (the HTTP API answers), but the sync socket is refused, with its own code.
+    let me = http
+        .get(format!("{}/v1/me", s.http))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("me");
+    assert_eq!(me.status(), 200);
+    let (frame, code) = hello_outcome(&s, "ws-dev", &token).await;
+    assert_eq!(frame, json!({"t": "error", "message": "proRequired"}));
+    assert_eq!(code, Some(astra_server::ws::CLOSE_PRO_REQUIRED));
+    // A bad token is still `unauthorized`, not a membership matter.
+    let (frame, code) = hello_outcome(&s, "ws-dev", "not-a-token").await;
+    assert_eq!(frame["message"], "unauthorized");
+    assert_eq!(code, Some(astra_server::ws::CLOSE_UNAUTHORIZED));
+
+    // Subscribed: syncing works.
+    assert_eq!(
+        subscription("active", 100).await.expect("send").status(),
+        200
+    );
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello =
+        json!({"t":"hello","workspaceId":"ws-dev","nodeId":"n-app","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    assert!(next_frame(&mut sock, "welcome").await.is_some());
+    // Someone else, without a subscription, is still refused.
+    let other = dev_session(&s, "Lin").await;
+    let (frame, _) = hello_outcome(&s, "ws-dev", other["token"].as_str().expect("token")).await;
+    assert_eq!(frame["message"], "proRequired");
+
+    // The membership ends: the open connection is told why and closed, and a new one is refused.
+    assert_eq!(
+        subscription("canceled", 200).await.expect("send").status(),
+        200
+    );
+    let end = next_frame(&mut sock, "error").await.expect("error frame");
+    assert_eq!(end["message"], "proRequired");
+    assert!(
+        next_frame(&mut sock, "welcome").await.is_none(),
+        "socket closed"
+    );
+    let (frame, code) = hello_outcome(&s, "ws-dev", &token).await;
+    assert_eq!(frame["message"], "proRequired");
+    assert_eq!(code, Some(astra_server::ws::CLOSE_PRO_REQUIRED));
+    let _ = s.shutdown.send(true);
+}
+
+/// A relay that doesn't sell Astra Member (no Stripe keys) syncs for anyone signed in.
+#[tokio::test]
+async fn a_relay_without_billing_syncs_for_everyone() {
+    let s = start(dev_config()).await;
+    let session = dev_session(&s, "Mark").await;
+    let (frame, _) = hello_outcome(&s, "ws-dev", session["token"].as_str().expect("token")).await;
+    assert_eq!(frame["t"], "welcome");
+    let _ = s.shutdown.send(true);
+}
+
 /// Checkout, signed webhooks, the portal, the server-only plan, and the desktop's upgrade link.
 async fn billing_scenario(base: ServerConfig) {
     use wiremock::matchers::{body_string_contains, header, method, path};

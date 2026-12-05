@@ -1,4 +1,4 @@
-//! Astra Member (US$10 a month: remote access and monitoring) through Stripe. The wire tier is still `pro`.
+//! Astra Member (US$10 a month: syncing through the relay, remote access and monitoring) through Stripe. The wire tier is still `pro`.
 //!
 //! - `POST /v1/billing/checkout` starts a Stripe Checkout session for the signed-in person (subscription mode,
 //!   the membership price), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
@@ -669,6 +669,17 @@ async fn apply_subscription(state: &AppState, sub: &Value, at: i64) -> Result<()
     let changed = current.is_none_or(|c| c.plan() != next.plan());
     if changed {
         publish_plan(state, &next, None).await?;
+    }
+    // Syncing is part of the membership: when it ends, so do the person's open sync connections (their apps and
+    // runner nodes), after the plan above has reached them. New ones are refused at `hello`.
+    if next.tier == PlanTier::Free && state.config.stripe.checkout_ready() {
+        let closed = state.hub.disconnect_person(&person, "proRequired");
+        if closed > 0 {
+            tracing::info!(
+                closed,
+                "membership ended: closed the person's sync connections"
+            );
+        }
     }
     Ok(())
 }

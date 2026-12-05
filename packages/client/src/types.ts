@@ -313,7 +313,11 @@ export interface Snapshot {
 
 export interface Connectivity {
   online: boolean
-  relay: 'connected' | 'disconnected' | 'disabled'
+  /**
+   * `proRequired`: the sync server refuses to sync for this account until it is an Astra Member. The session is
+   * still good and the client keeps retrying, so syncing starts by itself once the subscription is on.
+   */
+  relay: 'connected' | 'disconnected' | 'disabled' | 'proRequired'
 }
 
 /** Which State map holds each entity kind. */
