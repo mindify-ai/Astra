@@ -56,15 +56,32 @@ impl Limiter {
     }
 }
 
-/// Client key: first `X-Forwarded-For` address (behind a load balancer), else the peer address.
-fn client_key(req: &Request) -> String {
+/// Client key: the `X-Forwarded-For` address `proxy_hops` from the end, else the peer address.
+///
+/// Each proxy in front of the relay appends the address it saw the request come from, so only the last
+/// `proxy_hops` entries are trustworthy; anything before them is whatever the client sent, and keying on the first
+/// entry would let every request pick a fresh bucket. Cloud Run's own front end is one hop (`ASTRA_PROXY_HOPS=1`,
+/// the default); a Google load balancer in front of Cloud Run adds its own address after the client's, so two.
+pub fn client_key(req: &Request, proxy_hops: usize) -> String {
     if let Some(xff) = req
         .headers()
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
-        && let Some(first) = xff.split(',').next()
     {
-        return first.trim().to_string();
+        let hops: Vec<&str> = xff
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        // Fewer entries than proxies: the request skipped one of them; the first entry is the best there is.
+        if let Some(addr) = hops
+            .len()
+            .checked_sub(proxy_hops.max(1))
+            .map(|i| hops[i])
+            .or(hops.first().copied())
+        {
+            return addr.to_string();
+        }
     }
     req.extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -74,7 +91,10 @@ fn client_key(req: &Request) -> String {
 
 /// Axum middleware.
 pub async fn middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    if !state.limiter.check(&client_key(&req)) {
+    if !state
+        .limiter
+        .check(&client_key(&req, state.config.proxy_hops))
+    {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             axum::Json(serde_json::json!({"error": "rateLimited"})),
@@ -87,6 +107,36 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn req(xff: Option<&str>) -> Request {
+        let mut b = Request::builder().uri("/v1/me");
+        if let Some(v) = xff {
+            b = b.header("x-forwarded-for", v);
+        }
+        b.body(axum::body::Body::empty()).unwrap()
+    }
+
+    #[test]
+    fn keys_on_the_address_the_proxy_saw() {
+        // Cloud Run directly: the client may prepend anything; Google appends the real address last.
+        assert_eq!(client_key(&req(Some("203.0.113.9")), 1), "203.0.113.9");
+        assert_eq!(
+            client_key(&req(Some("6.6.6.6, 203.0.113.9")), 1),
+            "203.0.113.9"
+        );
+        // Behind a load balancer: <client-sent…>, <client>, <load balancer>.
+        assert_eq!(
+            client_key(&req(Some("6.6.6.6, 203.0.113.9, 34.1.2.3")), 2),
+            "203.0.113.9"
+        );
+        assert_eq!(
+            client_key(&req(Some("203.0.113.9, 34.1.2.3")), 2),
+            "203.0.113.9"
+        );
+        // Fewer entries than hops, or none: the best there is.
+        assert_eq!(client_key(&req(Some("203.0.113.9")), 2), "203.0.113.9");
+        assert_eq!(client_key(&req(None), 1), "");
+    }
 
     #[test]
     fn bucket_limits() {

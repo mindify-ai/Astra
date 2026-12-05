@@ -106,8 +106,15 @@ struct Cli {
     /// the first of `ASTRA_ALLOWED_ORIGINS`.
     #[arg(long, env = "ASTRA_WEB_URL")]
     web_url: Option<String>,
+    /// The built web app (`apps/web/dist`) to serve at `/`, when this one service is all of Astra (a
+    /// `*.cloud.run` custom URL). Unset: the relay's API only.
+    #[arg(long, env = "ASTRA_WEB_DIR")]
+    web_dir: Option<std::path::PathBuf>,
     #[arg(long, env = "ASTRA_RATE_LIMIT_PER_MIN", default_value_t = 600)]
     rate_limit_per_min: u32,
+    /// Proxies that append to `X-Forwarded-For`: 1 for Cloud Run directly, 2 behind a Google load balancer.
+    #[arg(long, env = "ASTRA_PROXY_HOPS", default_value_t = 1)]
+    proxy_hops: usize,
     /// `json` for JSON logs (Cloud Logging).
     #[arg(long, env = "ASTRA_LOG_FORMAT")]
     log_format: Option<String>,
@@ -174,8 +181,10 @@ async fn main() -> anyhow::Result<()> {
                 .collect()
         }),
         rate_limit_per_min: cli.rate_limit_per_min,
+        proxy_hops: cli.proxy_hops,
         public_url: cli.public_url,
         web_url: cli.web_url.filter(|s| !s.is_empty()),
+        web_dir: cli.web_dir.filter(|d| !d.as_os_str().is_empty()),
         ..ServerConfig::default()
     };
     let bind = config.bind;

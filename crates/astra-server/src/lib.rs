@@ -6,7 +6,8 @@
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
 //! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
 //! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_PORTAL_CONFIGURATION_ID`,
-//! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `RUST_LOG`; `ASTRA_LOG_FORMAT=json`.
+//! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
+//! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
 pub mod auth;
 pub mod billing;
@@ -14,10 +15,12 @@ pub mod clerk;
 pub mod pg;
 pub mod ratelimit;
 pub mod remote;
+pub mod web;
 pub mod workspaces;
 pub mod ws;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -53,12 +56,17 @@ pub struct ServerConfig {
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
+    /// Proxies in front of the relay that append to `X-Forwarded-For` (`ASTRA_PROXY_HOPS`): 1 for Cloud Run
+    /// directly, 2 behind a Google load balancer. The rate limiter keys on the address the outermost one saw.
+    pub proxy_hops: usize,
     /// The web app's address (`ASTRA_WEB_URL`), for the desktop's Clerk sign-in; else the first allowed origin.
     pub web_url: Option<String>,
     /// The relay's public base URL (`ASTRA_PUBLIC_URL`), for the OAuth callback; else taken from the request.
     pub public_url: Option<String>,
     /// WebSocket ping interval.
     pub ping_interval: Duration,
+    /// The built web app (`ASTRA_WEB_DIR`), served at `/` with the relay's own paths kept; `None` = API only.
+    pub web_dir: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -74,9 +82,11 @@ impl Default for ServerConfig {
             stripe: billing::StripeConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
+            proxy_hops: 1,
             public_url: None,
             web_url: None,
             ping_interval: Duration::from_secs(25),
+            web_dir: None,
         }
     }
 }
@@ -289,11 +299,16 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             ratelimit::middleware,
         ));
-    Router::new()
+    let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .merge(limited)
-        .layer(cors(&state.config))
+        .merge(limited);
+    // One service for all of Astra: everything that isn't the relay's is the web app.
+    let app = match &state.config.web_dir {
+        Some(dir) => app.fallback_service(web::router(dir)),
+        None => app,
+    };
+    app.layer(cors(&state.config))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
