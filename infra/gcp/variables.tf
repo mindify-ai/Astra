@@ -179,6 +179,12 @@ variable "stripe_portal_configuration_id" {
   }
 }
 
+variable "stripe_automatic_tax" {
+  description = "Stripe Tax on Astra Member (Checkout and renewals). Turn on only once the Stripe account's tax settings are complete."
+  type        = bool
+  default     = false
+}
+
 variable "gitlab_oauth_client_id" {
   description = "GitLab OAuth app client id for device-flow sign-in (empty disables GitLab sign-in)."
   type        = string

@@ -330,6 +330,7 @@ async fn remote_access_needs_astra_pro_where_the_relay_sells_it() {
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
             portal_configuration: None,
+            automatic_tax: false,
             api_base: "http://127.0.0.1:9".into(),
         },
         ..dev_config()

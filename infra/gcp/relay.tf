@@ -178,6 +178,7 @@ resource "google_cloud_run_v2_service" "relay" {
           STRIPE_PRO_PRICE_ID   = var.stripe_pro_price_id
           # Only with the Stripe keys: a portal setting alone is meaningless.
           STRIPE_PORTAL_CONFIGURATION = length(local.stripe_secrets) > 0 ? var.stripe_portal_configuration_id : ""
+          STRIPE_AUTOMATIC_TAX        = var.stripe_automatic_tax ? "true" : ""
         } : k => v if v != "" }
         content {
           name  = env.key
