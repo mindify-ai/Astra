@@ -123,8 +123,8 @@ export interface HostAccount {
   /** The OAuth device flow, run through `server`. */
   auth: (server: string) => Auth
   /**
-   * Saves the session and reopens the app on that server's workspace. An empty `server` means you signed in
-   * with GitHub on this machine only (`HostCapabilities.github`); the app reopens on choosing a repository.
+   * Saves the session and reopens the app on that server's workspace. Only for sync: signing in with GitHub on
+   * this machine is `HostCapabilities.github`, and neither one signs in to the other.
    */
   signIn: (server: string, session: Session) => Promise<void>
 }
@@ -142,7 +142,7 @@ export interface HostCapabilities {
   signOut?: () => void
   /** Signs in to a sync server from inside the app (desktop app). */
   account?: HostAccount
-  /** GitHub on this machine: sign in without a server, list and clone your repositories (desktop app). */
+  /** GitHub on this machine: list and clone your repositories; separate from sync (desktop app). */
   github?: GithubHost
   /** Runs shells on this machine for the terminal dock (desktop app). */
   terminal?: TerminalHost

@@ -158,6 +158,9 @@ const resultError = (code: string): AuthError => {
 
 type Fetch = typeof fetch
 
+/** The hosted sync server: the one the desktop app offers when it has not signed in to another. */
+export const DEFAULT_SYNC_SERVER = 'https://goastra.cloud.run'
+
 /**
  * A sync server address as typed (`sync.example.com`, `http://127.0.0.1:8787/`) → its HTTP base URL
  * (`https://sync.example.com`). Hosts without a scheme get https, except localhost. Null if it isn't a URL.

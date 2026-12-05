@@ -137,18 +137,21 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   running on a rented machine.
 - The web app and phones show a sample robot (they cannot read your folder), and phones start the same missions.
 
-**Desktop sign-in.** _Continue with GitHub_ on Welcome (or _Sign in to sync_) has two routes:
+**Desktop sign-in.** Two separate sign-ins, on separate screens; neither signs in to the other:
 
-- **No sync server** (the default): the app runs GitHub's device flow itself, with its built-in OAuth client id
-  (public; no client secret is used or shipped, which rules out GitHub's redirect flow here). It opens GitHub with
-  the code copied and brings the window back to the front once you approve. You take your GitHub name in the local workspace, and GitHub's
-  token goes to the OS keychain so the Repo screen can list your repositories and clone one into `~/Astra` in one
-  click. The token is passed to `git` through environment config only, never written to the clone or synced.
-- **A sync server address**: the relay's redirect flow. GitHub opens in the default browser; the relay sends the
-  browser back to a loopback port the Rust shell listens on (RFC 8252), which hands the one-time code to the
-  webview and brings the window to the front. The webview trades it, with its PKCE verifier, for a session. The
-  node then restarts on that workspace in its own store. A relay without a client secret falls back to its device
-  flow.
+- **GitHub on this machine** (_Continue with GitHub_ on Welcome, `/signin/github`): the app runs GitHub's device
+  flow itself, with its built-in OAuth client id (public; no client secret is used or shipped, which rules out
+  GitHub's redirect flow here). It opens GitHub with the code copied and brings the window back to the front once
+  you approve. You take your GitHub name in the local workspace, and GitHub's token goes to the OS keychain so the
+  Repo screen can list your repositories and clone one into `~/Astra` in one click. The token is passed to `git`
+  through environment config only, never written to the clone or synced.
+- **Sync** (_Sign in to sync_, `/signin`): always through a sync server, by default `https://goastra.cloud.run`
+  (`DEFAULT_SYNC_SERVER` in `@astra/client`; a build's `VITE_ASTRA_RELAY_URL`, or the server signed in to before,
+  takes its place). The relay's redirect flow: GitHub or the Astra account opens in the default browser; the relay
+  sends the browser back to a loopback port the Rust shell listens on (RFC 8252), which hands the one-time code to
+  the webview and brings the window to the front. The webview trades it, with its PKCE verifier, for a session.
+  The node then restarts on that workspace in its own store. A relay without a client secret falls back to its
+  device flow.
 
 ## Repository
 

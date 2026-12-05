@@ -1,6 +1,7 @@
 import { AstraApp, type HostAccount, type Platform } from '@astra/app'
 import {
   billingBeginUrl,
+  DEFAULT_SYNC_SERVER,
   isTauri,
   MockClient,
   noTelemetry,
@@ -85,10 +86,11 @@ function startNode() {
   client.ready
     .then(() => {
       const signedIn = client.info?.account ?? null
-      // "Continue with GitHub" signs this app in to a sync server (the one it signed in to before, else the
-      // build's default), then the shell restarts on that workspace.
+      // "Sign in to sync" signs this app in to a sync server (the one it signed in to before, else the build's
+      // default, else goastra.cloud.run), then the shell restarts on that workspace. It is separate from
+      // signing in with GitHub on this machine (`github` below), which only lists and clones repositories.
       const account: HostAccount = {
-        server: signedIn?.server ?? import.meta.env.VITE_ASTRA_RELAY_URL ?? '',
+        server: signedIn?.server || import.meta.env.VITE_ASTRA_RELAY_URL || DEFAULT_SYNC_SERVER,
         person: signedIn?.person ?? null,
         // One click: GitHub in the system browser, then back to this window through a loopback port.
         auth: (server) =>
@@ -98,15 +100,22 @@ function startNode() {
             tauriLoopback((url) => void openUrl(url)),
           ),
         signIn: async (server, session) => {
-          telemetry.capture('signed_in', { app: 'desktop', sync: !!server })
-          if (server) return TauriClient.signIn(server, session)
-          // Signed in with GitHub on this machine: reopen on your repositories, with the account loaded.
-          location.hash = '#/setup/repo?source=github'
-          location.reload()
+          telemetry.capture('signed_in', { app: 'desktop', sync: true })
+          return TauriClient.signIn(server, session)
         },
       }
-      // GitHub on this machine (sign in without a server, list and clone your repositories): desktops only.
-      const github = desktop ? tauriGithub(client.info?.github?.login ?? null) : undefined
+      // GitHub on this machine (list and clone your repositories; not a sync sign-in): desktops only.
+      const github = desktop
+        ? {
+            ...tauriGithub(client.info?.github?.login ?? null),
+            afterSignIn: () => {
+              telemetry.capture('signed_in', { app: 'desktop', sync: false })
+              // Reopen on your repositories, with the GitHub account loaded.
+              location.hash = '#/setup/repo?source=github'
+              location.reload()
+            },
+          }
+        : undefined
       root.render(
         <StrictMode>
           <AstraApp

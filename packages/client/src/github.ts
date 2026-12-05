@@ -28,6 +28,11 @@ export interface GithubHost {
   /** Clones `owner/name` into `<parent>/<name>` (default parent `~/Astra`); resolves with the folder. */
   clone(fullName: string, parent: string | null): Promise<string>
   signOut(): Promise<void>
+  /**
+   * Called once signing in with GitHub on this machine has finished: the desktop app reopens on your
+   * repositories with the account loaded. This is not a sync sign-in; that one goes through `HostAccount`.
+   */
+  afterSignIn?: () => void | Promise<void>
 }
 
 const knownCodes: AuthErrorCode[] = ['deviceFlowDisabled', 'badClientId', 'network', 'signedOut']
@@ -120,4 +125,6 @@ export class MockGithub implements GithubHost {
   }
 
   async signOut() {}
+
+  afterSignIn?: () => void | Promise<void>
 }

@@ -144,12 +144,12 @@ function AccountSection({ mobile }: { mobile?: boolean }) {
       />
       <div className="flex flex-wrap gap-3">
         {host.account && !host.account.person ? (
-          <Link to="/signin" search={{ provider: 'github' }} className={buttonClass('primary', size)}>
+          <Link to="/signin" className={buttonClass('primary', size)}>
             Sign in to sync
           </Link>
         ) : null}
         {github && !githubLogin ? (
-          <Link to="/setup/repo" search={{ source: 'github' }} className={buttonClass('outline', size)}>
+          <Link to="/signin/github" className={buttonClass('outline', size)}>
             Sign in to GitHub
           </Link>
         ) : null}

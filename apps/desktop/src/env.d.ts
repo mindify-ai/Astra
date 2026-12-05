@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 interface ImportMetaEnv {
-  /** Default sync relay (astra-server) offered by "Continue with GitHub"; you can type another. */
+  /** Sync relay (astra-server) offered by "Sign in to sync" (default https://goastra.cloud.run); you can type another. */
   readonly VITE_ASTRA_RELAY_URL?: string
   /** PostHog project API key. Unset: no usage data is sent. */
   readonly VITE_POSTHOG_KEY?: string

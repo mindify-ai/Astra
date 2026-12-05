@@ -102,6 +102,8 @@ export interface SignInProps {
   header?: ReactNode
   /** Astra accounts: SIGN UP and LOG IN lead, and the providers follow as alternatives. */
   member?: MemberSignIn
+  /** Replaces the lead paragraph: what this sign-in is for (the desktop app's sync and GitHub sign-ins). */
+  lead?: ReactNode
 }
 
 /**
@@ -124,6 +126,7 @@ export function SignIn({
   localAction,
   header,
   member,
+  lead = 'Run agents from any vendor or harness on the same repository, together with your team.',
 }: SignInProps) {
   const [step, setStep] = useState<Step>(() =>
     auth.returning?.() ? { kind: 'returning' } : { kind: 'idle' },
@@ -279,9 +282,7 @@ export function SignIn({
           <h1 className="m-0 mt-6 text-display-md uppercase sm:text-display-lg">
             Every agent. One workspace.
           </h1>
-          <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
-            Run agents from any vendor or harness on the same repository, together with your team.
-          </p>
+          <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">{lead}</p>
 
           {step.kind === 'idle' || step.kind === 'starting' || step.kind === 'error' ? (
             <>

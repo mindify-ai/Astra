@@ -69,11 +69,7 @@ export function GithubRepos({ github, query }: { github: GithubHost; query: stri
         <p className="m-0 text-ink-muted">
           Sign in with GitHub to pick one of your repositories and clone it here.
         </p>
-        <Link
-          to="/signin"
-          search={{ provider: 'github' }}
-          className={`${buttonClass('primary', 'md')} self-start`}
-        >
+        <Link to="/signin/github" className={`${buttonClass('primary', 'md')} self-start`}>
           Sign in with GitHub →
         </Link>
       </section>

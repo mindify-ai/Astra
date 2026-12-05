@@ -84,7 +84,7 @@ describe('command agents on the Connect screen', () => {
   })
 })
 
-describe('desktop sign-in', () => {
+describe('signing in to sync', () => {
   const account = (signIn: HostAccount['signIn']): HostAccount => ({
     server: 'sync.example.com',
     person: null,
@@ -92,7 +92,7 @@ describe('desktop sign-in', () => {
     signIn,
   })
 
-  it('Continue with GitHub runs the device flow through the sync server, then hands the session over', async () => {
+  it('Sign in to sync runs the device flow through the sync server, then hands the session over', async () => {
     const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {})
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(
@@ -104,16 +104,19 @@ describe('desktop sign-in', () => {
       />,
     )
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('link', { name: 'Continue with GitHub →' }))
+    // No GitHub on this device (a phone): signing in to sync comes first.
+    await user.click(await screen.findByRole('link', { name: 'Sign in to sync →' }))
+    expect(screen.getByLabelText('Sync server')).toHaveProperty('value', 'sync.example.com')
+    expect(screen.getByText(/does not sign you in to GitHub on this machine/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Continue with GitHub →' }))
 
-    // It starts at once with the server it knows (the address field shows again only if you go back).
     expect(await screen.findByLabelText('Your code')).toHaveProperty('textContent', 'WDJB-MJHT')
     await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
     expect(signIn.mock.calls[0]?.[0]).toBe('https://sync.example.com')
     expect(signIn.mock.calls[0]?.[1].workspaceId).toBe('ws-mindify')
   })
 
-  it('can stay local, and needs a valid server address to sign in', async () => {
+  it('offers goastra.cloud.run by default, needs a valid address, and can stay local', async () => {
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(
       <AstraApp
@@ -124,13 +127,14 @@ describe('desktop sign-in', () => {
       />,
     )
     const user = userEvent.setup()
-    expect(await screen.findByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty(
-      'disabled',
-      true,
-    )
-    await user.type(screen.getByLabelText('Sync server'), 'https://')
+    const field = await screen.findByLabelText('Sync server')
+    expect(field).toHaveProperty('value', 'https://goastra.cloud.run')
+    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', false)
+    await user.clear(field)
     expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', true)
-    await user.type(screen.getByLabelText('Sync server'), 'sync.example.com')
+    await user.type(field, 'https://')
+    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', true)
+    await user.type(field, 'sync.example.com')
     expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', false)
 
     await user.click(screen.getByRole('link', { name: 'Open a local folder' }))
@@ -148,15 +152,17 @@ describe('desktop sign-in', () => {
 
 describe('GitHub on this machine (desktop app)', () => {
   const account = (signIn: HostAccount['signIn']): HostAccount => ({
-    server: '',
+    server: 'https://goastra.cloud.run',
     person: null,
     auth: () => new MockAuth(undefined, 1),
     signIn,
   })
 
-  it('signs in with GitHub without a sync server, asking for repository access', async () => {
+  it('signs in with GitHub only, never to the sync server', async () => {
     const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {})
     const github = new MockGithub(null, new MockAuth(undefined, 1))
+    const afterSignIn = vi.fn()
+    github.afterSignIn = afterSignIn
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(
       <AstraApp
@@ -167,11 +173,19 @@ describe('GitHub on this machine (desktop app)', () => {
       />,
     )
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('link', { name: 'Continue with GitHub →' }))
+    // Both are offered, separately.
+    expect((await screen.findByRole('link', { name: 'Sign in to sync' })).getAttribute('href')).toMatch(
+      /\/signin$/,
+    )
+    await user.click(screen.getByRole('link', { name: 'Continue with GitHub →' }))
     expect(await screen.findByLabelText('Your code')).toBeTruthy()
-    expect(screen.getByText(/list and clone your repositories/)).toBeTruthy()
-    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
-    expect(signIn.mock.calls[0]?.[0]).toBe('')
+    expect(
+      screen.getByText(/to let Astra see your profile and list and clone your repositories/),
+    ).toBeTruthy()
+    expect(screen.getByText(/does not sign you in to sync/)).toBeTruthy()
+    expect(screen.queryByLabelText('Sync server')).toBeNull()
+    await vi.waitFor(() => expect(afterSignIn).toHaveBeenCalledOnce(), { timeout: 3000 })
+    expect(signIn).not.toHaveBeenCalled()
   })
 
   it('lists your repositories and clones one into the workspace in one click', async () => {
@@ -222,6 +236,6 @@ describe('GitHub on this machine (desktop app)', () => {
       />,
     )
     const link = await screen.findByRole('link', { name: 'Sign in with GitHub →' })
-    expect(link.getAttribute('href')).toContain('/signin')
+    expect(link.getAttribute('href')).toContain('/signin/github')
   })
 })

@@ -47,7 +47,23 @@ describe('settings', () => {
     })
     const account = await screen.findByRole('region', { name: 'Account' })
     expect(within(account).getByText('LOCAL ONLY')).toBeTruthy()
-    expect(within(account).getByRole('link', { name: 'Sign in to sync' })).toBeTruthy()
+    expect(within(account).getByRole('link', { name: 'Sign in to sync' }).getAttribute('href')).toMatch(
+      /\/signin$/,
+    )
+  })
+
+  it('signs in to GitHub on this machine separately from sync', async () => {
+    mount('/settings', {
+      account: { server: '', person: null, auth: vi.fn(), signIn: vi.fn() } as HostCapabilities['account'],
+      github: new MockGithub(null),
+    })
+    const account = await screen.findByRole('region', { name: 'Account' })
+    expect(within(account).getByRole('link', { name: 'Sign in to GitHub' }).getAttribute('href')).toMatch(
+      /\/signin\/github$/,
+    )
+    expect(within(account).getByRole('link', { name: 'Sign in to sync' }).getAttribute('href')).toMatch(
+      /\/signin$/,
+    )
   })
 
   it('SIGN OUT signs out and forgets the telemetry identity', async () => {

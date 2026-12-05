@@ -158,7 +158,6 @@ function AppMenu() {
             <Link
               role="menuitem"
               to="/signin"
-              search={{ provider: 'github' }}
               className={`${item} border-t border-line`}
               onClick={() => setOpen(false)}
             >

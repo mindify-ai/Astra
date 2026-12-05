@@ -4,18 +4,19 @@ import { useAstraState, useHost } from '../context'
 import { AppHeader, Page } from '../shell/AppHeader'
 
 /**
- * 1 · Welcome. In the desktop app, before it has signed in to a sync server, GitHub starts sign-in (GitLab is
- * hidden for now); otherwise (signed in, or the web app, which signs in before it opens) they go on to choosing a repository.
+ * 1 · Welcome. Signing in with GitHub on this machine (to clone your repositories) and signing in to sync (a
+ * sync server, goastra.cloud.run by default) are separate: "Continue with GitHub" is the first, "Sign in to
+ * sync" the second, and neither signs in to the other. GitLab is hidden for now. The web app signs in before it
+ * opens, so it goes straight on to choosing a repository.
  */
 export function Welcome() {
   const { account, github, signOut } = useHost()
   const s = useAstraState()
-  // Not signed in anywhere yet: GitHub starts sign-in. Signed in: it goes on to your repositories.
-  const signIn = account !== undefined && account.person === null && !github?.login
-  // Back from signing in (to a sync server, or with GitHub on this machine): say so, and offer the next step.
-  const signedInAs = signIn
-    ? null
-    : (account?.person?.name ?? github?.login ?? (signOut ? s.people[s.me]?.name : undefined) ?? null)
+  // GitHub on this machine (desktop app), not signed in yet: "Continue with GitHub" signs in to it.
+  const githubSignIn = github !== undefined && !github.login
+  // A sync server this app can sign in to, not signed in yet (desktop and mobile apps).
+  const syncSignIn = account !== undefined && account.person === null
+  const syncAs = account?.person?.name ?? (signOut && !account ? s.people[s.me]?.name : undefined) ?? null
   return (
     <Page header={<AppHeader border={false} byline="BY MINDIFY AI" />}>
       <main className="relative flex grow items-end overflow-hidden box-border p-6 sm:p-12">
@@ -32,24 +33,39 @@ export function Welcome() {
           <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
             Run agents from any vendor or harness on the same repository, together with your team.
           </p>
-          {signedInAs ? (
-            <p role="status" className="m-0 mt-8">
-              <Status tone="success">Signed in as {signedInAs}. Pick a repository to start.</Status>
-            </p>
+          {syncAs || github?.login ? (
+            <div role="status" className="m-0 mt-8 flex flex-col gap-2">
+              {syncAs ? <Status tone="success">Signed in to sync as {syncAs}</Status> : null}
+              {github?.login ? <Status tone="success">Signed in to GitHub as @{github.login}</Status> : null}
+            </div>
           ) : null}
           <div className="mt-8 flex flex-wrap gap-3">
-            {signIn ? (
-              <Link to="/signin" search={{ provider: 'github' }} className={buttonClass('primary', 'lg')}>
+            {githubSignIn ? (
+              <Link to="/signin/github" className={buttonClass('primary', 'lg')}>
                 Continue with GitHub →
+              </Link>
+            ) : github?.login ? (
+              <Link to="/setup/repo" search={{ source: 'github' }} className={buttonClass('primary', 'lg')}>
+                Choose a GitHub repository →
+              </Link>
+            ) : syncSignIn ? (
+              // No GitHub on this device (phones): signing in to sync comes first.
+              <Link to="/signin" className={buttonClass('primary', 'lg')}>
+                Sign in to sync →
               </Link>
             ) : (
               <Link to="/setup/repo" search={{ source: 'github' }} className={buttonClass('primary', 'lg')}>
-                {signedInAs ? 'Choose a GitHub repository →' : 'Continue with GitHub →'}
+                Continue with GitHub →
               </Link>
             )}
             <Link to="/setup/repo" search={{ source: 'local' }} className={buttonClass('outline', 'lg')}>
               Open a local folder
             </Link>
+            {syncSignIn && github !== undefined ? (
+              <Link to="/signin" className={buttonClass('outline', 'lg')}>
+                Sign in to sync
+              </Link>
+            ) : null}
           </div>
           <p className="m-0 mt-6">
             <Link to="/guide" className={inlineLinkClass}>

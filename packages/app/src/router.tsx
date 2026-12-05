@@ -21,7 +21,7 @@ import {
   MobileReview,
   MobileThread,
 } from './mobile/MobileScreens'
-import { AccountSignIn } from './screens/AccountSignIn'
+import { AccountSignIn, GithubSignIn } from './screens/AccountSignIn'
 import { Board } from './screens/Board'
 import { CodeReview } from './screens/CodeReview'
 import { Connect } from './screens/Connect'
@@ -118,6 +118,12 @@ const signInRoute = createRoute({
     const { provider } = signInRoute.useSearch()
     return <AccountSignIn provider={provider} />
   },
+})
+/** GitHub on this machine, to list and clone repositories: separate from signing in to sync (`/signin`). */
+const githubSignInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/signin/github',
+  component: GithubSignIn,
 })
 const repoRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -267,6 +273,7 @@ const routeTree = rootRoute.addChildren([
   welcomeRoute,
   guideRoute,
   signInRoute,
+  githubSignInRoute,
   repoRoute,
   connectRoute,
   launchRoute,

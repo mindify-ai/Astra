@@ -158,15 +158,18 @@ now.
   - The relay only sends browsers back to `ASTRA_ALLOWED_ORIGINS` or a loopback address (the desktop app).
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
-- The desktop app signs in from Welcome's _Continue with GitHub_.
-  - **With a sync server address** (default from `VITE_ASTRA_RELAY_URL` at build time): GitHub's sign-in page opens
-    in your default browser. When you approve, the relay sends the browser to a loopback port the app listens on,
-    the page says you're signed in, and Astra comes back to the front.
-  - **With no sync server**: it talks to GitHub itself, with the OAuth app client id built into
-    `apps/desktop/src-tauri/src/github.rs` (override at build time with `ASTRA_GITHUB_CLIENT_ID`; that app needs
-    **Enable Device Flow** too). GitHub's redirect flow needs a client secret, and none can ship in an app, so this
-    route uses a code: GitHub opens with the code already copied, and Astra comes back to the front once you
-    approve. Then the Repo screen lists your GitHub repositories and clones one into `~/Astra` in one click.
+- The desktop app has two separate sign-ins, and neither signs in to the other:
+  - **Sign in to sync** (Welcome, Settings, the app menu): always through a sync server, by default
+    `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
+    GitHub's or the Astra account's sign-in page opens in your default browser. When you approve, the relay sends
+    the browser to a loopback port the app listens on, the page says you're signed in, and Astra comes back to
+    the front on that workspace.
+  - **Continue with GitHub** (GitHub on this machine, to list and clone repositories): it talks to GitHub itself,
+    with the OAuth app client id built into `apps/desktop/src-tauri/src/github.rs` (override at build time with
+    `ASTRA_GITHUB_CLIENT_ID`; that app needs **Enable Device Flow** too). GitHub's redirect flow needs a client
+    secret, and none can ship in an app, so this route uses a code: GitHub opens with the code already copied, and
+    Astra comes back to the front once you approve. Then the Repo screen lists your GitHub repositories and clones
+    one into `~/Astra` in one click.
 
 ## Layout
 

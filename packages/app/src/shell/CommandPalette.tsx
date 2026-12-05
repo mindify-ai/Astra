@@ -395,7 +395,7 @@ export function CommandPalette() {
         group: 'Actions',
         label: 'Sign in to sync',
         keywords: 'github account relay server team',
-        run: () => void navigate({ to: '/signin', search: { provider: 'github' } }),
+        run: () => void navigate({ to: '/signin' }),
       })
     if (host.github?.login) {
       const github = host.github
