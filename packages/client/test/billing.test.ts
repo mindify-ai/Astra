@@ -3,11 +3,14 @@ import {
   BillingError,
   billingBeginUrl,
   billingReturn,
+  clearPendingBilling,
   demoSeed,
   explainBillingError,
   isMember,
   MockClient,
+  pendingBilling,
   RelayBilling,
+  savePendingBilling,
   starterSeed,
 } from '../src'
 
@@ -77,6 +80,36 @@ describe('billing links', () => {
     expect(billingBeginUrl('https://sync.example.com', 'manage')).toBe(
       'https://sync.example.com/v1/billing/begin?action=manage',
     )
+  })
+
+  it("keeps the desktop app's link across sign-in until Stripe opens", () => {
+    const kept = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    })
+    expect(pendingBilling()).toBeNull()
+    savePendingBilling('upgrade')
+    // Still there after a page reload, which reads it again.
+    expect(pendingBilling()).toBe('upgrade')
+    expect(pendingBilling()).toBe('upgrade')
+    clearPendingBilling()
+    expect(pendingBilling()).toBeNull()
+    kept.set('astra.pendingBilling', 'success')
+    expect(pendingBilling()).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('does without storage when the browser blocks it', () => {
+    const blocked = () => {
+      throw new Error('blocked')
+    }
+    vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
+    savePendingBilling('manage')
+    expect(pendingBilling()).toBeNull()
+    clearPendingBilling()
+    vi.unstubAllGlobals()
   })
 
   it('explains every error in plain words', () => {

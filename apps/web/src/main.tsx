@@ -11,6 +11,7 @@ import {
   type AstraClient,
   billingReturn,
   browserRedirect,
+  clearPendingBilling,
   clearSession,
   demoSeed,
   explainWorkspaceError,
@@ -26,6 +27,7 @@ import {
   MockSshHost,
   noTelemetry,
   PostHogTelemetry,
+  pendingBilling,
   RelayAuth,
   RelayBilling,
   RelayWorkspaces,
@@ -33,6 +35,7 @@ import {
   RemoteClient,
   type Session,
   type SshHost,
+  savePendingBilling,
   savePendingInvite,
   saveSession,
   type Telemetry,
@@ -60,12 +63,16 @@ const handoff = params.get('astraHandoff')
  * Back from Stripe (`success`, `cancelled`), or sent by the desktop app's UPGRADE / MANAGE link (`upgrade`,
  * `manage`). Taken out of the address bar so a reload doesn't repeat it.
  */
-const billingReturned = billingReturn(location.search)
-if (billingReturned) {
+const billingInAddress = billingReturn(location.search)
+if (billingInAddress) {
+  // A link waits for sign-in, which can replace this page; Stripe's answer ends a link that was waiting.
+  if (billingInAddress === 'upgrade' || billingInAddress === 'manage') savePendingBilling(billingInAddress)
+  else clearPendingBilling()
   const clean = new URL(location.href)
   clean.searchParams.delete('astraBilling')
   history.replaceState(history.state, '', clean.toString())
 }
+const billingReturned = billingInAddress ?? pendingBilling()
 
 /**
  * A teammate's invite link (`?astraInvite=<code>`): kept until this browser is signed in, then accepted, which
@@ -190,10 +197,15 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
   // Opens a session's workspace (another one you belong to, or one you just joined), remembered for next time.
   const shown = useRef<RemoteClient | null>(null)
   const open = useCallback(
-    (s: Session) => {
-      // The workspace on screen stops syncing; addresses belong to one workspace, so start from the home.
+    (s: Session, membership = false) => {
+      // The workspace on screen stops syncing; addresses belong to one workspace, so start from the home, or
+      // from the membership in Settings when the desktop app's UPGRADE / MANAGE link is waiting to continue.
       shown.current?.close()
-      history.replaceState(null, '', `/${location.search}`)
+      history.replaceState(
+        null,
+        '',
+        membership ? `/settings${location.search}#membership` : `/${location.search}`,
+      )
       saveSession(relay, s)
       rememberWorkspace(s)
       setViewing(null)
@@ -205,8 +217,13 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     telemetry.capture('signed_in', { app: 'web', method })
     // Sign-in opens your own workspace; go back to the one you had open last, if you still belong to it.
     const last = lastWorkspace(s.person.id)
-    if (!last || last === s.workspaceId) return open(s)
-    new RelayWorkspaces(relay, s.token).switchTo(last).then(open, () => open(s))
+    // Membership belongs to the account, not to a workspace: a waiting link continues in whichever opens.
+    const membership = pendingBilling() !== null
+    if (!last || last === s.workspaceId) return open(s, membership)
+    new RelayWorkspaces(relay, s.token).switchTo(last).then(
+      (to) => open(to, membership),
+      () => open(s, membership),
+    )
   }
   // An invite link opened in this browser: join that workspace once signed in.
   useEffect(() => {
@@ -291,8 +308,14 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     const relayBilling = new RelayBilling(relay, session.token)
     const back = () => `${location.origin}${location.pathname}`
     return {
-      upgrade: async () => location.assign(await relayBilling.checkout(back())),
-      manage: async () => location.assign(await relayBilling.portal(back())),
+      upgrade: async () => {
+        clearPendingBilling()
+        location.assign(await relayBilling.checkout(back()))
+      },
+      manage: async () => {
+        clearPendingBilling()
+        location.assign(await relayBilling.portal(back()))
+      },
       returned: billingReturned,
     }
   }, [session, relay])

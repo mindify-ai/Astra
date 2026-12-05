@@ -108,6 +108,36 @@ export function billingReturn(search: string): BillingReturn | null {
   return v === 'upgrade' || v === 'manage' || v === 'success' || v === 'cancelled' ? v : null
 }
 
+const PENDING = 'astra.pendingBilling'
+
+/** Keeps the desktop app's upgrade or manage link across sign-in (the redirect flow replaces the page). */
+export function savePendingBilling(action: 'upgrade' | 'manage'): void {
+  try {
+    sessionStorage.setItem(PENDING, action)
+  } catch {
+    /* storage blocked: BECOME A MEMBER is still on the page after signing in */
+  }
+}
+
+/** The link kept by `savePendingBilling`. It stays until `clearPendingBilling`, so a page reload doesn't lose it. */
+export function pendingBilling(): 'upgrade' | 'manage' | null {
+  try {
+    const action = sessionStorage.getItem(PENDING)
+    return action === 'upgrade' || action === 'manage' ? action : null
+  } catch {
+    return null
+  }
+}
+
+/** Forgets the kept link: Stripe's page is opening, or Stripe has answered. */
+export function clearPendingBilling(): void {
+  try {
+    sessionStorage.removeItem(PENDING)
+  } catch {
+    /* nothing was kept */
+  }
+}
+
 /** The address for the desktop app to open: the relay sends the browser to the web app, which continues to Stripe. */
 export function billingBeginUrl(relayUrl: string, action: 'upgrade' | 'manage'): string {
   const u = new URL('/v1/billing/begin', relayUrl)

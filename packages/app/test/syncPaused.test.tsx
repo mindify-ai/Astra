@@ -1,7 +1,8 @@
-import { type Connectivity, demoSeed, MockClient } from '@astra/client'
+import { BillingError, type Connectivity, demoSeed, MockClient } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { AstraApp } from '../src'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { AstraApp, type HostCapabilities } from '../src'
 
 /** A client whose sync server answers as the test says. */
 class RelayClient extends MockClient {
@@ -11,8 +12,15 @@ class RelayClient extends MockClient {
   }
 }
 
-const mount = (relay: Connectivity['relay'], path: string, platform: 'mac' | 'ios' = 'mac') =>
-  render(<AstraApp client={new RelayClient(relay)} platform={platform} history={{ memory: path }} />)
+const mount = (
+  relay: Connectivity['relay'],
+  path: string,
+  platform: 'mac' | 'ios' = 'mac',
+  host: HostCapabilities = {},
+) =>
+  render(
+    <AstraApp client={new RelayClient(relay)} platform={platform} history={{ memory: path }} host={host} />,
+  )
 
 describe('sync is part of Astra Member', () => {
   it('says sync is paused and points at the membership, on every screen', async () => {
@@ -40,5 +48,39 @@ describe('sync is part of Astra Member', () => {
       expect(screen.queryByText('SYNC PAUSED', { exact: false })).toBeNull()
       unmount()
     }
+  })
+
+  it('BECOME A MEMBER goes straight to the Stripe payment page', async () => {
+    const upgrade = vi.fn(async () => {})
+    mount('proRequired', '/', 'mac', { billing: { upgrade, manage: vi.fn(async () => {}) } })
+    const strip = (await screen.findByText('SYNC PAUSED', { exact: false })).closest(
+      '[role="status"]',
+    ) as HTMLElement
+    // A button that opens Stripe, not a link to Settings.
+    expect(within(strip).queryByRole('link', { name: 'Become a member →' })).toBeNull()
+    await userEvent.setup().click(within(strip).getByRole('button', { name: 'Become a member →' }))
+    expect(upgrade).toHaveBeenCalledOnce()
+  })
+
+  it('says why when Stripe cannot be opened', async () => {
+    const upgrade = vi.fn(async () => {
+      throw new BillingError('network')
+    })
+    mount('proRequired', '/', 'mac', { billing: { upgrade, manage: vi.fn(async () => {}) } })
+    const strip = (await screen.findByText('SYNC PAUSED', { exact: false })).closest(
+      '[role="status"]',
+    ) as HTMLElement
+    await userEvent.setup().click(within(strip).getByRole('button', { name: 'Become a member →' }))
+    expect(await within(strip).findByText(/could not reach|connection|try again/i)).toBeTruthy()
+    expect(within(strip).getByRole('button', { name: 'Become a member →' })).toHaveProperty('disabled', false)
+  })
+
+  it('back from paying: says sync is turning on, and offers nothing more to pay', async () => {
+    mount('proRequired', '/', 'mac', {
+      billing: { upgrade: vi.fn(async () => {}), manage: vi.fn(async () => {}), returned: 'success' },
+    })
+    expect(await screen.findByText('TURNING SYNC ON', { exact: false })).toBeTruthy()
+    expect(screen.getByText(/as soon as Stripe confirms the payment/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Become a member →' })).toBeNull()
   })
 })
