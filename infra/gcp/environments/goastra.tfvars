@@ -1,7 +1,7 @@
 # Astra at https://goastra.cloud.run: the hosted deployment's public settings. Nothing here is a secret.
 #   terraform apply -var-file=environments/goastra.tfvars
-# terraform.tfvars (git-ignored) still sets project_id, and the Stripe keys come from the environment:
-#   export TF_VAR_stripe_secret_key='rk_live_…' TF_VAR_stripe_webhook_secret='whsec_…'
+# terraform.tfvars (git-ignored) still sets project_id, and the secret keys come from the environment:
+#   export TF_VAR_stripe_secret_key='rk_live_…' TF_VAR_stripe_webhook_secret='whsec_…' TF_VAR_clerk_secret_key='sk_…'
 
 # A Cloud Run custom URL: Google answers for it and sends it straight to the relay, which serves the web app too.
 # No load balancer, certificate or DNS zone (run_url.tf).
@@ -14,3 +14,7 @@ relay_service_name = "astra-cloud-service"
 # sends its six events to https://goastra.cloud.run/v1/billing/webhook; its signing secret is the whsec_ above.
 stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC" # Astra Member, US$10 a month
 stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"   # returns to https://goastra.cloud.run/settings
+
+# Astra accounts (Clerk): how people sign in to sync. The publishable key is public; the relay image's web build
+# takes the same one (`terraform output image_build_args`). The secret key is TF_VAR_clerk_secret_key above.
+clerk_publishable_key = "pk_test_aGVscGZ1bC1icmVhbS0zMTIwLmNsZXJrLmFjY291bnRzLmRldiQ"

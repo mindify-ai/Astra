@@ -351,6 +351,13 @@ run "goastra_deployment" {
     stripe_secret_key              = "not-a-real-secret"
     stripe_webhook_secret          = "not-a-real-secret-either"
     relay_service_name             = "astra-cloud-service"
+    clerk_publishable_key          = "pk_test_aGVscGZ1bC1icmVhbS0zMTIwLmNsZXJrLmFjY291bnRzLmRldiQ"
+    clerk_secret_key               = "not-a-real-secret"
+  }
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "CLERK_PUBLISHABLE_KEY"]) == 1 && output.image_build_args.VITE_CLERK_PUBLISHABLE_KEY == "pk_test_aGVscGZ1bC1icmVhbS0zMTIwLmNsZXJrLmFjY291bnRzLmRldiQ"
+    error_message = "Astra accounts are on: the relay and the web build share the publishable key."
   }
 
   assert {

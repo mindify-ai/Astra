@@ -225,10 +225,15 @@ resource "google_cloud_run_v2_service" "relay" {
     ]
   }
 
+  # A revision reads its secrets as it starts: each one needs its value and the relay's access first.
   depends_on = [
     google_secret_manager_secret_iam_member.relay,
     google_secret_manager_secret_iam_member.relay_github,
+    google_secret_manager_secret_iam_member.relay_clerk,
+    google_secret_manager_secret_iam_member.relay_stripe,
     google_secret_manager_secret_version.this,
     google_secret_manager_secret_version.github_client_secret,
+    google_secret_manager_secret_version.clerk_secret_key,
+    google_secret_manager_secret_version.stripe,
   ]
 }
