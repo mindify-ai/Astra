@@ -338,6 +338,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
 
 export function MobileAgents() {
   const s = useAstraState()
+  const ui = useUi()
   const render = useLinkRenderer()
   return (
     <MobileFrame
@@ -365,23 +366,37 @@ export function MobileAgents() {
       </ul>
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
       <div className="border-t border-line">
+        {ui.tools.robotics
+          ? render({
+              to: '/robotics',
+              className: rowLink,
+              children: (
+                <>
+                  <span>Robotics</span>
+                  <Spec>ROBOT DESCRIPTIONS · SIMULATION · TRAINING</Spec>
+                </>
+              ),
+            })
+          : null}
+        {ui.tools.gpu
+          ? render({
+              to: '/gpu',
+              className: rowLink,
+              children: (
+                <>
+                  <span>GPU compute</span>
+                  <Spec>RUNNER NODES</Spec>
+                </>
+              ),
+            })
+          : null}
         {render({
-          to: '/robotics',
+          to: '/settings',
           className: rowLink,
           children: (
             <>
-              <span>Robotics</span>
-              <Spec>ROBOT DESCRIPTIONS · SIMULATION · TRAINING</Spec>
-            </>
-          ),
-        })}
-        {render({
-          to: '/gpu',
-          className: rowLink,
-          children: (
-            <>
-              <span>GPU compute</span>
-              <Spec>RUNNER NODES</Spec>
+              <span>Features</span>
+              <Spec>TURN TOOLS ON OR OFF IN SETTINGS</Spec>
             </>
           ),
         })}

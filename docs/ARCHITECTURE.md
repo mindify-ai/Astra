@@ -42,7 +42,7 @@ It works remotely or fully locally, with or without internet.
 | **Connected**   | Desktop runner + relay, so phone, web and teammates join. | For remote clients             |
 | **Your server** | `astrad` on a box you own runs agents; any client steers. | Between clients and the server |
 | **LAN**         | Phone pairs directly with the desktop by QR code.         | No                             |
-| **Remote**      | Phone opens your computer's workspace through the relay.  | Yes; Astra Pro                 |
+| **Remote**      | Phone opens your computer's workspace through the relay.  | Yes; Astra Member              |
 
 **Attaching a runner node.** Every runner node puts a `node` entity when it starts. On the Connect screen, _Runs
 on_ lists them (this machine first), and picking one attaches the agent there: its commands go to that node, which
@@ -64,7 +64,7 @@ commands.
 - **Local-only workspace**: the host's `astrad` serves LAN sync on its loopback only, and the desktop syncs
   through an `ssh -L` tunnel to it. The first time, they pair with a one-time code. One host at a time.
 
-**Remote access (Astra Pro).** Your phone opens a computer's workspace from anywhere, local-only workspaces
+**Remote access and monitoring (Astra Member).** Your phone opens a computer's workspace from anywhere, local-only workspaces
 included: missions, threads, side threads, approvals, steering, review and merge. The computer turns it on in
 Settings, signed in to your Astra account without leaving its workspace. It keeps a WebSocket open to the relay
 (`/v1/remote/listen`, `RemoteHost` in `astra-node`). A phone signed in as the same person lists your computers,
@@ -380,13 +380,13 @@ The web demo carries sample documents under `documents/`.
   `CLERK_SECRET_KEY` stays on the relay (Secret Manager in `infra/gcp`) and is used only to read a user's name and
   verified GitHub account. The desktop app finishes sign-in in the system browser through the relay's
   `clerk/begin` and a loopback one-time code with PKCE; the web page asks before handing a session to the app.
-- **Astra Pro (Stripe).** $30 a month; it turns the Astra agent on by default. The relay alone holds
+- **Astra Member (Stripe).** US$10 a month, for remote access and monitoring. The relay alone holds
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (Secret Manager in `infra/gcp`), starts Checkout and the billing
   portal, and verifies every webhook's signature. Card details stay with Stripe. Only the relay writes `plan`
-  entities: it refuses pushed ops that touch one. The Astra agent still runs on runner nodes with their own keys.
+  entities: it refuses pushed ops that touch one.
 - **LAN pairing.** It uses a one-time code from a QR scan.
 - **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and
-  cannot read them. It lets a person reach only computers they registered, and only on Astra Pro where it sells it.
+  cannot read them. It lets a person reach only computers they registered, and only for Astra Members where it sells it.
   A phone pairs with a one-time code plus 80 bits of the computer's key fingerprint, then pins the full fingerprint,
   so a relay that substituted its own key is refused. Computers can forget a phone, which is cut off at once.
   A browser pairs the same way and runs the session in the page; a WebSocket there cannot carry an

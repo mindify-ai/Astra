@@ -73,13 +73,13 @@ struct Cli {
         default_value = "https://api.clerk.com"
     )]
     clerk_api_base: String,
-    /// Astra Pro: the Stripe secret key (server-side only). Unset: `/v1/billing/*` answers `notConfigured`.
+    /// Astra Member: the Stripe secret key (server-side only). Unset: `/v1/billing/*` answers `notConfigured`.
     #[arg(long, env = "STRIPE_SECRET_KEY", hide_env_values = true)]
     stripe_secret_key: Option<String>,
     /// The Stripe webhook endpoint's signing secret (`whsec_…`) for `/v1/billing/webhook`.
     #[arg(long, env = "STRIPE_WEBHOOK_SECRET", hide_env_values = true)]
     stripe_webhook_secret: Option<String>,
-    /// The Astra Pro price (`price_…`, $30 a month, recurring).
+    /// The Astra Member price (`price_…`, US$10 a month, recurring).
     #[arg(long, env = "STRIPE_PRO_PRICE_ID")]
     stripe_pro_price_id: Option<String>,
     #[arg(

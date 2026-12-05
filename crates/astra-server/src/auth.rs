@@ -361,7 +361,7 @@ pub async fn sign_in(
             .await
             .map_err(|e| e.to_string())?;
     }
-    // Astra Pro: put the person's plan into this workspace, so a workspace they just joined has it too.
+    // Astra Member: put the person's plan into this workspace, so a workspace they just joined has it too.
     match state.billing.get(&person.id).await {
         Ok(Some(sub)) => {
             if let Err(e) = crate::billing::publish_plan(state, &sub, Some(workspace)).await {

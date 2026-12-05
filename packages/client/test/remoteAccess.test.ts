@@ -52,7 +52,7 @@ describe('MockRemoteAccess', () => {
     expect(parsePairingKey((await ra.pairingKey()).key)).not.toBeNull()
   })
 
-  it('needs Astra Pro and a session', async () => {
+  it('needs Astra Member and a session', async () => {
     const free = new MockRemoteAccess({ pro: false })
     expect((await free.enable()).host).toEqual({ state: 'proRequired' })
     await expect(free.computers()).rejects.toMatchObject({ code: 'proRequired' })
@@ -76,6 +76,6 @@ describe('MockRemoteAccess', () => {
   it('explains every error in plain words', () => {
     for (const code of ['proRequired', 'badKey', 'keyMismatch', 'network'] as const)
       expect(explainRemoteAccessError(new RemoteAccessError(code))).toMatch(/\w/)
-    expect(explainRemoteAccessError(new RemoteAccessError('proRequired'))).toContain('Astra Pro')
+    expect(explainRemoteAccessError(new RemoteAccessError('proRequired'))).toContain('Astra Member')
   })
 })

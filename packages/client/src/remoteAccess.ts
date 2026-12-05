@@ -1,5 +1,5 @@
 /**
- * Remote access (Astra Pro): open a computer's workspace from your phone, anywhere (docs/PROTOCOL.md "Remote
+ * Remote access and monitoring (Astra Member): open a computer's workspace from your phone, anywhere (docs/PROTOCOL.md "Remote
  * access"). The computer offers its workspace through the sync server; the phone pairs once with a key the
  * computer shows, then syncs it through the relay inside a Noise session, so the relay never sees the work.
  *
@@ -182,7 +182,7 @@ export function explainRemoteAccessError(e: unknown): string {
     case 'unauthorized':
       return 'Your session has ended. Sign in again, then try again.'
     case 'proRequired':
-      return 'Remote access is part of Astra Pro. Upgrade to reach your computers from anywhere.'
+      return 'Remote access is part of Astra Member ($10 a month). Join to reach and monitor your computers from anywhere.'
     case 'badKey':
       return 'That is not a pairing key. It has eight letters and digits, then twenty more after the dot.'
     case 'keyMismatch':
@@ -259,7 +259,7 @@ export function tauriRemoteAccess(viewing: RemoteViewing | null): RemoteAccessHo
 export interface MockRemoteAccessOptions {
   /** Signed in to a sync server already. */
   signedIn?: boolean
-  /** On Astra Pro (else the computer reports `proRequired` and the list is refused). */
+  /** An Astra Member (else the computer reports `proRequired` and the list is refused). */
   pro?: boolean
   /** The app is viewing this computer. */
   viewing?: RemoteViewing | null

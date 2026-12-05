@@ -4,9 +4,8 @@ import {
   billingBeginUrl,
   billingReturn,
   demoSeed,
-  enableAstraAgent,
   explainBillingError,
-  isPro,
+  isMember,
   MockClient,
   RelayBilling,
   starterSeed,
@@ -81,26 +80,20 @@ describe('billing links', () => {
   })
 
   it('explains every error in plain words', () => {
-    expect(explainBillingError(new BillingError('alreadyPro'))).toBe('You already have Astra Pro.')
+    expect(explainBillingError(new BillingError('alreadyPro'))).toBe('You are already an Astra Member.')
     expect(explainBillingError(new Error('?'))).toMatch(/Try again/)
   })
 })
 
-describe('enableAstraAgent', () => {
-  it('connects the Astra agent for a Pro member', async () => {
-    const client = new MockClient({ seed: demoSeed, latency: 0 })
-    expect(isPro(client.getState())).toBe(true)
-    const outcome = await enableAstraAgent(client)
-    expect(outcome?.ok).toBe(true)
-    expect(client.getState().agents['a-astra']?.status).toBe('connected')
-    // Already connected: nothing more to do.
-    expect(await enableAstraAgent(client)).toBeNull()
+describe('isMember', () => {
+  it('is true on the paid plan and false without one', () => {
+    expect(isMember(new MockClient({ seed: demoSeed, latency: 0 }).getState())).toBe(true)
+    expect(isMember(new MockClient({ seed: starterSeed, latency: 0 }).getState())).toBe(false)
   })
 
-  it('does nothing without Pro', async () => {
-    const client = new MockClient({ seed: starterSeed, latency: 0 })
-    expect(isPro(client.getState())).toBe(false)
-    expect(await enableAstraAgent(client)).toBeNull()
+  it('no longer connects the Astra agent on its own', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    await new Promise((r) => setTimeout(r, 10))
     expect(client.getState().agents['a-astra']?.status).toBe('notConnected')
   })
 })

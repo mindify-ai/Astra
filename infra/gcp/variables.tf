@@ -108,7 +108,7 @@ variable "clerk_secret_key" {
 }
 
 variable "stripe_secret_key" {
-  description = "Stripe secret key (sk_live_… or sk_test_…, or a restricted key with Checkout, billing portal and subscription read access): turns on Astra Pro ($30 a month). Kept in Secret Manager. Empty: no billing."
+  description = "Stripe secret key (sk_live_… or sk_test_…, or a restricted key with Checkout, billing portal and subscription read access): turns on Astra Member (US$10 a month: remote access and monitoring). Kept in Secret Manager. Empty: no billing."
   type        = string
   default     = ""
   sensitive   = true
@@ -122,7 +122,7 @@ variable "stripe_webhook_secret" {
 }
 
 variable "stripe_pro_price_id" {
-  description = "The Astra Pro price in Stripe (price_…): $30 a month, recurring."
+  description = "The Astra Member price in Stripe (price_…): US$10 a month, recurring."
   type        = string
   default     = ""
 }

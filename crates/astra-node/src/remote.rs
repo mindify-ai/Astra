@@ -1,4 +1,4 @@
-//! Remote access through the relay (Astra Pro): reach a computer's workspace from your phone, anywhere.
+//! Remote access and monitoring through the relay (Astra Member): reach a computer's workspace from your phone, anywhere.
 //!
 //! - **The computer** ([`RemoteHost`]) keeps a control WebSocket open to the relay's `/v1/remote/listen`,
 //!   signed in as you. When a phone dials it, the relay sends `{"t":"incoming","session"}`; the computer opens
@@ -8,7 +8,7 @@
 //!   pinned to the computer's key fingerprint.
 //!
 //! The relay only splices the two sockets, and they carry Noise ciphertext from end to end: it never sees the
-//! workspace. It lets a person reach only their own computers, and only on Astra Pro (docs/PROTOCOL.md
+//! workspace. It lets a person reach only their own computers, and only for Astra Members (docs/PROTOCOL.md
 //! "Remote access"). A phone pairs once with a pairing key ([`crate::pairing`]).
 
 use std::sync::Arc;
@@ -70,7 +70,7 @@ fn request(url: &str, token: &str) -> Result<tungstenite::handshake::client::Req
 pub enum Refusal {
     /// The Astra session is missing or expired.
     Unauthorized,
-    /// The person is not on Astra Pro.
+    /// The person is not an Astra Member.
     ProRequired,
     /// The computer is not connected to the relay.
     HostOffline,
@@ -121,7 +121,7 @@ pub enum RemoteHostStatus {
     Offline {
         reason: String,
     },
-    /// The account is not on Astra Pro; checked again every minute, so subscribing turns it on.
+    /// The account is not an Astra Member; checked again every minute, so subscribing turns it on.
     ProRequired,
     /// The session expired: sign in again. Not retried.
     Unauthorized,

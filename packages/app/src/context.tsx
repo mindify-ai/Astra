@@ -1,17 +1,14 @@
 import {
   type AgentSecretsHost,
-  ASTRA_AGENT_ID,
   type AstraClient,
   type Auth,
   type BillingReturn,
   type Connectivity,
-  enableAstraAgent,
   type FilesHost,
   type GitHost,
   type GithubHost,
   type GpuHost,
   instrumentClient,
-  isPro,
   noTelemetry,
   type Person,
   type RemoteAccessHost,
@@ -38,6 +35,7 @@ import {
   readLayout,
   readStored,
   readTheme,
+  readTools,
   resolveTheme,
   type Theme,
   type WorkbenchLayout,
@@ -45,6 +43,7 @@ import {
 } from './preferences'
 import { GpuProviderContext } from './shared/gpu'
 import { SshProvider } from './shared/ssh'
+import type { ToolId, ToolSet } from './tools'
 
 // ── Client ─────────────────────────────────────────────────────────────────
 
@@ -167,11 +166,11 @@ export interface HostCapabilities {
     /** Opens the account's own page: profile, email, password, connected accounts, sessions. */
     manage: () => void
   }
-  /** Astra Pro through the sync server's Stripe billing (signed in to a sync server). */
+  /** Astra Member through the sync server's Stripe billing (signed in to a sync server). */
   billing?: HostBilling
   /**
-   * Remote access (Astra Pro): offer this computer's workspace to your phone, or open one of your computers
-   * from a phone, through the sync server (the desktop and mobile apps).
+   * Remote access and monitoring (Astra Member): offer this computer's workspace to your phone, or open one of
+   * your computers from a phone, through the sync server (the desktop and mobile apps).
    */
   remoteAccess?: RemoteAccessHost
   /** Shared workspaces on the sync server: invite teammates, join theirs, switch (signed in to a sync server). */
@@ -192,9 +191,9 @@ export interface WorkspacesHost {
   join: (linkOrCode: string) => Promise<void>
 }
 
-/** Subscribing to Astra Pro and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
+/** Becoming an Astra Member and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
 export interface HostBilling {
-  /** Goes to Stripe Checkout for Astra Pro; rejects with a `BillingError` when it can't. */
+  /** Goes to Stripe Checkout for Astra Member; rejects with a `BillingError` when it can't. */
   upgrade: () => Promise<void>
   /** Goes to Stripe's billing portal (card, invoices, cancel); rejects with a `BillingError` when it can't. */
   manage: () => Promise<void>
@@ -247,6 +246,9 @@ interface UiState {
   /** Dark, light, or following the OS; kept per device. */
   theme: Theme
   setTheme: (theme: Theme) => void
+  /** Which optional tools are on (Settings, "Features"); kept per device. */
+  tools: ToolSet
+  setTool: (id: ToolId, on: boolean) => void
   /** Everything Settings exports, and replaces on import or reset. */
   preferences: Preferences
   setPreferences: (p: Preferences) => void
@@ -291,27 +293,6 @@ function useDocumentTheme(theme: Theme) {
   }, [theme])
 }
 
-/**
- * Astra Pro turns the Astra agent on by default: the first time this device sees the signed-in person on Pro
- * with the agent never connected, it connects it. Once per workspace and person on each device, so someone who
- * later leaves it off keeps it off.
- */
-function useAstraAgentForPro(client: AstraClient) {
-  // A string, so the snapshot stays stable between unrelated changes.
-  const due = useSyncExternalStore(client.subscribe, () => {
-    const s = client.getState()
-    if (!isPro(s) || s.agents[ASTRA_AGENT_ID]?.status === 'connected') return ''
-    return `astra.proAgent:${s.workspaceId}:${s.me}`
-  })
-  useEffect(() => {
-    if (!due || readStored(due)) return
-    writeStored(due, 'on')
-    void enableAstraAgent(client).catch(() => {
-      /* the Connect screen shows the agent's state and lets the person try again */
-    })
-  }, [due, client])
-}
-
 export function AstraProvider({
   client: rawClient,
   platform,
@@ -343,7 +324,6 @@ export function AstraProvider({
       },
     }
   }, [rawHost, telemetry])
-  useAstraAgentForPro(client)
   const narrow = useNarrow()
   const info = useMemo<PlatformInfo>(() => {
     const mobile = platform === 'ios' || platform === 'android'
@@ -409,17 +389,37 @@ export function AstraProvider({
     write('astra.theme', t)
   }, [])
   useDocumentTheme(theme)
+  const [tools, setToolsState] = useState(readTools)
+  const setTools = useCallback((next: ToolSet) => {
+    setToolsState(next)
+    write('astra.tools', JSON.stringify(next))
+  }, [])
+  const setTool = useCallback(
+    (id: ToolId, on: boolean) =>
+      setToolsState((t) => {
+        const next = { ...t, [id]: on }
+        write('astra.tools', JSON.stringify(next))
+        return next
+      }),
+    [],
+  )
+  // A panel whose tool is turned off closes.
+  useEffect(() => {
+    if (!tools.terminal) setTerminalOpen(false)
+    if (!tools.miniBrowser) setMiniBrowserOpen(false)
+  }, [tools.terminal, tools.miniBrowser])
   const preferences = useMemo<Preferences>(
-    () => ({ theme, layout, browserIsolated }),
-    [theme, layout, browserIsolated],
+    () => ({ theme, layout, browserIsolated, tools }),
+    [theme, layout, browserIsolated, tools],
   )
   const setPreferences = useCallback(
     (p: Preferences) => {
       setTheme(p.theme)
       setLayout(() => p.layout)
       setBrowserIsolated(p.browserIsolated)
+      setTools(p.tools)
     },
-    [setTheme, setLayout, setBrowserIsolated],
+    [setTheme, setLayout, setBrowserIsolated, setTools],
   )
   const ui = useMemo<UiState>(
     () => ({
@@ -455,6 +455,8 @@ export function AstraProvider({
       setSideThread,
       theme,
       setTheme,
+      tools,
+      setTool,
       preferences,
       setPreferences,
     }),
@@ -480,6 +482,8 @@ export function AstraProvider({
       setSideThread,
       theme,
       setTheme,
+      tools,
+      setTool,
       preferences,
       setPreferences,
     ],

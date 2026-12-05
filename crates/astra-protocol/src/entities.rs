@@ -98,7 +98,7 @@ string_enum!(
     }
 );
 string_enum!(
-    /// A person's Astra plan: `pro` is the paid Astra Pro membership.
+    /// A person's Astra plan: `pro` is the paid Astra Member plan (remote access and monitoring).
     PlanTier { Free, Pro }
 );
 string_enum!(

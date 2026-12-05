@@ -1,6 +1,6 @@
 //! Remote access through the relay (docs/PROTOCOL.md "Remote access"): a laptop offers its local workspace, a
 //! phone signed in as the same person pairs with a pairing key and syncs it from anywhere. The relay only
-//! splices Noise ciphertext; it is gated on Astra Pro when it sells it.
+//! splices Noise ciphertext; it is gated on Astra Member when it sells it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -351,7 +351,7 @@ async fn remote_access_needs_astra_pro_where_the_relay_sells_it() {
     .expect("status");
     laptop.host.stop();
 
-    // On Astra Pro: allowed.
+    // On Astra Member: allowed.
     r.state
         .billing
         .record(&astra_server::billing::Subscription {

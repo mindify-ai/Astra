@@ -6,6 +6,7 @@ import { useAstraState, useHost, usePlatform, useUi } from '../context'
 import { features } from '../features'
 import { currentMissionId, missionNo, missionRoute, missionStatus, orderedMissions } from '../select'
 import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
+import type { ToolId } from '../tools'
 
 interface Item {
   id: string
@@ -110,6 +111,20 @@ function remoteItems(ssh: SshApi, query: string, manage: () => void): Item[] {
     run: manage,
   })
   return out
+}
+
+/** Palette items that belong to an optional tool (Settings, "Features"). */
+const paletteTools: Readonly<Record<string, ToolId>> = {
+  board: 'board',
+  git: 'git',
+  code: 'code',
+  browser: 'code',
+  'workbench-chat': 'code',
+  'mini-browser': 'miniBrowser',
+  terminal: 'terminal',
+  robotics: 'robotics',
+  gpu: 'gpu',
+  thermal: 'thermal',
 }
 
 /** Every term of the query must appear; label prefixes rank first. Lower is better, null is no match. */
@@ -229,6 +244,14 @@ export function CommandPalette() {
         run: go('/gpu'),
       },
       {
+        id: 'features',
+        group: 'Go to',
+        label: 'Turn features on or off',
+        keywords:
+          'settings tools enable disable show hide board git code terminal browser robotics gpu thermal',
+        run: () => void navigate({ to: '/settings', hash: 'features' }),
+      },
+      {
         id: 'settings',
         group: 'Go to',
         label: 'Settings',
@@ -297,7 +320,7 @@ export function CommandPalette() {
         run: () => ui.setRepoId(r.id),
       })
     }
-    if (ssh) out.push(...remoteItems(ssh, query, go('/remotes')))
+    if (ssh && ui.tools.remotes) out.push(...remoteItems(ssh, query, go('/remotes')))
     if (host.terminal)
       out.push({
         id: 'terminal',
@@ -392,7 +415,11 @@ export function CommandPalette() {
       })
     }
     if (host.signOut) out.push({ id: 'signout', group: 'Actions', label: 'Sign out', run: host.signOut })
-    return out
+    // Tools turned off in Settings ("Features") leave the palette.
+    return out.filter((item) => {
+      const tool = paletteTools[item.id]
+      return !tool || ui.tools[tool]
+    })
   }, [s, ui, host, ssh, layout, query, navigate, mac])
 
   const results = useMemo(() => {

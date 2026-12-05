@@ -49,14 +49,14 @@ describe('remote access on a computer', () => {
     expect(await within(section).findByText('Off')).toBeTruthy()
   })
 
-  it('asks for Astra Pro when the account is free', async () => {
+  it('asks for Astra Member when the account is free', async () => {
     const openUrl = vi.fn()
     const user = userEvent.setup()
     mount('/settings', { remoteAccess: new MockRemoteAccess({ pro: false }), openUrl })
     const section = await screen.findByRole('region', { name: 'Remote access' })
     await user.click(within(section).getByRole('button', { name: 'Turn on remote access' }))
-    expect(await within(section).findByText('Needs Astra Pro')).toBeTruthy()
-    await user.click(within(section).getByRole('button', { name: 'Upgrade to Pro' }))
+    expect(await within(section).findByText('Needs Astra Member')).toBeTruthy()
+    await user.click(within(section).getByRole('button', { name: 'Become a member · $10 a month' }))
     expect(openUrl).toHaveBeenCalledWith('https://sync.astra.dev/v1/billing/begin?action=upgrade')
   })
 
@@ -98,10 +98,10 @@ describe('remote access on a phone', () => {
     await waitFor(() => expect(ra.calls).toContain('connect n-studio with key'))
   })
 
-  it('asks for Astra Pro, and shows which computer the phone is on', async () => {
+  it('asks for Astra Member, and shows which computer the phone is on', async () => {
     const { unmount } = mount('/settings', { remoteAccess: new MockRemoteAccess({ pro: false }) }, 'android')
     const section = await screen.findByRole('region', { name: 'Your computers' })
-    expect(await within(section).findByText(/Remote access is part of Astra Pro/)).toBeTruthy()
+    expect(await within(section).findByText(/Remote access is part of Astra Member/)).toBeTruthy()
     unmount()
 
     const ra = new MockRemoteAccess({ viewing: { nodeId: 'n-macbook', name: 'MacBook Pro' } })

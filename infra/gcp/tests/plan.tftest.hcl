@@ -80,7 +80,7 @@ run "secure_defaults" {
   }
   assert {
     condition     = length(google_secret_manager_secret.stripe) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "STRIPE_")]) == 0
-    error_message = "No Stripe settings unless they are given (no Astra Pro billing)."
+    error_message = "No Stripe settings unless they are given (no Astra Member billing)."
   }
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
@@ -171,7 +171,7 @@ run "astra_pro_billing" {
   }
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_PRO_PRICE_ID" && e.value == "price_example"]) == 1
-    error_message = "The relay gets the Astra Pro price."
+    error_message = "The relay gets the Astra Member price."
   }
   assert {
     condition     = length(google_secret_manager_secret_iam_member.relay_stripe) == 2

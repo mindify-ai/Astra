@@ -48,8 +48,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   const [mode, setMode] = useState<MissionMode>('split')
   const [branch, setBranch] = useState('')
   const [team, setTeamRows] = useState<TeamRow[]>(() => teamRows(s, 'split'))
-  // Until you change the team, it follows the agents that connect meanwhile (Astra Pro's Astra agent connects
-  // itself when the app opens).
+  // Until you change the team, it follows the agents that connect meanwhile.
   const [edited, setEdited] = useState(false)
   const setTeam = (rows: TeamRow[]) => {
     setEdited(true)

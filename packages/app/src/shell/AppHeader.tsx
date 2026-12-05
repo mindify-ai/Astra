@@ -32,6 +32,7 @@ const navLink =
 function AppMenu() {
   const host = useHost()
   const ui = useUi()
+  const { tools } = ui
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -66,47 +67,61 @@ function AppMenu() {
           <Link role="menuitem" to="/missions/new" className={item} onClick={() => setOpen(false)}>
             New mission
           </Link>
-          <Link role="menuitem" to="/board" className={item} onClick={() => setOpen(false)}>
-            Board
-          </Link>
-          <Link role="menuitem" to="/git" className={item} onClick={() => setOpen(false)}>
-            Git
-          </Link>
-          <Link role="menuitem" to="/setup/agents" className={item} onClick={() => setOpen(false)}>
-            Connect agents
-          </Link>
-          {host.ssh ? (
-            <Link role="menuitem" to="/remotes" className={item} onClick={() => setOpen(false)}>
-              Remote hosts
+          {tools.board ? (
+            <Link role="menuitem" to="/board" className={item} onClick={() => setOpen(false)}>
+              Board
             </Link>
           ) : null}
-          <Link role="menuitem" to="/robotics" className={item} onClick={() => setOpen(false)}>
-            Robotics
-          </Link>
-          <Link role="menuitem" to="/gpu" className={item} onClick={() => setOpen(false)}>
-            GPU compute
+          {tools.git ? (
+            <Link role="menuitem" to="/git" className={item} onClick={() => setOpen(false)}>
+              Git
+            </Link>
+          ) : null}
+          <Link role="menuitem" to="/setup/agents" className={item} onClick={() => setOpen(false)}>
+            Connect agents
           </Link>
           <Link role="menuitem" to="/setup/repo" className={item} onClick={() => setOpen(false)}>
             Repositories
           </Link>
-          <Link role="menuitem" to="/code" className={item} onClick={() => setOpen(false)}>
-            Code editor
-          </Link>
-          <Link role="menuitem" to="/thermal" className={item} onClick={() => setOpen(false)}>
-            Thermal design
-          </Link>
-          <button
-            type="button"
-            role="menuitem"
-            className={`${item} w-full border-0 bg-transparent text-left`}
-            onClick={() => {
-              setOpen(false)
-              ui.setMiniBrowserOpen(true)
-            }}
-          >
-            Mini browser
-          </button>
-          {host.terminal ? (
+          {host.ssh && tools.remotes ? (
+            <Link role="menuitem" to="/remotes" className={item} onClick={() => setOpen(false)}>
+              Remote hosts
+            </Link>
+          ) : null}
+          {tools.robotics ? (
+            <Link role="menuitem" to="/robotics" className={item} onClick={() => setOpen(false)}>
+              Robotics
+            </Link>
+          ) : null}
+          {tools.gpu ? (
+            <Link role="menuitem" to="/gpu" className={item} onClick={() => setOpen(false)}>
+              GPU compute
+            </Link>
+          ) : null}
+          {tools.code ? (
+            <Link role="menuitem" to="/code" className={item} onClick={() => setOpen(false)}>
+              Code editor
+            </Link>
+          ) : null}
+          {tools.thermal ? (
+            <Link role="menuitem" to="/thermal" className={item} onClick={() => setOpen(false)}>
+              Thermal design
+            </Link>
+          ) : null}
+          {tools.miniBrowser ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${item} w-full border-0 bg-transparent text-left`}
+              onClick={() => {
+                setOpen(false)
+                ui.setMiniBrowserOpen(true)
+              }}
+            >
+              Mini browser
+            </button>
+          ) : null}
+          {host.terminal && tools.terminal ? (
             <button
               type="button"
               role="menuitem"
@@ -126,6 +141,15 @@ function AppMenu() {
             onClick={() => setOpen(false)}
           >
             Settings
+          </Link>
+          <Link
+            role="menuitem"
+            to="/settings"
+            hash="features"
+            className={item}
+            onClick={() => setOpen(false)}
+          >
+            Turn features on or off
           </Link>
           <Link role="menuitem" to="/guide" className={item} onClick={() => setOpen(false)}>
             Getting started
@@ -254,8 +278,8 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
         <nav aria-label="Views" className="ml-6 flex gap-6">
           {navItem('thread', 'THREAD')}
           {navItem('map', 'MAP')}
-          {navItem('board', 'BOARD')}
-          {navItem('git', 'GIT')}
+          {ui.tools.board ? navItem('board', 'BOARD') : null}
+          {ui.tools.git ? navItem('git', 'GIT') : null}
         </nav>
       ) : null}
       <div data-tauri-drag-region className="h-14 grow" />
@@ -285,7 +309,7 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
         <PaletteButton />
         {repos.length > 0 && layout === 'desktop' ? <BrowserButton /> : null}
       </div>
-      {repos.length > 0 ? (
+      {repos.length > 0 && ui.tools.code ? (
         <Link to="/code" title="Code editor" className={buttonClass('text', 'sm')}>
           CODE
         </Link>
