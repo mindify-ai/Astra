@@ -44,7 +44,7 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 
 ## One custom domain
 
-Set only `domain` (for example `goastra.cloud.run`) and one hostname serves everything:
+Set only `domain` (for example `astra.example.com`) and one hostname serves everything:
 
 | Path                           | Goes to                                                                |
 | ------------------------------ | ---------------------------------------------------------------------- |
@@ -59,6 +59,30 @@ You must control DNS for the domain: own it, or have its parent domain's owner d
 `terraform output dns_name_servers` at the parent. Otherwise add an A record for the domain pointing at
 `terraform output load_balancer_ip`.
 
+## A Cloud Run custom URL (`NAME.cloud.run`)
+
+`goastra.cloud.run` is not a domain anyone can delegate: it is a Cloud Run
+[custom URL](https://docs.cloud.google.com/run/docs/custom-urls), which Google answers for and sends straight to
+**one** Cloud Run service. It can't sit behind the load balancer, so with `domain = "NAME.cloud.run"` the module
+switches layout (`local.cloud_run_url`):
+
+- the relay serves the web app too: its image carries the web build (`ASTRA_WEB_DIR`, see
+  `crates/astra-server/src/web.rs`), with the same caching and security headers the CDN sent;
+- the relay's ingress is open (`INGRESS_TRAFFIC_ALL`); Cloud Armor is gone, and the relay's own per-IP limit
+  (`ASTRA_RATE_LIMIT_PER_MIN`) keys on the address Google's front end appended;
+- no load balancer, certificate, DNS zone or web bucket; leave `create_dns_zone` and `dns_zone_name` unset.
+
+Terraform can't manage custom URLs, so the mapping is made once with gcloud (`run_url.tf`):
+
+```bash
+gcloud beta run domain-mappings create --region asia-east1 --service "$(terraform output -raw relay_service)" --domain NAME.cloud.run
+```
+
+The name is unique across Google Cloud, and **deleting the mapping releases it to anyone at once**; there is no
+call to move it to another service. To put a different service behind it, keep the mapping and set
+`relay_service_name` to the service that holds it. That is why the goastra deployment's relay is the service
+`astra-cloud-service`.
+
 ## Members
 
 Two things make up membership, and both run in the relay:
@@ -72,7 +96,7 @@ Two things make up membership, and both run in the relay:
   `stripe_portal_configuration_id` to a billing portal made for Astra Member, so MANAGE BILLING doesn't open the
   account's default portal.
 
-The hosted deployment's public settings (domain, Stripe price and portal) are in `environments/goastra.tfvars`:
+The hosted deployment's public settings (domain, relay service, Stripe price and portal) are in `environments/goastra.tfvars`:
 `terraform apply -var-file=environments/goastra.tfvars`, with `project_id` in `terraform.tfvars` and the two Stripe
 keys as `TF_VAR_stripe_secret_key` and `TF_VAR_stripe_webhook_secret`.
 

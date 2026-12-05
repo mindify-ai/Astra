@@ -24,7 +24,7 @@ substitutions:
   _RELAY_URL: ""
   _CLERK_PUBLISHABLE_KEY: ""
 options:
-  machineType: E2_HIGHCPU_32
+  machineType: E2_HIGHCPU_8
   # The build runs as its own service account (GCP_BUILD_SA), so logs go to Cloud Logging only.
   logging: CLOUD_LOGGING_ONLY
 timeout: 3600s

@@ -12,8 +12,11 @@ behind one HTTPS load balancer. Agents and their keys never run here: they stay 
 - Terraform 1.9 or later.
 - A GCP project with billing linked (`gcloud billing projects link YOUR_PROJECT --billing-account=XXXXXX-XXXXXX-XXXXXX`),
   and Owner (or equivalent) on it.
-- A domain whose DNS you control, e.g. `goastra.cloud.run` (`domain`): the web app is served at its root and the
+- A domain whose DNS you control, e.g. `astra.example.com` (`domain`): the web app is served at its root and the
   relay at `/v1` on the same hostname. Or two hostnames, `web_domain` and `sync_domain`, to split them.
+- Or a Cloud Run custom URL, `NAME.cloud.run` (the hosted deployment is `goastra.cloud.run`): one service serves
+  everything, with no load balancer or DNS. See "A Cloud Run custom URL" in
+  [`infra/gcp/README.md`](../infra/gcp/README.md); the deploy below marks where it differs.
 - Admin on the GitHub repository, to set Actions variables. Deploying from a fork? Set `github_repository` to it.
 
 ## Steps
@@ -41,7 +44,9 @@ terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
-**4. DNS and certificate.** Point the domain's A record at the load balancer. Terraform does this for you if you set
+**4. DNS and certificate.** With a `*.cloud.run` custom URL, skip this: map the name to the relay once instead
+(`gcloud beta run domain-mappings create --region "$GCP_REGION" --service "$GCP_RELAY" --domain NAME.cloud.run`), and
+never delete that mapping, since the name is released at once. Otherwise, point the domain's A record at the load balancer. Terraform does this for you if you set
 `dns_zone_name` to a Cloud DNS zone, or `create_dns_zone = true` (then delegate the domain to
 `terraform output dns_name_servers`). The managed certificate turns active once DNS resolves, usually within 15–60
 minutes.
@@ -59,14 +64,20 @@ terraform output github_actions_variables
 ```
 
 **6. Deploy.** There is no deploy workflow in this repository; roll out from a machine signed in with `gcloud`, at the
-repository root, with the values above exported as shell variables:
+repository root, with the values above exported as shell variables. The relay image carries the web app as well, so
+it takes the web app's public build values (`terraform output image_build_args`). It builds on Cloud Build as its own
+account (`GCP_BUILD_SA`), so no local Docker or cross-compiling is needed:
 
 ```bash
-# Relay → Cloud Run
-gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
-tag="$GCP_IMAGE_REPO/astra-server:$(git rev-parse HEAD)"
-docker build -f crates/astra-server/Dockerfile -t "$tag" . && docker push "$tag"
+# Relay (and, with a *.cloud.run custom URL, the web app) → Cloud Run
+tag="$GCP_IMAGE_REPO/astra-server:$(git rev-parse --short HEAD)"
+gcloud builds submit --region "$GCP_REGION" --config infra/gcp/cloudbuild.relay.yaml \
+  --service-account "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_BUILD_SA" \
+  --gcs-source-staging-dir "gs://$GCP_BUILD_BUCKET/source" \
+  --substitutions "_IMAGE=$tag,_RELAY_URL=$ASTRA_RELAY_URL,_CLERK_PUBLISHABLE_KEY=$CLERK_PUBLISHABLE_KEY" .
 gcloud run deploy "$GCP_RELAY" --image "$tag" --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --quiet
+
+# With a *.cloud.run custom URL, that's all: stop here. Otherwise the web app goes to the bucket behind the CDN:
 
 # Web → Cloud Storage + CDN
 VITE_ASTRA_RELAY_URL="$ASTRA_RELAY_URL" pnpm --filter @astra/web build
