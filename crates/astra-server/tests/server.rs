@@ -351,6 +351,40 @@ async fn bad_tokens_get_unauthorized_and_4401() {
     );
 }
 
+/// One service for all of Astra (`ASTRA_WEB_DIR`): the web app at `/`, the relay keeps its own paths.
+#[tokio::test]
+async fn serves_the_web_app_beside_the_relay() {
+    let site = tempfile::tempdir().expect("tempdir");
+    std::fs::write(site.path().join("index.html"), "<!doctype html>astra shell").expect("write");
+    std::fs::create_dir(site.path().join("assets")).expect("mkdir");
+    let s = start(ServerConfig {
+        web_dir: Some(site.path().to_path_buf()),
+        ..dev_config()
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let get = |path: &str| http.get(format!("{}{path}", s.http)).send();
+
+    let shell = get("/missions/m-014").await.expect("shell");
+    assert_eq!(shell.status(), 200);
+    assert!(shell.text().await.expect("text").contains("astra shell"));
+    assert_eq!(
+        get("/healthz").await.expect("h").text().await.expect("t"),
+        "ok"
+    );
+    assert_eq!(
+        get("/readyz").await.expect("r").text().await.expect("t"),
+        "ok"
+    );
+    // The relay's API is still the API: unauthenticated, not the app shell.
+    assert_eq!(get("/v1/me").await.expect("me").status(), 401);
+    let missing = get("/v1/nope").await.expect("nope");
+    assert_eq!(missing.status(), 404);
+    assert!(!missing.text().await.expect("text").contains("astra shell"));
+    assert_eq!(get("/assets/gone.js").await.expect("asset").status(), 404);
+    let _ = s.shutdown.send(true);
+}
+
 #[tokio::test]
 async fn http_endpoints() {
     let s = start(dev_config()).await;
