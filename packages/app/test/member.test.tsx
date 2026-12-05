@@ -15,7 +15,7 @@ const noDevice: Auth = {
 }
 
 describe('Astra accounts on the sign-in screen', () => {
-  it('web: SIGN UP and LOG IN lead, and GitHub stays as an alternative', () => {
+  it('web: SIGN UP and LOG IN only; GitHub sign-in is not offered beside an Astra account', () => {
     const signUp = vi.fn()
     const logIn = vi.fn()
     render(<SignIn auth={noDevice} onSignedIn={vi.fn()} member={{ kind: 'modal', signUp, logIn }} />)
@@ -23,8 +23,7 @@ describe('Astra accounts on the sign-in screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
     expect(signUp).toHaveBeenCalledOnce()
     expect(logIn).toHaveBeenCalledOnce()
-    // GitHub is no longer the primary button.
-    expect(screen.getByRole('button', { name: 'Continue with GitHub' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
   })
 
   it('web: shows the shell trading the account in, and its errors', () => {
@@ -79,10 +78,10 @@ describe('Astra accounts on the sign-in screen', () => {
     expect(onSignedIn).toHaveBeenCalledWith(session)
   })
 
-  it('desktop: hides the button when the auth cannot sign in an Astra account', () => {
+  it('a server without Astra accounts offers GitHub through it instead', () => {
     render(<SignIn auth={noDevice} onSignedIn={vi.fn()} member={{ kind: 'browser' }} />)
     expect(screen.queryByRole('button', { name: 'Sign up or log in →' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Continue with GitHub' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toBeTruthy()
   })
 })
 

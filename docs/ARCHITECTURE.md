@@ -145,13 +145,14 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   you approve. You take your GitHub name in the local workspace, and GitHub's token goes to the OS keychain so the
   Repo screen can list your repositories and clone one into `~/Astra` in one click. The token is passed to `git`
   through environment config only, never written to the clone or synced.
-- **Sync** (_Sign in to sync_, `/signin`): always through a sync server, by default `https://goastra.cloud.run`
-  (`DEFAULT_SYNC_SERVER` in `@astra/client`; a build's `VITE_ASTRA_RELAY_URL`, or the server signed in to before,
-  takes its place). The relay's redirect flow: GitHub or the Astra account opens in the default browser; the relay
-  sends the browser back to a loopback port the Rust shell listens on (RFC 8252), which hands the one-time code to
-  the webview and brings the window to the front. The webview trades it, with its PKCE verifier, for a session.
-  The node then restarts on that workspace in its own store. A relay without a client secret falls back to its
-  device flow.
+- **Sync** (_Sign in to sync_, `/signin`): an Astra account (Clerk) on a sync server, by default
+  `https://goastra.cloud.run` (`DEFAULT_SYNC_SERVER` in `@astra/client`; a build's `VITE_ASTRA_RELAY_URL`, or the
+  server signed in to before, takes its place). GitHub is never offered beside an Astra account (`SignIn`'s
+  `member`): the web app's sign-up/log-in page opens in the default browser and hands back through a loopback port
+  the Rust shell listens on (RFC 8252), which passes the one-time code to the webview and brings the window to the
+  front. The webview trades it, with its PKCE verifier, for a session, and the node restarts on that workspace in
+  its own store. The web app and remote access sign in the same way. Only a server without Astra accounts falls
+  back to GitHub through the relay (its redirect flow, else its device flow).
 
 ## Repository
 

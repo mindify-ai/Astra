@@ -159,11 +159,11 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (Welcome, Settings, the app menu): always through a sync server, by default
+  - **Sign in to sync** (Welcome, Settings, the app menu): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
-    GitHub's or the Astra account's sign-in page opens in your default browser. When you approve, the relay sends
-    the browser to a loopback port the app listens on, the page says you're signed in, and Astra comes back to
-    the front on that workspace.
+    _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
+    back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not
+    offered here. (Only a self-hosted server without Astra accounts falls back to GitHub through the relay.)
   - **Continue with GitHub** (GitHub on this machine, to list and clone repositories): it talks to GitHub itself,
     with the OAuth app client id built into `apps/desktop/src-tauri/src/github.rs` (override at build time with
     `ASTRA_GITHUB_CLIENT_ID`; that app needs **Enable Device Flow** too). GitHub's redirect flow needs a client

@@ -1,4 +1,13 @@
-import { demoSeed, MockAuth, MockClient, MockGithub, type Session, starterSeed } from '@astra/client'
+import {
+  type Auth,
+  AuthError,
+  demoSeed,
+  MockAuth,
+  MockClient,
+  MockGithub,
+  type Session,
+  starterSeed,
+} from '@astra/client'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -85,14 +94,26 @@ describe('command agents on the Connect screen', () => {
 })
 
 describe('signing in to sync', () => {
+  const session: Session = {
+    token: 'demo',
+    workspaceId: 'ws-mindify',
+    person: { kind: 'person', id: 'p-lin', name: 'Lin Park', initials: 'LP' },
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  }
+  /** A sync server with Astra accounts: sign up or log in in the browser. */
+  const memberAuth = (): Auth => ({
+    start: () => Promise.reject(new AuthError('network')),
+    poll: () => Promise.reject(new AuthError('network')),
+    memberSignIn: async () => session,
+  })
   const account = (signIn: HostAccount['signIn']): HostAccount => ({
     server: 'sync.example.com',
     person: null,
-    auth: () => new MockAuth(undefined, 1),
+    auth: memberAuth,
     signIn,
   })
 
-  it('Sign in to sync runs the device flow through the sync server, then hands the session over', async () => {
+  it('signs in to the sync server with an Astra account only, never with GitHub', async () => {
     const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {})
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(
@@ -107,10 +128,10 @@ describe('signing in to sync', () => {
     // No GitHub on this device (a phone): signing in to sync comes first.
     await user.click(await screen.findByRole('link', { name: 'Sign in to sync →' }))
     expect(screen.getByLabelText('Sync server')).toHaveProperty('value', 'sync.example.com')
-    expect(screen.getByText(/does not sign you in to GitHub on this machine/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Continue with GitHub →' }))
+    expect(screen.getByText(/Signing in with GitHub is separate/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Sign up or log in →' }))
 
-    expect(await screen.findByLabelText('Your code')).toHaveProperty('textContent', 'WDJB-MJHT')
     await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
     expect(signIn.mock.calls[0]?.[0]).toBe('https://sync.example.com')
     expect(signIn.mock.calls[0]?.[1].workspaceId).toBe('ws-mindify')
@@ -128,14 +149,16 @@ describe('signing in to sync', () => {
     )
     const user = userEvent.setup()
     const field = await screen.findByLabelText('Sync server')
+    const button = () => screen.getByRole('button', { name: 'Sign up or log in →' })
     expect(field).toHaveProperty('value', 'https://goastra.cloud.run')
-    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', false)
+    expect(button()).toHaveProperty('disabled', false)
     await user.clear(field)
-    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', true)
+    expect(button()).toHaveProperty('disabled', true)
+    expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
     await user.type(field, 'https://')
-    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', true)
+    expect(button()).toHaveProperty('disabled', true)
     await user.type(field, 'sync.example.com')
-    expect(screen.getByRole('button', { name: 'Continue with GitHub →' })).toHaveProperty('disabled', false)
+    expect(button()).toHaveProperty('disabled', false)
 
     await user.click(screen.getByRole('link', { name: 'Open a local folder' }))
     expect((await screen.findAllByText(/local folder/i)).length).toBeGreaterThan(0)
