@@ -6,10 +6,11 @@ import { useHost } from '../context'
 import { AppHeader } from '../shell/AppHeader'
 import { SignIn } from './SignIn'
 
-/** Stands in until there is a way to sign in (the buttons are disabled meanwhile). */
-const noServer: Auth = {
+/** Stands in until there is a server to sign in to (the Astra account button is disabled meanwhile). */
+export const noServer: Auth = {
   start: () => Promise.reject(new AuthError('network')),
   poll: () => Promise.reject(new AuthError('network')),
+  memberSignIn: () => Promise.reject(new AuthError('network')),
 }
 
 const localFolder = (
@@ -19,9 +20,9 @@ const localFolder = (
 )
 
 /**
- * "Sign in to sync" in the desktop and mobile apps: always through a sync server (goastra.cloud.run unless you
- * signed in to another, or type one), which reopens the app on that workspace so teammates, the web and phones
- * join it. It never signs in to GitHub on this machine; that is `GithubSignIn`. Without the capability (web,
+ * "Sign in to sync" in the desktop and mobile apps: your Astra account, on a sync server (goastra.cloud.run unless
+ * you signed in to another, or type one), which reopens the app on that workspace so teammates, the web and phones
+ * join it. It never signs in with GitHub; that is `GithubSignIn`, for your repositories on this machine. Without the capability (web,
  * tests) it goes on to choosing a repository.
  */
 export function AccountSignIn({ provider }: { provider?: Provider }) {
@@ -34,8 +35,7 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
     <SignIn
       auth={auth ?? noServer}
       server={{ value: server, onChange: setServer, valid: auth !== null }}
-      lead="Sign in to sync this workspace with your team, the web app and your phone. This does not sign you in to GitHub on this machine."
-      autoStart={auth ? provider : undefined}
+      lead="Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine."
       openUrl={openUrl}
       copyText={copy}
       onSignedIn={(session) => {
@@ -43,8 +43,8 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
         return account.signIn(base ?? '', session)
       }}
       header={<AppHeader border={false} byline="SIGN IN TO SYNC" />}
-      // An Astra account (sign up or log in in the browser), or GitHub as the identity, through the server.
-      member={auth?.memberSignIn ? { kind: 'browser' } : undefined}
+      // An Astra account, in the browser. GitHub is not offered here: it is its own sign-in (`GithubSignIn`).
+      member={{ kind: 'browser' }}
       localAction={localFolder}
     />
   )

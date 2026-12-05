@@ -1,6 +1,5 @@
 import {
   ASTRA_MEMBER,
-  AuthError,
   billingBeginUrl,
   explainRemoteAccessError,
   type PairingKey,
@@ -28,6 +27,7 @@ import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useConnectivity, useHost, usePlatform, useTelemetry } from '../context'
 import { AppHeader } from '../shell/AppHeader'
+import { noServer } from './AccountSignIn'
 import { SignIn } from './SignIn'
 
 type Note = { tone: Tone; text: string }
@@ -555,12 +555,7 @@ export function RemoteSignIn() {
   if (!account || !remoteAccess) return <Navigate to="/settings" />
   return (
     <SignIn
-      auth={
-        auth ?? {
-          start: () => Promise.reject(new AuthError('network')),
-          poll: () => Promise.reject(new AuthError('network')),
-        }
-      }
+      auth={auth ?? noServer}
       server={{ value: server, onChange: setServer, valid: auth !== null }}
       purpose="see your name, so your phone and this computer find each other"
       openUrl={openUrl}
@@ -571,7 +566,7 @@ export function RemoteSignIn() {
         await navigate({ to: '/settings', hash: layout === 'mobile' ? 'computers' : 'remote' })
       }}
       header={<AppHeader border={false} byline="REMOTE ACCESS" />}
-      member={auth?.memberSignIn ? { kind: 'browser' } : undefined}
+      member={{ kind: 'browser' }}
     />
   )
 }

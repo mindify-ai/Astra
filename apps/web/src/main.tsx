@@ -328,7 +328,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
                 loading: !membership.loaded,
                 working: member.working,
                 error: membership.failed
-                  ? 'Astra accounts are unavailable right now. Continue with GitHub, or try again later.'
+                  ? 'Astra accounts are unavailable right now. Try again in a moment.'
                   : member.error,
               }
             : undefined

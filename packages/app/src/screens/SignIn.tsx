@@ -75,7 +75,10 @@ export interface SignInProps {
   auth: Auth
   /** May return a promise (the desktop app saves the session); a rejection shows as an error. */
   onSignedIn: (session: Session) => void | Promise<void>
-  /** Providers offered, in order. The first is the primary button. GitHub only for now; the relay also speaks GitLab. */
+  /**
+   * Providers offered through the server, in order; the first is the primary button. GitHub only for now; the relay
+   * also speaks GitLab. Only for a server without Astra accounts: with `member` they are not offered at all.
+   */
   providers?: Provider[]
   /** Where "Get the desktop app" points; local folders need the desktop app. */
   desktopUrl?: string
@@ -100,16 +103,20 @@ export interface SignInProps {
   localAction?: ReactNode
   /** Replaces the plain brand header (the desktop app needs its title bar and window controls). */
   header?: ReactNode
-  /** Astra accounts: SIGN UP and LOG IN lead, and the providers follow as alternatives. */
+  /**
+   * Astra accounts: signing in to the server is SIGN UP and LOG IN only. GitHub sign-in is separate (GitHub on this
+   * machine, for your repositories), so the providers are not offered beside an Astra account.
+   */
   member?: MemberSignIn
   /** Replaces the lead paragraph: what this sign-in is for (the desktop app's sync and GitHub sign-ins). */
   lead?: ReactNode
 }
 
 /**
- * Sign-in for the web app: the Welcome artboard. "Continue with GitHub" goes to GitHub's sign-in page and comes
- * back signed in (the redirect flow, when the relay has a client secret); otherwise it runs the OAuth device
- * flow through the relay. No passwords or provider tokens ever reach the browser.
+ * Sign-in to a sync server: the Welcome artboard. With Astra accounts (Clerk) it is SIGN UP and LOG IN only; GitHub
+ * sign-in is a separate thing (GitHub on this machine, `GithubSignIn`). A server without Astra accounts offers
+ * "Continue with GitHub" through the relay instead: GitHub's sign-in page and back (the redirect flow, when the
+ * relay has a client secret), else the OAuth device flow. No passwords or provider tokens ever reach the browser.
  */
 export function SignIn({
   auth,
@@ -254,7 +261,10 @@ export function SignIn({
     if (autoStart && !auth.returning?.()) void begin(autoStart)
   }, [])
 
-  const primary = providers[0]
+  // An Astra account is how you sign in to a server that has them; GitHub through the server only where it doesn't.
+  const memberOffered = member?.kind === 'modal' || (member?.kind === 'browser' && !!auth.memberSignIn)
+  const offered = memberOffered ? [] : providers
+  const primary = offered[0]
   const noServer = server !== undefined && (server.valid === false || server.value.trim() === '')
 
   return (
@@ -332,9 +342,9 @@ export function SignIn({
                       : 'Sign up or log in →'}
                   </Button>
                 ) : null}
-                {providers.map((p) => {
+                {offered.map((p) => {
                   const busy = step.kind === 'starting' && step.provider === p
-                  const lead = p === primary && !member
+                  const lead = p === primary
                   return (
                     <Button
                       key={p}
