@@ -1286,6 +1286,7 @@ async fn billing_scenario(base: ServerConfig) {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            automatic_tax: true,
             api_base: stripe.uri(),
         },
         ..base
@@ -1331,11 +1332,15 @@ async fn billing_scenario(base: ServerConfig) {
         .and(body_string_contains(
             "subscription_data%5Bmetadata%5D%5Bastra_person%5D=p-dev-mark",
         ))
+        .and(body_string_contains("billing_address_collection=required"))
+        .and(body_string_contains("tax_id_collection%5Benabled%5D=true"))
+        .and(body_string_contains("automatic_tax%5Benabled%5D=true"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
                 json!({"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"}),
             ),
         )
+        .up_to_n_times(1)
         .expect(1)
         .mount(&stripe)
         .await;
@@ -1492,6 +1497,28 @@ async fn billing_scenario(base: ServerConfig) {
     let last = plans_in(&s, "ws-dev").await.pop().expect("plan");
     assert_eq!(last.tier, PlanTier::Free);
     assert_eq!(last.renews_at, None);
+
+    // Coming back: checkout reuses their Stripe customer and saves the billing details on it for invoices.
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(body_string_contains("customer=cus_1"))
+        .and(body_string_contains("customer_update%5Baddress%5D=auto"))
+        .and(body_string_contains("customer_update%5Bname%5D=auto"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_2", "url": "https://checkout.stripe.com/c/pay/cs_2"}),
+            ),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = post("/v1/billing/checkout", back.clone(), true)
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_2");
 
     // The desktop app's upgrade link goes to the web app.
     let r = http
