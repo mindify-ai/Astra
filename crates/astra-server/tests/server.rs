@@ -1385,7 +1385,7 @@ async fn billing_scenario(base: ServerConfig) {
     assert_eq!(r.status(), 400);
     assert!(plans_in(&s, "ws-dev").await.is_empty());
 
-    // Subscribed: Astra Pro, put into the person's workspace by the server.
+    // Subscribed: Astra Member, put into the person's workspace by the server.
     let r = webhook(
         subscription("active", 100, "customer.subscription.created"),
         "whsec_test",

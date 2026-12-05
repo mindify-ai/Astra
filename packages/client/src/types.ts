@@ -215,8 +215,8 @@ export interface RunnerNode {
 export type PlanTier = 'free' | 'pro'
 
 /**
- * A person's Astra plan; `pro` is Astra Pro (the paid membership, $30 a month), which turns the Astra agent on by
- * default. Only the relay writes it, from Stripe; the id is the person's id.
+ * A person's Astra plan; `pro` is Astra Member (the paid membership, $10 a month), which unlocks remote access and
+ * monitoring. Only the relay writes it, from Stripe; the id is the person's id.
  */
 export interface Plan {
   kind: 'plan'

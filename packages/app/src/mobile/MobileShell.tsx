@@ -57,7 +57,9 @@ export function MobileTabs({ active }: { active: MobileTab }) {
           active: active === 'missions',
         },
         { key: 'agents', label: 'Agents', icon: <ChipIcon />, to: '/agents', active: active === 'agents' },
-        { key: 'git', label: 'Git', icon: <ListIcon />, to: '/git', active: active === 'git' },
+        ...(ui.tools.git
+          ? [{ key: 'git', label: 'Git', icon: <ListIcon />, to: '/git', active: active === 'git' }]
+          : []),
         { key: 'people', label: 'People', icon: <UsersIcon />, to: '/people', active: active === 'people' },
       ]}
     />

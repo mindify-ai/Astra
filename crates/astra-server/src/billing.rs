@@ -1,12 +1,12 @@
-//! Astra Pro ($30 a month) through Stripe.
+//! Astra Member (US$10 a month: remote access and monitoring) through Stripe. The wire tier is still `pro`.
 //!
 //! - `POST /v1/billing/checkout` starts a Stripe Checkout session for the signed-in person (subscription mode,
-//!   the Pro price), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
+//!   the membership price), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
 //! - `POST /v1/billing/webhook` receives Stripe's events. Each one is checked against `STRIPE_WEBHOOK_SECRET`
 //!   (the `Stripe-Signature` HMAC, within five minutes), and the subscription's state is kept per person. Only
 //!   an event newer than the stored state changes it.
 //! - When a person's tier changes, the relay puts their `plan` entity (actor `server`) into every workspace they
-//!   belong to; clients turn the Astra agent on by default on `pro`. Signing in puts it again, into that
+//!   belong to; remote access is open to `pro`. Signing in puts it again, into that
 //!   workspace. Pushed ops that write a plan are rejected by the hub, so the relay is the only writer.
 //!
 //! The relay never sees card details, and `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` stay server-side.
@@ -30,7 +30,7 @@ use crate::AppState;
 /// How far a webhook's signed timestamp may be from now (Stripe's default tolerance).
 pub const SIGNATURE_TOLERANCE_SECS: i64 = 300;
 
-/// Subscription statuses that keep Astra Pro on. `past_due` keeps it while Stripe retries the payment.
+/// Subscription statuses that keep Astra Member on. `past_due` keeps it while Stripe retries the payment.
 const PRO_STATUSES: [&str; 3] = ["active", "trialing", "past_due"];
 
 /// Stripe settings, from the environment.
@@ -40,7 +40,7 @@ pub struct StripeConfig {
     pub secret_key: Option<String>,
     /// `STRIPE_WEBHOOK_SECRET` (`whsec_…`): verifies webhook events. Unset: the webhook answers `notConfigured`.
     pub webhook_secret: Option<String>,
-    /// `STRIPE_PRO_PRICE_ID`: the Astra Pro price ($30 a month, recurring).
+    /// `STRIPE_PRO_PRICE_ID`: the Astra Member price (US$10 a month, recurring).
     pub pro_price_id: Option<String>,
     /// `https://api.stripe.com` (override: `ASTRA_STRIPE_API_BASE`).
     pub api_base: String,
@@ -388,7 +388,7 @@ pub struct ReturnRequest {
     pub return_url: String,
 }
 
-/// `POST /v1/billing/checkout` `{returnUrl}` → `{url}` (Stripe Checkout for Astra Pro).
+/// `POST /v1/billing/checkout` `{returnUrl}` → `{url}` (Stripe Checkout for Astra Member).
 pub async fn checkout(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -571,7 +571,7 @@ fn rfc3339(secs: i64) -> Option<String> {
         .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }
 
-/// True when the subscription is for the Astra Pro price (any price when none is configured).
+/// True when the subscription is for the Astra Member price (any price when none is configured).
 fn has_pro_price(sub: &Value, price: Option<&str>) -> bool {
     let Some(price) = price else { return true };
     sub["items"]["data"].as_array().is_some_and(|items| {
@@ -700,7 +700,7 @@ mod tests {
         assert_eq!(s.tier, PlanTier::Pro);
         assert_eq!(s.renews_at.as_deref(), Some("2026-01-01T00:00:00Z"));
         assert!(!s.cancel_at_period_end);
-        // Another product's subscription is not Astra Pro.
+        // Another product's subscription is not Astra Member.
         assert_eq!(
             subscription_state("p-1", &sub, Some("price_other"), 5).tier,
             PlanTier::Free

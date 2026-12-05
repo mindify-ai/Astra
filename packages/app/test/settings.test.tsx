@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AstraApp, type HostCapabilities } from '../src'
-import { exportPreferences, importPreferences } from '../src/preferences'
+import { defaultPreferences, exportPreferences, importPreferences } from '../src/preferences'
+import { defaultTools } from '../src/tools'
 
 const mount = (
   path: string,
@@ -30,7 +31,9 @@ afterEach(() => {
 describe('settings', () => {
   it('shows the account, workspace and this device', async () => {
     mount('/settings', { syncServer: 'https://sync.example.com', appVersion: '9.9.9' })
-    expect(await screen.findByRole('heading', { name: 'Your account and this device' })).toBeTruthy()
+    expect(
+      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
+    ).toBeTruthy()
     const account = screen.getByRole('region', { name: 'Account' })
     expect(within(account).getByText('https://sync.example.com')).toBeTruthy()
     expect(within(account).getByText('SIGNED IN TO SYNC')).toBeTruthy()
@@ -107,6 +110,7 @@ describe('settings', () => {
         terminal: 'right',
       },
       browserIsolated: true,
+      tools: { ...defaultTools, robotics: false },
     })
     fireEvent.change(box, { target: { value: file } })
     await user.click(screen.getByRole('button', { name: 'Import' }))
@@ -116,8 +120,10 @@ describe('settings', () => {
       (screen.getByRole('checkbox', { name: 'Open pages in the isolated sandbox' }) as HTMLInputElement)
         .checked,
     ).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Robotics' }) as HTMLInputElement).checked).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
+    expect((screen.getByRole('checkbox', { name: 'Robotics' }) as HTMLInputElement).checked).toBe(true)
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(
       (screen.getByRole('checkbox', { name: 'Open pages in the isolated sandbox' }) as HTMLInputElement)
@@ -131,6 +137,69 @@ describe('settings', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Copy preferences' }))
     expect(importPreferences(copy.mock.calls[0]?.[0] ?? '').theme).toBe('dark')
     expect(await screen.findByText('Preferences copied.')).toBeTruthy()
+  })
+})
+
+describe('features', () => {
+  it('lists every tool with a switch and an OPEN link, and the core screens as always on', async () => {
+    mount('/settings', { terminal: {} as HostCapabilities['terminal'] })
+    const section = await screen.findByRole('region', { name: 'Features' })
+    for (const name of ['Board', 'Git', 'Code editor', 'Mini browser', 'Terminal', 'Robotics', 'GPU compute'])
+      expect((within(section).getByRole('checkbox', { name }) as HTMLInputElement).checked).toBe(true)
+    expect(within(section).getAllByText('Always on')).toHaveLength(3)
+    expect(within(section).getByRole('link', { name: 'Open Connect agents' })).toBeTruthy()
+    expect(within(section).getByRole('link', { name: 'Open Thermal design' })).toBeTruthy()
+    // Remote hosts needs SSH, which this host lacks.
+    expect(within(section).queryByRole('checkbox', { name: 'Remote hosts' })).toBeNull()
+  })
+
+  it('turning a tool off hides it from the menu, the header and the palette, and keeps the choice', async () => {
+    mount('/settings', {}, 'windows')
+    const user = userEvent.setup()
+    const section = await screen.findByRole('region', { name: 'Features' })
+    await user.click(within(section).getByRole('checkbox', { name: 'Thermal design' }))
+    await user.click(within(section).getByRole('checkbox', { name: 'Board' }))
+    expect(within(section).queryByRole('link', { name: 'Open Thermal design' })).toBeNull()
+    expect(JSON.parse(localStorage.getItem('astra.tools') ?? '{}')).toMatchObject({
+      thermal: false,
+      board: false,
+      git: true,
+    })
+
+    await user.click(screen.getByRole('button', { name: /astra/i }))
+    expect(screen.queryByRole('menuitem', { name: 'Thermal design' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Board' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Git' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Turn features on or off' })).toBeTruthy()
+
+    await user.keyboard('{Escape}')
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const search = await screen.findByRole('combobox', { name: 'Search missions, screens and actions' })
+    await user.type(search, 'thermal')
+    expect(screen.queryByRole('option', { name: /Thermal design/ })).toBeNull()
+  })
+
+  it('drops BOARD and GIT from the header when they are off', async () => {
+    localStorage.setItem('astra.tools', JSON.stringify({ board: false, git: false }))
+    mount('/settings')
+    const views = await screen.findByRole('navigation', { name: 'Views' })
+    expect(within(views).getByText('THREAD')).toBeTruthy()
+    expect(within(views).queryByText('BOARD')).toBeNull()
+    expect(within(views).queryByText('GIT')).toBeNull()
+  })
+
+  it('exports the tools with the preferences, and old files keep every tool on', () => {
+    const file = exportPreferences({ ...defaultPreferences, tools: { ...defaultTools, gpu: false } })
+    expect(importPreferences(file).tools.gpu).toBe(false)
+    const old = JSON.stringify({ format: 'astra.preferences', version: 1, theme: 'dark' })
+    expect(importPreferences(old).tools).toEqual(defaultTools)
+  })
+
+  it('has a phone form with the tools phones show', async () => {
+    mount('/settings', {}, 'ios')
+    const section = await screen.findByRole('region', { name: 'Features' })
+    expect(within(section).getByRole('checkbox', { name: 'Git' })).toBeTruthy()
+    expect(within(section).queryByRole('checkbox', { name: 'Code editor' })).toBeNull()
   })
 })
 
@@ -179,14 +248,18 @@ describe('getting to settings', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /astra/i }))
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }))
-    expect(await screen.findByRole('heading', { name: 'Your account and this device' })).toBeTruthy()
+    expect(
+      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
+    ).toBeTruthy()
   })
 
   it('opens with ⌘, on macOS', async () => {
     mount('/board')
     await screen.findByRole('navigation', { name: 'Views' })
     fireEvent.keyDown(window, { key: ',', metaKey: true })
-    expect(await screen.findByRole('heading', { name: 'Your account and this device' })).toBeTruthy()
+    expect(
+      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
+    ).toBeTruthy()
   })
 
   it('has a phone form, opened from your avatar', async () => {

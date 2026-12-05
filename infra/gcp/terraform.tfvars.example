@@ -10,7 +10,7 @@ sync_domain = "sync.example.com"
 # One-click sign-in: the OAuth app's secret, and its callback URL set to https://<sync_domain>/v1/auth/redirect/callback.
 # Better passed as TF_VAR_github_oauth_client_secret than written here.
 # github_oauth_client_secret = "…"
-# Astra Pro ($30 a month) through Stripe: a recurring price, and a webhook endpoint at
+# Astra Member (US$10 a month: remote access and monitoring) through Stripe: a recurring price, and a webhook endpoint at
 # https://<sync_domain>/v1/billing/webhook sending checkout.session.completed and customer.subscription.*.
 # Pass the keys as TF_VAR_stripe_secret_key and TF_VAR_stripe_webhook_secret.
 # stripe_pro_price_id = "price_…"

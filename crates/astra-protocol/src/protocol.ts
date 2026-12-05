@@ -231,7 +231,7 @@ export interface RunnerNode {
   startedAt: string
 }
 
-/** A person's Astra plan (`pro` = Astra Pro). Only the relay writes it, from Stripe; the id is the person's id. */
+/** A person's Astra plan (`pro` = Astra Member). Only the relay writes it, from Stripe; the id is the person's id. */
 export interface Plan {
   kind: 'plan'
   id: string

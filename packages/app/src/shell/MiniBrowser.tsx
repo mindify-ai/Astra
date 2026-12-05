@@ -18,6 +18,7 @@ import { BrowserView, browserIconButton } from '../shared/browser'
 export function BrowserButton() {
   const ui = useUi()
   const open = ui.miniBrowserOpen
+  if (!ui.tools.miniBrowser) return null
   return (
     <button
       type="button"

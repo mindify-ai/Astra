@@ -1,8 +1,21 @@
-// Astra Pro through the relay's Stripe endpoints (docs/PROTOCOL.md "Billing"). The relay keeps the Stripe keys;
+// Astra Member through the relay's Stripe endpoints (docs/PROTOCOL.md "Billing"). The relay keeps the Stripe keys;
 // this only asks it for a Checkout or billing-portal page and sends the browser there.
 
-/** Astra Pro, as shown in the apps. Stripe's price (`STRIPE_PRO_PRICE_ID` on the relay) is what is charged. */
-export const ASTRA_PRO = { name: 'Astra Pro', price: '$30', interval: 'month' } as const
+/**
+ * Astra Member, as shown in the apps: remote access to your computers and monitoring their agents from anywhere.
+ * Stripe's price (`STRIPE_PRO_PRICE_ID` on the relay) is what is charged; the wire names (`pro`, `alreadyPro`,
+ * `proRequired`) predate the name.
+ */
+export const ASTRA_MEMBER = {
+  name: 'Astra Member',
+  price: '$10',
+  currency: 'USD',
+  interval: 'month',
+  includes: [
+    'Remote access: open your computers’ workspaces from your phone or a browser, anywhere',
+    'Monitoring: see which computers are online, and follow their missions, agents and approvals',
+  ],
+} as const
 
 export type BillingErrorCode =
   /** The sync server has no Stripe keys. */
@@ -11,7 +24,7 @@ export type BillingErrorCode =
   | 'unauthorized'
   /** The server refused to send the browser back to this app's address (not an allowed origin). */
   | 'badRedirect'
-  /** Already on Astra Pro: manage the subscription instead. */
+  /** Already an Astra Member: manage the subscription instead. */
   | 'alreadyPro'
   /** Never subscribed: nothing to manage yet. */
   | 'noSubscription'
@@ -30,7 +43,7 @@ export class BillingError extends Error {
 
 /** Starts Stripe pages for the signed-in person; each resolves with the page to send the browser to. */
 export interface Billing {
-  /** Stripe Checkout for Astra Pro; Stripe comes back to `returnUrl` with `astraBilling=success|cancelled`. */
+  /** Stripe Checkout for Astra Member; Stripe comes back to `returnUrl` with `astraBilling=success|cancelled`. */
   checkout(returnUrl: string): Promise<string>
   /** Stripe's billing portal (card, invoices, cancel); it comes back to `returnUrl`. */
   portal(returnUrl: string): Promise<string>
@@ -105,15 +118,15 @@ export function explainBillingError(e: unknown): string {
   const code = e instanceof BillingError ? e.code : 'server'
   switch (code) {
     case 'notConfigured':
-      return 'Astra Pro is not available on this sync server.'
+      return 'Astra Member is not available on this sync server.'
     case 'unauthorized':
       return 'Your session has ended. Sign in again, then try again.'
     case 'badRedirect':
       return 'This sync server does not allow this app’s address. Ask its admin to add it.'
     case 'alreadyPro':
-      return 'You already have Astra Pro.'
+      return 'You are already an Astra Member.'
     case 'noSubscription':
-      return 'There is no Astra Pro subscription to manage yet.'
+      return 'There is no Astra Member subscription to manage yet.'
     case 'network':
       return 'Could not reach the sync server. Check your connection and try again.'
     default:

@@ -8,7 +8,7 @@ import { useAstraState, useHost, usePlatform, useUi } from '../context'
 export function TerminalButton() {
   const host = useHost()
   const ui = useUi()
-  if (!host.terminal) return null
+  if (!host.terminal || !ui.tools.terminal) return null
   return (
     <button
       type="button"
@@ -33,7 +33,7 @@ export function WithTerminal({ children }: { children: ReactNode }) {
   const { terminalOpen, setTerminalOpen } = ui
 
   useEffect(() => {
-    if (!host.terminal) return
+    if (!host.terminal || !ui.tools.terminal) return
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === '`') {
         e.preventDefault()
@@ -42,7 +42,7 @@ export function WithTerminal({ children }: { children: ReactNode }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [host.terminal, terminalOpen, setTerminalOpen])
+  }, [host.terminal, ui.tools.terminal, terminalOpen, setTerminalOpen])
 
   if (!host.terminal || layout === 'mobile') return <>{children}</>
   const edge = ui.layout.terminal

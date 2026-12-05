@@ -1,8 +1,8 @@
 import {
-  ASTRA_AGENT_ID,
-  ASTRA_PRO,
+  ASTRA_MEMBER,
   explainBillingError,
   explainWorkspaceError,
+  isMember,
   type WorkspaceSummary,
 } from '@astra/client'
 import {
@@ -44,6 +44,7 @@ import {
   type Theme,
 } from '../preferences'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { TOOLS, type ToolInfo } from '../tools'
 import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
 
 /** A native checkbox on the design's 32px row (the design system has no checkbox primitive). */
@@ -313,36 +314,29 @@ function WorkspacesSection({ mobile }: { mobile?: boolean }) {
   )
 }
 
-// ── Astra Pro ──────────────────────────────────────────────────────────────
-
-const agentState = {
-  connected: { tone: 'success', label: 'Connected' },
-  settingUp: { tone: 'working', label: 'Setting up' },
-  notConnected: { tone: 'idle', label: 'Not connected' },
-  offline: { tone: 'idle', label: 'Offline' },
-} as const
+// ── Astra Member ───────────────────────────────────────────────────────────
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
 type PlanNote = { tone: 'success' | 'idle' | 'danger'; text: string }
 
-/** The desktop app's UPGRADE or MANAGE link continues here once per page load. */
+/** The desktop app's BECOME A MEMBER or MANAGE link continues here once per page load. */
 let continued = false
 
-function PlanSection({ mobile }: { mobile?: boolean }) {
+/** Astra Member: remote access to your computers and monitoring them, $10 a month through Stripe. */
+function MembershipSection({ mobile }: { mobile?: boolean }) {
   const s = useAstraState()
   const host = useHost()
   const telemetry = useTelemetry()
   const plan = s.plans[s.me]
-  const pro = plan?.tier === 'pro'
-  const agent = s.agents[ASTRA_AGENT_ID]
+  const member = isMember(s)
   const billing = host.billing
   const size = mobile ? 'touch' : 'sm'
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<PlanNote | null>(() =>
     billing?.returned === 'success'
-      ? { tone: 'success', text: 'Thanks! Astra Pro turns on as soon as Stripe confirms the payment.' }
+      ? { tone: 'success', text: 'Thanks! Your membership turns on as soon as Stripe confirms the payment.' }
       : billing?.returned === 'cancelled'
         ? { tone: 'idle', text: 'Checkout cancelled. Nothing was charged.' }
         : null,
@@ -367,33 +361,41 @@ function PlanSection({ mobile }: { mobile?: boolean }) {
     continued = true
     go(action)
   }, [])
-  const status = agentState[agent?.status ?? 'notConnected']
+  const price = `${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
 
   return (
-    <Section id="plan" title={ASTRA_PRO.name}>
-      <p className="m-0 text-ink-muted">
-        {pro
-          ? 'Your Astra agent is on by default and joins new missions. It runs on your runner node, with its own keys or a local model.'
-          : `${ASTRA_PRO.name} is ${ASTRA_PRO.price} a ${ASTRA_PRO.interval}. It turns the Astra agent on by default, so it joins every new mission.`}
+    <Section id="membership" title={ASTRA_MEMBER.name}>
+      <p className="m-0 max-w-[640px] text-ink-muted">
+        {member
+          ? 'You are an Astra Member. Remote access and monitoring are on for your account.'
+          : `Reach and monitor your computers from anywhere for ${price}, billed in US dollars through Stripe. Cancel any time. Everything else in Astra stays free.`}
       </p>
+      <ul className="m-0 flex max-w-[640px] list-disc flex-col gap-1 pl-5 text-ink-muted">
+        {ASTRA_MEMBER.includes.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
       <KVList
         dense
         items={[
           {
             k: 'Plan',
-            v: pro ? <Status tone="success">{ASTRA_PRO.name}</Status> : <Status tone="idle">Free</Status>,
+            v: member ? (
+              <Status tone="success">{ASTRA_MEMBER.name}</Status>
+            ) : (
+              <Status tone="idle">Free</Status>
+            ),
           },
-          { k: 'Price', v: `${ASTRA_PRO.price} a ${ASTRA_PRO.interval}` },
-          ...(pro && plan?.renewsAt
+          { k: 'Price', v: `${price} (${ASTRA_MEMBER.currency})` },
+          ...(member && plan?.renewsAt
             ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]
             : []),
-          { k: 'Astra agent', v: <Status tone={status.tone}>{status.label}</Status> },
         ]}
       />
       <div className="flex flex-wrap gap-3">
-        {billing && !pro ? (
+        {billing && !member ? (
           <Button size={size} disabled={busy} onClick={() => go('upgrade')}>
-            Upgrade to Pro
+            Become a member
           </Button>
         ) : null}
         {billing && plan ? (
@@ -401,15 +403,101 @@ function PlanSection({ mobile }: { mobile?: boolean }) {
             Manage billing
           </Button>
         ) : null}
-        {agent?.status !== 'connected' ? (
-          <Link to="/agents" className={buttonClass('text', size)}>
-            Set up the Astra agent
-          </Link>
-        ) : null}
       </div>
       <div role="status" className="min-h-5 text-[13px]">
         {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
+    </Section>
+  )
+}
+
+// ── Features ───────────────────────────────────────────────────────────────
+
+/** Always there: where agents and repositories are set up. */
+const CORE = [
+  {
+    name: 'Connect agents',
+    description: 'Claude Code, Codex, Gemini CLI and your own.',
+    to: '/setup/agents',
+  },
+  { name: 'Repositories', description: 'Local folders and GitHub clones.', to: '/setup/repo' },
+  { name: 'Getting started', description: 'A short guide to your first mission.', to: '/guide' },
+] as const
+
+function ToolRow({ tool, mobile }: { tool: ToolInfo; mobile?: boolean }) {
+  const ui = useUi()
+  const telemetry = useTelemetry()
+  const on = ui.tools[tool.id]
+  const size = mobile ? 'touch' : 'sm'
+  const panel =
+    tool.id === 'terminal'
+      ? () => ui.setTerminalOpen(true)
+      : tool.id === 'miniBrowser'
+        ? () => ui.setMiniBrowserOpen(true)
+        : null
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
+      <span className="flex min-w-0 grow basis-60 flex-col">
+        <Check
+          checked={on}
+          touch={mobile}
+          onChange={(next) => {
+            ui.setTool(tool.id, next)
+            telemetry.capture('setting_changed', { setting: `tool.${tool.id}`, value: next ? 'on' : 'off' })
+          }}
+        >
+          <span className="font-medium">{tool.name}</span>
+        </Check>
+        <span className="pl-6 text-[13px] leading-5 text-ink-muted">{tool.description}</span>
+      </span>
+      <Status tone={on ? 'success' : 'idle'}>{on ? 'On' : 'Off'}</Status>
+      {on && tool.to ? (
+        <Link to={tool.to} className={buttonClass('outline', size)} aria-label={`Open ${tool.name}`}>
+          Open
+        </Link>
+      ) : on && panel ? (
+        <Button variant="outline" size={size} onClick={panel} aria-label={`Open ${tool.name}`}>
+          Open
+        </Button>
+      ) : null}
+    </li>
+  )
+}
+
+/**
+ * Every optional tool in one place: turn each on or off on this device, and open it from here. A tool that is
+ * off leaves the menu, the command palette, the header and the phone tabs.
+ */
+function FeaturesSection({ mobile }: { mobile?: boolean }) {
+  const host = useHost()
+  const { layout } = usePlatform()
+  const size = mobile ? 'touch' : 'sm'
+  const tools = TOOLS.filter(
+    (t) => (!t.needs || host[t.needs]) && (!t.desktopOnly || layout === 'desktop') && (!mobile || t.phone),
+  )
+  return (
+    <Section id="features" title="Features">
+      <p className="m-0 max-w-[640px] text-ink-muted">
+        Turn tools on or off on this device. A tool that is off leaves the menu, the command palette and the
+        header; your workspace does not change.
+      </p>
+      <ul className="m-0 flex max-w-[720px] list-none flex-col border-t border-line p-0">
+        {CORE.map((c) => (
+          <li key={c.to} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
+            <span className="flex min-w-0 grow basis-60 flex-col">
+              <span className="font-medium">{c.name}</span>
+              <span className="text-[13px] leading-5 text-ink-muted">{c.description}</span>
+            </span>
+            <Status tone="success">Always on</Status>
+            <Link to={c.to} className={buttonClass('outline', size)} aria-label={`Open ${c.name}`}>
+              Open
+            </Link>
+          </li>
+        ))}
+        {tools.map((t) => (
+          <ToolRow key={t.id} tool={t} mobile={mobile} />
+        ))}
+      </ul>
     </Section>
   )
 }
@@ -715,74 +803,107 @@ function AboutSection() {
               </Link>
             ),
           },
-          {
-            k: 'Fluid and heat',
-            v: (
-              <Link to="/thermal" className={inlineLinkClass}>
-                Thermal design →
-              </Link>
-            ),
-          },
         ]}
       />
     </Section>
   )
 }
 
-const SECTIONS = [
-  { id: 'account', label: 'Account' },
-  { id: 'workspaces', label: 'Workspaces', workspaces: true },
-  { id: 'plan', label: ASTRA_PRO.name },
-  { id: 'remote', label: 'Remote access', remote: 'offer' },
-  { id: 'computers', label: 'Your computers', remote: 'view' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'workbench', label: 'Workbench' },
-  { id: 'privacy', label: 'Usage data' },
-  { id: 'configuration', label: 'Configuration' },
-  { id: 'about', label: 'About' },
+interface SectionLink {
+  id: string
+  label: string
+  /** Only with shared workspaces on a sync server. */
+  workspaces?: true
+  /** Remote access: a computer offers itself, a viewer opens your computers. */
+  remote?: 'offer' | 'view'
+}
+
+/** The sections, grouped as the side navigation shows them. */
+const GROUPS: { label: string; sections: SectionLink[] }[] = [
+  {
+    label: 'Account',
+    sections: [
+      { id: 'account', label: 'Account' },
+      { id: 'membership', label: ASTRA_MEMBER.name },
+      { id: 'workspaces', label: 'Workspaces', workspaces: true },
+    ],
+  },
+  {
+    label: 'Features',
+    sections: [
+      { id: 'features', label: 'Features' },
+      { id: 'remote', label: 'Remote access', remote: 'offer' },
+      { id: 'computers', label: 'Your computers', remote: 'view' },
+    ],
+  },
+  {
+    label: 'This device',
+    sections: [
+      { id: 'appearance', label: 'Appearance' },
+      { id: 'workbench', label: 'Workbench' },
+      { id: 'privacy', label: 'Usage data' },
+      { id: 'configuration', label: 'Configuration' },
+      { id: 'about', label: 'About' },
+    ],
+  },
 ]
 
-/** Settings: your account, this device's preferences, usage data, and moving preferences between devices. */
+/**
+ * Settings: your account and membership, the features you use (turned on or off here, and opened from here),
+ * remote access, and this device's preferences.
+ */
 export function Settings() {
   const host = useHost()
   // The web app opens your computers; a computer offers itself.
   const remote = host.remoteAccess ? (host.remoteAccess.viewerOnly ? 'view' : 'offer') : null
-  const sections = SECTIONS.filter(
-    (sec) => (!sec.remote || sec.remote === remote) && (!sec.workspaces || host.workspaces),
-  )
+  const groups = GROUPS.map((g) => ({
+    ...g,
+    sections: g.sections.filter(
+      (sec) => (!sec.remote || sec.remote === remote) && (!sec.workspaces || host.workspaces),
+    ),
+  }))
   return (
     <Page header={<AppHeader nav={null} />}>
       <div className="flex min-w-0 grow gap-12 p-8">
         <nav aria-label="Settings sections" className="sticky top-8 hidden w-44 shrink-0 self-start md:block">
-          <ul className="m-0 flex list-none flex-col border-l border-line p-0">
-            {sections.map((sec) => (
-              <li key={sec.id}>
-                <a
-                  href={`#${sec.id}`}
-                  onClick={(e) => {
-                    // Hash routing owns the address bar on the desktop app: scroll instead of navigating.
-                    e.preventDefault()
-                    document.getElementById(sec.id)?.scrollIntoView?.({ block: 'start' })
-                  }}
-                  className="flex h-8 items-center pl-4 text-ink-muted no-underline hover:text-ink"
-                >
-                  {sec.label}
-                </a>
-              </li>
+          <div className="flex flex-col gap-6">
+            {groups.map((g) => (
+              <div key={g.label} className="flex flex-col gap-2">
+                <Spec>{g.label.toUpperCase()}</Spec>
+                <ul className="m-0 flex list-none flex-col border-l border-line p-0">
+                  {g.sections.map((sec) => (
+                    <li key={sec.id}>
+                      <a
+                        href={`#${sec.id}`}
+                        onClick={(e) => {
+                          // Hash routing owns the address bar on the desktop app: scroll instead of navigating.
+                          e.preventDefault()
+                          document.getElementById(sec.id)?.scrollIntoView?.({ block: 'start' })
+                        }}
+                        className="flex h-8 items-center pl-4 text-ink-muted no-underline hover:text-ink"
+                      >
+                        {sec.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </nav>
         <main className="flex min-w-0 max-w-[720px] grow flex-col gap-12">
           <div className="flex flex-col gap-2">
             <Eyebrow>Settings</Eyebrow>
-            <h1 className="m-0 text-title">Your account and this device</h1>
+            <h1 className="m-0 text-title">Your account, features and this device</h1>
             <p className="m-0 text-ink-muted">
-              Preferences are kept on this device. Workspace data syncs as before.
+              Turn features on or off and open them from here. Preferences are kept on this device; workspace
+              data syncs as before.
             </p>
           </div>
           <AccountSection />
+          <MembershipSection />
           <WorkspacesSection />
-          <PlanSection />
+          <FeaturesSection />
           {remote === 'view' ? <RemoteComputersSection /> : <RemoteAccessSection />}
           <AppearanceSection />
           <WorkbenchSection />
@@ -795,7 +916,7 @@ export function Settings() {
   )
 }
 
-/** Settings on phones: account, your computers (remote access), plan, theme and usage data. */
+/** Settings on phones: account, membership, your computers (remote access), features, theme and usage data. */
 export function MobileSettings() {
   const { mobileVariant } = usePlatform()
   const render = useLinkRenderer()
@@ -812,9 +933,10 @@ export function MobileSettings() {
       className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <AccountSection mobile />
+      <MembershipSection mobile />
       <WorkspacesSection mobile />
       <RemoteComputersSection />
-      <PlanSection mobile />
+      <FeaturesSection mobile />
       <AppearanceSection />
       <PrivacySection mobile />
       <AboutSection />

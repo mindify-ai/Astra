@@ -127,7 +127,7 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
-      # Astra Pro: Stripe's keys, from Secret Manager.
+      # Astra Member: Stripe's keys, from Secret Manager.
       dynamic "env" {
         for_each = local.stripe_secrets
         content {

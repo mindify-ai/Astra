@@ -1,5 +1,7 @@
 // Per-device preferences: kept in localStorage, exported and imported as JSON from Settings.
 
+import { defaultTools, parseTools, type ToolSet } from './tools'
+
 export type Side = 'left' | 'right'
 
 /** Where the workbench's panes sit around the code editor; kept per device. */
@@ -23,12 +25,15 @@ export interface Preferences {
   theme: Theme
   layout: WorkbenchLayout
   browserIsolated: boolean
+  /** Which optional tools are on (Settings, "Features"). */
+  tools: ToolSet
 }
 
 export const defaultPreferences: Preferences = {
   theme: 'dark',
   layout: defaultLayout,
   browserIsolated: false,
+  tools: defaultTools,
 }
 
 /** The format marker in an exported file, so an unrelated JSON file is refused. */
@@ -82,6 +87,14 @@ export function readTheme(): Theme {
   return parseTheme(readStored('astra.theme'))
 }
 
+export function readTools(): ToolSet {
+  try {
+    return parseTools(JSON.parse(readStored('astra.tools') ?? 'null'))
+  } catch {
+    return defaultTools
+  }
+}
+
 /** The JSON Settings exports. */
 export function exportPreferences(p: Preferences): string {
   return JSON.stringify(
@@ -91,6 +104,7 @@ export function exportPreferences(p: Preferences): string {
       theme: p.theme,
       layout: p.layout,
       browserIsolated: p.browserIsolated,
+      tools: p.tools,
     },
     null,
     2,
@@ -107,13 +121,21 @@ export function importPreferences(text: string): Preferences {
   }
   if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== PREFERENCES_FORMAT)
     throw new Error('This is not an Astra preferences file.')
-  const r = raw as { version?: unknown; theme?: unknown; layout?: unknown; browserIsolated?: unknown }
+  const r = raw as {
+    version?: unknown
+    theme?: unknown
+    layout?: unknown
+    browserIsolated?: unknown
+    tools?: unknown
+  }
   if (typeof r.version !== 'number' || r.version > PREFERENCES_VERSION)
     throw new Error('This file comes from a newer version of Astra.')
   return {
     theme: parseTheme(r.theme),
     layout: parseLayout(r.layout),
     browserIsolated: r.browserIsolated === true,
+    // Files exported before tools could be turned off have none: everything stays on.
+    tools: parseTools(r.tools),
   }
 }
 

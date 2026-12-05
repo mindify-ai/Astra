@@ -1,5 +1,5 @@
 import {
-  ASTRA_PRO,
+  ASTRA_MEMBER,
   AuthError,
   billingBeginUrl,
   explainRemoteAccessError,
@@ -38,7 +38,7 @@ const hostLabel: Record<RemoteHostState['state'], { tone: Tone; label: string }>
   connecting: { tone: 'working', label: 'Connecting' },
   online: { tone: 'success', label: 'On' },
   offline: { tone: 'needsYou', label: 'Reconnecting' },
-  proRequired: { tone: 'needsYou', label: 'Needs Astra Pro' },
+  proRequired: { tone: 'needsYou', label: 'Needs Astra Member' },
   unauthorized: { tone: 'danger', label: 'Sign in again' },
 }
 
@@ -96,7 +96,7 @@ function UpgradeButton({ server, size }: { server: string | null; size: 'sm' | '
         open()
       }}
     >
-      Upgrade to Pro
+      Become a member · {ASTRA_MEMBER.price} a {ASTRA_MEMBER.interval}
     </Button>
   )
 }
@@ -166,7 +166,7 @@ export function RemoteAccessSection() {
       <p className="m-0 max-w-[640px] text-ink-muted">
         Open this computer's workspace from your phone, or from a browser on another computer, anywhere:
         missions, threads, approvals and steering. The sync server only passes encrypted traffic between them
-        and never sees your work. Part of {ASTRA_PRO.name}. Astra must be running here.
+        and never sees your work. Part of {ASTRA_MEMBER.name}. Astra must be running here.
       </p>
       <KVList
         dense
@@ -417,8 +417,9 @@ export function RemoteComputersSection() {
   return (
     <Section id="computers" title="Your computers">
       <p className="m-0 max-w-[640px] text-ink-muted">
-        Open a computer's workspace from here, anywhere: its missions, threads and approvals. Turn on remote
-        access in Settings on the computer first. Part of {ASTRA_PRO.name}.
+        Open and monitor a computer's workspace from here, anywhere: which computers are online, their
+        missions, agents and approvals. Turn on remote access in Settings on the computer first. Part of{' '}
+        {ASTRA_MEMBER.name}.
         {ra.viewerOnly
           ? ' The connection is encrypted between this browser and the computer; its files, terminal and keys stay there.'
           : null}

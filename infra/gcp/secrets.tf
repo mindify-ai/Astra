@@ -86,7 +86,7 @@ resource "google_secret_manager_secret_version" "clerk_secret_key" {
   secret_data = var.clerk_secret_key
 }
 
-# Astra Pro through Stripe, only when keys are given: the relay starts Checkout and the billing portal with the
+# Astra Member through Stripe, only when keys are given: the relay starts Checkout and the billing portal with the
 # secret key, and checks Stripe's webhook events with the endpoint's signing secret. Both stay in Secret Manager.
 locals {
   stripe_values = {

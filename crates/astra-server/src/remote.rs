@@ -1,4 +1,4 @@
-//! Remote access (Astra Pro): your phone reaches a workspace on your own computer from anywhere, through the
+//! Remote access and monitoring (Astra Member): your phone reaches a workspace on your own computer from anywhere, through the
 //! relay, without the relay seeing it.
 //!
 //! - `GET /v1/remote/listen` (WebSocket): a computer offers remote access. It stays registered while the socket
@@ -10,7 +10,7 @@
 //! Every request carries the Astra session in `Authorization: Bearer`. A browser cannot set that header on a
 //! WebSocket, so the web app dials with two subprotocols instead: `astra-remote` and `bearer.<session token>`
 //! ([`DIAL_PROTOCOL`]); the relay answers `astra-remote`. A person reaches only the computers they registered
-//! themselves, and only on Astra Pro when this relay sells it (Stripe
+//! themselves, and only for Astra Members when this relay sells it (Stripe
 //! configured); a relay without Stripe lets every signed-in person use it. Spliced sockets pass binary messages
 //! only, which are Noise ciphertext between the phone and the computer: the relay stores nothing and cannot
 //! read them. The registry lives in this process (one relay instance; see `relay_max_instances`).
@@ -139,7 +139,7 @@ fn subprotocol_token(headers: &HeaderMap) -> Option<&str> {
     token.filter(|_| named)
 }
 
-/// Whether `person` may use remote access: Astra Pro, or anyone when this relay doesn't sell it.
+/// Whether `person` may use remote access: Astra Member, or anyone when this relay doesn't sell it.
 pub async fn allowed(state: &AppState, person: &str) -> Result<bool, String> {
     if !state.config.stripe.checkout_ready() {
         return Ok(true);
