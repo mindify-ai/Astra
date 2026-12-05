@@ -394,10 +394,42 @@ async fn stripe_get(state: &AppState, path: &str) -> Result<Value, String> {
     Ok(body)
 }
 
+/// The path of this relay's own page for Stripe to come back to (`done`).
+const DONE_PATH: &str = "/v1/billing/done";
+
+/// True when `url` is this relay's own `done` page: the host the request came to, so not a redirect anywhere
+/// else. The desktop and phone apps return there, whatever the web app's origins are.
+fn is_done_page(headers: &HeaderMap, url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let authority = match (u.host_str(), u.port()) {
+        (Some(h), Some(p)) => format!("{h}:{p}"),
+        (Some(h), None) => h.to_string(),
+        (None, _) => return false,
+    };
+    matches!(u.scheme(), "http" | "https")
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.path() == DONE_PATH
+        && !host.is_empty()
+        && authority.eq_ignore_ascii_case(host)
+}
+
+/// Where Stripe may send the browser back to: the web app's origins or loopback (`redirect_allowed`), or this
+/// relay's own `done` page.
+fn return_allowed(state: &AppState, headers: &HeaderMap, url: &str) -> bool {
+    crate::auth::redirect_allowed(&state.config, url) || is_done_page(headers, url)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnRequest {
-    /// Where Stripe sends the browser afterwards: an allowed origin (or loopback).
+    /// Where Stripe sends the browser afterwards: an allowed origin, loopback, or this relay's `done` page.
     pub return_url: String,
 }
 
@@ -414,7 +446,7 @@ pub async fn checkout(
     let Some(price) = stripe.price().filter(|_| stripe.checkout_ready()) else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     };
-    if !crate::auth::redirect_allowed(&state.config, &req.return_url) {
+    if !return_allowed(&state, &headers, &req.return_url) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
     }
     let current = match state.billing.get(&me).await {
@@ -482,7 +514,7 @@ pub async fn portal(
     if state.config.stripe.secret().is_none() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     }
-    if !crate::auth::redirect_allowed(&state.config, &req.return_url) {
+    if !return_allowed(&state, &headers, &req.return_url) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
     }
     let customer = match state.billing.get(&me).await {
@@ -538,6 +570,46 @@ pub async fn begin(State(state): State<AppState>, Query(q): Query<BeginQuery>) -
         axum::http::HeaderValue::from_static("no-store"),
     );
     r
+}
+
+#[derive(Deserialize)]
+pub struct DoneQuery {
+    #[serde(rename = "astraBilling")]
+    pub result: Option<String>,
+}
+
+/// `GET /v1/billing/done`: where Stripe sends the browser back when the desktop or phone app opened its page.
+/// Those apps ask for Stripe's page with their own session, so nobody signs in to the web app on the way; this
+/// page only says to go back to Astra, which turns sync on by itself once the webhook has arrived.
+pub async fn done(Query(q): Query<DoneQuery>) -> Response {
+    let (title, text) = match q.result.as_deref() {
+        Some("success") => (
+            "Thank you",
+            "Your Astra membership turns on as soon as Stripe confirms the payment, usually within a minute. \
+             Go back to Astra: sync starts by itself. You can close this tab.",
+        ),
+        Some("cancelled") => (
+            "Checkout cancelled",
+            "Nothing was charged. Go back to Astra to try again. You can close this tab.",
+        ),
+        _ => ("All done", "Go back to Astra. You can close this tab."),
+    };
+    let html = format!(
+        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
+         <title>Astra · {title}</title>\
+         <body style=\"font:16px/1.6 system-ui,sans-serif;background:#000;color:#fff;padding:48px\">\
+         <p style=\"letter-spacing:.22em;font-size:13px\">ASTRA</p><h1 style=\"font-size:22px\">{title}</h1>\
+         <p style=\"color:#a3a3a3;max-width:520px\">{text}</p></body>"
+    );
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+            (axum::http::header::REFERRER_POLICY, "no-referrer"),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 /// `POST /v1/billing/webhook`: Stripe events, signed with `STRIPE_WEBHOOK_SECRET`.
@@ -713,6 +785,54 @@ pub async fn publish_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_this_relays_own_done_page_is_a_return_address() {
+        let to = |host: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(axum::http::header::HOST, host.parse().expect("host"));
+            h
+        };
+        let here = to("sync.example.com");
+        assert!(is_done_page(
+            &here,
+            "https://sync.example.com/v1/billing/done"
+        ));
+        assert!(is_done_page(
+            &here,
+            "https://SYNC.example.com/v1/billing/done"
+        ));
+        assert!(is_done_page(
+            &to("127.0.0.1:8080"),
+            "http://127.0.0.1:8080/v1/billing/done"
+        ));
+        // Another host, another page, a user in the address, or no Host header.
+        assert!(!is_done_page(
+            &here,
+            "https://evil.example.com/v1/billing/done"
+        ));
+        assert!(!is_done_page(
+            &here,
+            "https://sync.example.com:8443/v1/billing/done"
+        ));
+        assert!(!is_done_page(&here, "https://sync.example.com/settings"));
+        assert!(!is_done_page(
+            &here,
+            "https://sync.example.com/v1/billing/done/../x"
+        ));
+        assert!(!is_done_page(
+            &here,
+            "https://u@sync.example.com/v1/billing/done"
+        ));
+        assert!(!is_done_page(
+            &here,
+            "javascript://sync.example.com/v1/billing/done"
+        ));
+        assert!(!is_done_page(
+            &HeaderMap::new(),
+            "https://sync.example.com/v1/billing/done"
+        ));
+    }
 
     #[test]
     fn signatures() {

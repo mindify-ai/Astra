@@ -1722,6 +1722,25 @@ async fn billing_scenario(base: ServerConfig) {
         .await
         .expect("send");
     assert_eq!(r.status(), 400);
+
+    // The desktop and phone apps send Stripe back to the relay's own page, which says to go back to Astra.
+    for (result, says) in [
+        ("?astraBilling=success", "Thank you"),
+        ("?astraBilling=cancelled", "Nothing was charged"),
+        ("", "Go back to Astra"),
+        ("?astraBilling=%3Cscript%3E", "All done"),
+    ] {
+        let r = http
+            .get(format!("{}/v1/billing/done{result}", s.http))
+            .send()
+            .await
+            .expect("send");
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        let page = r.text().await.expect("text");
+        assert!(page.contains(says), "{result}: {page}");
+        assert!(!page.contains("<script"));
+    }
     let _ = s.shutdown.send(true);
 }
 

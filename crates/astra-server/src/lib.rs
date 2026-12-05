@@ -298,6 +298,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))
+        .route("/v1/billing/done", get(billing::done))
         .route("/v1/billing/webhook", post(billing::webhook))
         .route("/v1/remote/hosts", get(remote::hosts))
         .route("/v1/remote/listen", get(remote::listen))

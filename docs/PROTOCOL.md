@@ -291,6 +291,11 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
 - `returnUrl` follows the redirect flow's rule (an allowed origin, or loopback). Stripe comes back to it with
   `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
   person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
+- **From the app to Stripe.** BECOME A MEMBER (in Settings, and in the strip shown while sync is paused) calls
+  checkout and opens the page it returns: the web app in its own tab, the desktop and phone apps through
+  `/v1/billing/begin`. The web app keeps that link's `astraBilling=upgrade|manage` through sign-in (in
+  `sessionStorage`, since signing in can replace the page), opens the membership in Settings once signed in and
+  continues to Stripe from there.
 - **Invoices.** Checkout requires a billing address and offers a tax ID field (`billing_address_collection=required`,
   `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
   (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the
