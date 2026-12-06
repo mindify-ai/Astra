@@ -3,6 +3,8 @@
 //! terminal when allowed, and finish the turn.
 //!
 //! Env: `FAKE_ACP_FILE` (default `hello.txt`), `FAKE_ACP_CONTENT` (default `hello from the fake agent\n`).
+//! Args: `--dump-session <path>` writes the `session/new` request's params there as JSON; `--mcp-http` says the
+//! agent takes MCP servers over HTTP.
 
 use std::io::{BufRead, Write};
 
@@ -58,6 +60,13 @@ fn main() {
     let file = std::env::var("FAKE_ACP_FILE").unwrap_or_else(|_| "hello.txt".into());
     let content =
         std::env::var("FAKE_ACP_CONTENT").unwrap_or_else(|_| "hello from the fake agent\n".into());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dump_session = args
+        .iter()
+        .position(|a| a == "--dump-session")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    let mcp_http = args.iter().any(|a| a == "--mcp-http");
     let mut cwd = String::new();
     let mut turns = 0;
     while let Some(Ok(line)) = io.lines.next() {
@@ -68,11 +77,15 @@ fn main() {
         match msg["method"].as_str().unwrap_or_default() {
             "initialize" => io.send(json!({"jsonrpc":"2.0","id":id,"result":{
                 "protocolVersion": 1,
-                "agentCapabilities": {"loadSession": false, "promptCapabilities": {}},
+                "agentCapabilities": {"loadSession": false, "promptCapabilities": {},
+                    "mcpCapabilities": {"http": mcp_http, "sse": false}},
                 "authMethods": []
             }})),
             "session/new" => {
                 cwd = msg["params"]["cwd"].as_str().unwrap_or(".").to_string();
+                if let Some(path) = &dump_session {
+                    let _ = std::fs::write(path, msg["params"].to_string());
+                }
                 io.send(json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":"fake-1"}}));
             }
             "session/prompt" => {

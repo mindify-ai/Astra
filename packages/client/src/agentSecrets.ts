@@ -1,5 +1,8 @@
-/** Agent keys the webview may save on this machine (an allowlist; the Rust shell enforces the same one). */
-export type AgentSecretName = 'viorant_run_key'
+/**
+ * Agent keys the webview may save on this machine (an allowlist; the Rust shell enforces the same one): the
+ * Viorant run key, and the secrets of the workspace's MCP servers under the name `mcpSecretName` gives them.
+ */
+export type AgentSecretName = 'viorant_run_key' | `mcp_${string}`
 
 /** The run key for agents hosted on Viorant. */
 export const VIORANT_RUN_KEY: AgentSecretName = 'viorant_run_key'

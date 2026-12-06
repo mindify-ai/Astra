@@ -24,6 +24,7 @@ export {
 } from './github'
 export * from './gpu'
 export * from './hlc'
+export * from './mcp'
 export { MockClient, type MockOptions } from './mock'
 export * from './policy'
 export * from './reducer'
@@ -40,6 +41,7 @@ export {
 export * from './remoteAccess'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
+export * from './skills'
 export {
   astradInstallCommand,
   MockSshHost,

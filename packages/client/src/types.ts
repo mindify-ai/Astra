@@ -199,6 +199,46 @@ export interface AgentType {
   instructions: string
 }
 
+/**
+ * A skill: named instructions every agent in the workspace gets in its brief, whatever its vendor. Clients put,
+ * patch and delete them; runner nodes add the enabled ones to each brief.
+ */
+export interface Skill {
+  kind: 'skill'
+  id: Id
+  name: string
+  /** When to use it, in a line. */
+  description: string
+  instructions: string
+  enabled: boolean
+}
+
+/**
+ * One variable or header for an MCP server. `value` null is a secret: each runner node supplies it from its own
+ * secret store, and it never enters an op.
+ */
+export interface McpValue {
+  name: string
+  value: string | null
+}
+
+export type McpTransport =
+  | { type: 'stdio'; command: string; args: string[]; env: McpValue[] }
+  | { type: 'http'; url: string; headers: McpValue[] }
+
+/**
+ * An MCP server the workspace offers its agents. Clients put, patch and delete them; a runner node hands the
+ * enabled ones to each agent session that takes MCP servers (agents spoken to over ACP) when it starts.
+ */
+export interface McpServer {
+  kind: 'mcpServer'
+  id: Id
+  /** The name agents see the server under. */
+  name: string
+  transport: McpTransport
+  enabled: boolean
+}
+
 /** A runner node (the desktop app or astrad) that runs agents. Each node puts its own entry when it starts. */
 export interface RunnerNode {
   kind: 'node'
@@ -243,6 +283,8 @@ export type Entity =
   | AgentType
   | RunnerNode
   | Plan
+  | Skill
+  | McpServer
 
 export type EntityKind = Entity['kind']
 export type EntityOf<K extends EntityKind> = Extract<Entity, { kind: K }>
@@ -271,6 +313,8 @@ export interface State {
   agentTypes: Record<Id, AgentType>
   nodes: Record<Id, RunnerNode>
   plans: Record<Id, Plan>
+  skills: Record<Id, Skill>
+  mcpServers: Record<Id, McpServer>
   presence: Presence[]
 }
 
@@ -286,6 +330,7 @@ export type Command =
   | { type: 'merge'; resultId: Id }
   | { type: 'connectAgent'; agentId: Id }
   | { type: 'testAgent'; agentId: Id }
+  | { type: 'disconnectAgent'; agentId: Id }
   | { type: 'switchAgent'; missionAgentId: Id; agentId: Id }
   | { type: 'addAgent'; missionAgentId: Id }
   | { type: 'removeAgent'; missionAgentId: Id }
@@ -336,4 +381,6 @@ export const collectionOf = {
   agentType: 'agentTypes',
   node: 'nodes',
   plan: 'plans',
+  skill: 'skills',
+  mcpServer: 'mcpServers',
 } as const satisfies Record<EntityKind, keyof State>

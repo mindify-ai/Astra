@@ -4,10 +4,12 @@
 
 pub mod adapters;
 pub mod git;
+pub mod mcp;
 pub mod orchestrator;
 pub mod policy;
 pub mod process;
 pub mod secrets;
+pub mod skills;
 pub mod thermal;
 
 pub use orchestrator::{

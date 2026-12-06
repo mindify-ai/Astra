@@ -65,6 +65,7 @@ async fn streams_values_into_text() {
             approver: Arc::new(No),
             secrets: Arc::new(MemorySecrets::new()),
             logs: LogRing::new(10),
+            mcp_servers: vec![],
         })
         .expect("start");
     let mut text = String::new();

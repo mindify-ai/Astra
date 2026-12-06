@@ -172,13 +172,30 @@ async fn disconnecting_an_agent_stops_its_sessions_and_nothing_restarts_it() {
         Some("stopped: agent disconnected")
     );
     assert!(!orch.is_running("ma-b"));
-    assert!(
-        s.messages
-            .values()
-            .any(|m| m.body.starts_with("The mission stopped: an agent it was using was disconnected"))
+    // It says why in the thread, once, and its task closes; nothing reports the stop as an error.
+    let said: Vec<&Message> = s
+        .messages
+        .values()
+        .filter(|m| {
+            m.body
+                .starts_with("Stopped: a-slow was disconnected from Astra.")
+        })
+        .collect();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        said[0].author,
+        Author::Agent {
+            mission_agent_id: "ma-b".into()
+        }
     );
-    // The stop was on purpose: the agent's own thread shows no error.
+    assert!(s.tasks.values().any(|t| t.column == TaskColumn::Done
+        && t.note.as_deref() == Some("Stopped: a-slow was disconnected")));
     assert!(!s.messages.values().any(|m| m.body.contains("Error:")));
+    assert!(
+        !s.messages
+            .values()
+            .any(|m| m.body.starts_with("The mission stopped"))
+    );
 
     // A message can't start a disconnected agent again, and the mission can't be started on it.
     for command in [
@@ -243,7 +260,7 @@ async fn disconnecting_an_agent_denies_what_it_was_waiting_for() {
         unreachable!()
     };
     waiting.status = MissionAgentStatus::NeedsYou;
-    let mut state = setup(
+    let state = setup(
         tmp.path(),
         vec![
             Entity::MissionAgent(waiting),
@@ -261,7 +278,6 @@ async fn disconnecting_an_agent_denies_what_it_was_waiting_for() {
             }),
         ],
     );
-    state.me = "p-owner".into();
     let host = TestHost::new(state);
     let orch = orchestrator(host.clone(), &tmp.path().join("data"));
     let unknown = host.command(
@@ -296,6 +312,18 @@ async fn disconnecting_an_agent_denies_what_it_was_waiting_for() {
         MissionAgentStatus::Queued
     );
     assert_eq!(s.mission_agents["ma-idle"].status_detail, None);
+    let authors: Vec<&Author> = s
+        .messages
+        .values()
+        .filter(|m| m.body.starts_with("Stopped: a-fast was disconnected"))
+        .map(|m| &m.author)
+        .collect();
+    assert_eq!(
+        authors,
+        [&Author::Agent {
+            mission_agent_id: "ma-b".into()
+        }]
+    );
     // The other agent is untouched.
     assert_eq!(s.agents["a-slow"].status, AgentStatus::Connected);
 }

@@ -43,6 +43,8 @@ export function emptyState(workspaceId = '', me = ''): State {
     agentTypes: {},
     nodes: {},
     plans: {},
+    skills: {},
+    mcpServers: {},
     presence: [],
   }
 }

@@ -8,12 +8,15 @@ import type {
   Command,
   Entity,
   Id,
+  McpServer,
+  McpTransport,
   MissionAgent,
   MissionMode,
   Op,
   OpBody,
   Repository,
   Role,
+  Skill,
   State,
 } from './types'
 
@@ -364,6 +367,102 @@ export async function connectAgent(
     command(nodeId, { type: 'connectAgent', agentId }),
   ])
   return outcomeOf(client, ops)
+}
+
+/** Missions under way that have an enabled agent on `agentId`; `busy` keeps only roles not finished yet. */
+function missionsOn(state: State, agentId: Id, busy: boolean): Id[] {
+  const ids = new Set<Id>()
+  for (const ma of Object.values(state.missionAgents)) {
+    const mission = state.missions[ma.missionId]
+    if (ma.agentId !== agentId || !ma.enabled || !mission) continue
+    if (mission.status === 'merged' || mission.status === 'done' || mission.archivedAt) continue
+    if (busy && ma.status === 'done') continue
+    ids.add(mission.id)
+  }
+  return [...ids]
+}
+
+/** The missions a disconnect interrupts: under way, with a role on `agentId` that has not finished. */
+export const missionsUsingAgent = (state: State, agentId: Id): Id[] => missionsOn(state, agentId, true)
+
+/**
+ * Disconnects an agent from Astra; resolves with the answer of the node it runs on. Its setup and its missions
+ * stay: the missions wait until their role is switched to another agent, or this one is connected again.
+ *
+ * The client marks the agent not connected itself, so every runner node stops starting it at once, even while
+ * the agent's own node is offline. The command goes to that node and to every node running a mission that uses
+ * the agent, since each node stops the sessions it runs.
+ */
+export async function disconnectAgent(client: AstraClient, agentId: Id): Promise<CommandOutcome | null> {
+  const state = client.getState()
+  const agent = state.agents[agentId]
+  if (!agent) return null
+  const nodes = [nodeForAgent(state, agent, client.nodeId)]
+  for (const missionId of missionsOn(state, agentId, false)) {
+    const node = state.missions[missionId]?.nodeId
+    if (node && !nodes.includes(node)) nodes.push(node)
+  }
+  const ops = await client.submit([
+    { type: 'patch', entityKind: 'agent', id: agentId, fields: { status: 'notConnected' } },
+    ...nodes.map((node) => command(node, { type: 'disconnectAgent', agentId })),
+  ])
+  return outcomeOf(client, ops)
+}
+
+/** Saves a skill (new, or an edit of `draft.id`). Returns its id. */
+export async function saveSkill(
+  client: AstraClient,
+  draft: { id?: Id; name: string; description: string; instructions: string; enabled?: boolean },
+): Promise<Id> {
+  const id = draft.id ?? `sk-${slugify(draft.name, 24) || 'skill'}-${ulid().slice(-6).toLowerCase()}`
+  const entity: Skill = {
+    kind: 'skill',
+    id,
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+    instructions: draft.instructions.trim(),
+    enabled: draft.enabled ?? client.getState().skills[id]?.enabled ?? true,
+  }
+  await client.submit([{ type: 'put', entity }])
+  return id
+}
+
+/** Turns a skill on or off; an off skill stays in the list but goes into no brief. */
+export function setSkillEnabled(client: AstraClient, skillId: Id, enabled: boolean) {
+  return client.submit([{ type: 'patch', entityKind: 'skill', id: skillId, fields: { enabled } }])
+}
+
+export function deleteSkill(client: AstraClient, skillId: Id) {
+  return client.submit([{ type: 'delete', entityKind: 'skill', id: skillId }])
+}
+
+/**
+ * Saves an MCP server (new, or an edit of `draft.id`). Returns its id. Secret values are never part of it: a
+ * variable or header with `value: null` is filled in by each runner node from its own secret store.
+ */
+export async function saveMcpServer(
+  client: AstraClient,
+  draft: { id?: Id; name: string; transport: McpTransport; enabled?: boolean },
+): Promise<Id> {
+  const id = draft.id ?? `mcp-${slugify(draft.name, 24) || 'server'}-${ulid().slice(-6).toLowerCase()}`
+  const entity: McpServer = {
+    kind: 'mcpServer',
+    id,
+    name: draft.name.trim(),
+    transport: draft.transport,
+    enabled: draft.enabled ?? client.getState().mcpServers[id]?.enabled ?? true,
+  }
+  await client.submit([{ type: 'put', entity }])
+  return id
+}
+
+/** Turns an MCP server on or off; sessions that start afterwards get the new list. */
+export function setMcpServerEnabled(client: AstraClient, serverId: Id, enabled: boolean) {
+  return client.submit([{ type: 'patch', entityKind: 'mcpServer', id: serverId, fields: { enabled } }])
+}
+
+export function deleteMcpServer(client: AstraClient, serverId: Id) {
+  return client.submit([{ type: 'delete', entityKind: 'mcpServer', id: serverId }])
 }
 
 /** The built-in Astra agent (Mindify AI): Claude online, a local model offline. */

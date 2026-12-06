@@ -9,7 +9,6 @@ import {
   Avatar,
   Button,
   buttonClass,
-  cx,
   Data,
   Eyebrow,
   Field,
@@ -43,29 +42,10 @@ import {
   type Side,
   type Theme,
 } from '../preferences'
+import { Check } from '../shared/check'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { TOOLS, type ToolInfo } from '../tools'
 import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
-
-/** A native checkbox on the design's 32px row (the design system has no checkbox primitive). */
-function Check({
-  checked,
-  onChange,
-  children,
-  touch,
-}: {
-  checked: boolean
-  onChange: (checked: boolean) => void
-  children: ReactNode
-  touch?: boolean
-}) {
-  return (
-    <label className={cx('flex cursor-pointer items-center gap-2', touch ? 'min-h-12' : 'min-h-8')}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {children}
-    </label>
-  )
-}
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (

@@ -649,11 +649,23 @@ async fn drive(
         if init["protocolVersion"].as_u64().is_some_and(|v| v != PROTOCOL_VERSION) {
             return Err(format!("unsupported ACP protocol version {}", init["protocolVersion"]));
         }
+        // Astra's own server first, then the workspace's. Every ACP agent takes stdio servers; one over HTTP
+        // goes only to an agent that says it takes them.
+        let http = init["agentCapabilities"]["mcpCapabilities"]["http"].as_bool().unwrap_or(false);
+        let (workspace_servers, left_out) = crate::mcp::acp_entries(&s.ctx.mcp_servers, http);
+        for why in left_out {
+            s.ctx.logs.push(why);
+        }
+        let mut mcp_servers = match crate::thermal::mcp_servers(s.workspace.root()) {
+            serde_json::Value::Array(own) => own,
+            _ => Vec::new(),
+        };
+        mcp_servers.extend(workspace_servers);
         let session = s
             .rpc
             .request(
                 "session/new",
-                json!({"cwd": s.workspace.root().to_string_lossy(), "mcpServers": crate::thermal::mcp_servers(s.workspace.root())}),
+                json!({"cwd": s.workspace.root().to_string_lossy(), "mcpServers": mcp_servers}),
             )
             .await?;
         session["sessionId"].as_str().map(str::to_string).ok_or_else(|| "session/new returned no sessionId".to_string())

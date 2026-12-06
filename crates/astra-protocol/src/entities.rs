@@ -319,6 +319,58 @@ pub struct AgentType {
     pub instructions: String,
 }
 
+/// A skill: named instructions every agent in the workspace gets in its brief. Clients put, patch and delete
+/// them; a runner node adds each enabled skill to the brief of every turn it starts, whatever the adapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    /// When to use it, in a line.
+    pub description: String,
+    pub instructions: String,
+    pub enabled: bool,
+}
+
+/// One variable or header for an MCP server. `value` null means a secret: each runner node supplies it from
+/// its own secret store, and it never enters an op.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpValue {
+    pub name: String,
+    pub value: Option<String>,
+}
+
+/// How an agent reaches an MCP server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum McpTransport {
+    /// A command the agent starts and talks to over stdio.
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: Vec<McpValue>,
+    },
+    /// A server reached over streamable HTTP.
+    Http { url: String, headers: Vec<McpValue> },
+}
+
+/// An MCP server the workspace offers its agents. Clients put, patch and delete them; a runner node hands the
+/// enabled ones to every agent session that takes MCP servers (the ACP adapter) when the session starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    pub id: String,
+    /// The name agents see the server under.
+    pub name: String,
+    pub transport: McpTransport,
+    pub enabled: bool,
+}
+
 /// A runner node (the desktop app or `astrad`) that runs agents for the workspace. Each runner node puts its
 /// own entry when it starts; clients pick one as the place an agent runs (`agent.nodeId`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -472,13 +524,15 @@ string_enum!(
         Membership,
         AgentType,
         Node,
-        Plan
+        Plan,
+        Skill,
+        McpServer
     }
 );
 
 impl EntityKind {
     /// All kinds.
-    pub const ALL: [EntityKind; 14] = [
+    pub const ALL: [EntityKind; 16] = [
         EntityKind::Person,
         EntityKind::Repository,
         EntityKind::Agent,
@@ -493,6 +547,8 @@ impl EntityKind {
         EntityKind::AgentType,
         EntityKind::Node,
         EntityKind::Plan,
+        EntityKind::Skill,
+        EntityKind::McpServer,
     ];
 
     /// The wire string (`"missionAgent"`).
@@ -512,6 +568,8 @@ impl EntityKind {
             EntityKind::AgentType => "agentType",
             EntityKind::Node => "node",
             EntityKind::Plan => "plan",
+            EntityKind::Skill => "skill",
+            EntityKind::McpServer => "mcpServer",
         }
     }
 
@@ -545,6 +603,8 @@ pub enum Entity {
     AgentType(AgentType),
     Node(RunnerNode),
     Plan(Plan),
+    Skill(Skill),
+    McpServer(McpServer),
 }
 
 impl Entity {
@@ -565,6 +625,8 @@ impl Entity {
             Entity::AgentType(_) => EntityKind::AgentType,
             Entity::Node(_) => EntityKind::Node,
             Entity::Plan(_) => EntityKind::Plan,
+            Entity::Skill(_) => EntityKind::Skill,
+            Entity::McpServer(_) => EntityKind::McpServer,
         }
     }
 
@@ -585,6 +647,8 @@ impl Entity {
             Entity::AgentType(e) => &e.id,
             Entity::Node(e) => &e.id,
             Entity::Plan(e) => &e.id,
+            Entity::Skill(e) => &e.id,
+            Entity::McpServer(e) => &e.id,
         }
     }
 
@@ -633,4 +697,6 @@ entity_from!(
     AgentType => AgentType,
     RunnerNode => Node,
     Plan => Plan,
+    Skill => Skill,
+    McpServer => McpServer,
 );

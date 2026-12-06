@@ -252,6 +252,46 @@ fn command_and_body_shapes() {
             "body": {"type": "command", "node": "n-1", "command": {"type": "approve", "approvalId": "ap-1"}}
         })
     );
+    assert_eq!(
+        serde_json::to_value(Command::DisconnectAgent {
+            agent_id: "a-codex".into()
+        })
+        .expect("json"),
+        serde_json::json!({"type": "disconnectAgent", "agentId": "a-codex"})
+    );
+    let server = McpServer {
+        id: "mcp-1".into(),
+        name: "github".into(),
+        transport: McpTransport::Stdio {
+            command: "npx".into(),
+            args: vec!["-y".into(), "server-github".into()],
+            env: vec![McpValue {
+                name: "GITHUB_TOKEN".into(),
+                value: None,
+            }],
+        },
+        enabled: true,
+    };
+    assert_eq!(
+        serde_json::to_value(Entity::McpServer(server)).expect("json"),
+        serde_json::json!({
+            "kind": "mcpServer", "id": "mcp-1", "name": "github", "enabled": true,
+            "transport": {"type": "stdio", "command": "npx", "args": ["-y", "server-github"],
+                "env": [{"name": "GITHUB_TOKEN", "value": null}]}
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(McpTransport::Http {
+            url: "https://mcp.example.com/mcp".into(),
+            headers: vec![McpValue {
+                name: "X-Team".into(),
+                value: Some("core".into()),
+            }],
+        })
+        .expect("json"),
+        serde_json::json!({"type": "http", "url": "https://mcp.example.com/mcp",
+            "headers": [{"name": "X-Team", "value": "core"}]})
+    );
     let r = OpBody::CommandResult {
         command_op: "a".into(),
         ok: true,

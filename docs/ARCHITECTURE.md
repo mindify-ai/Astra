@@ -218,6 +218,22 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
   - **Built-in Astra agent.**
+- **Connecting and disconnecting.** An agent is connected on the Agents screen (`connectAgent`: the node checks
+  it can reach it). _Disconnect_ on the same screen, after a confirm that says how many missions it is working
+  in, sends `disconnectAgent`: the agent is marked not connected, its running sessions stop, its pending
+  approvals are denied, and each role it held says in its thread why it stopped. Its setup and its missions stay;
+  a role is switched to another agent, or the agent connected again, to carry on. Nothing starts a disconnected
+  agent (`connected_agent_of` in `orchestrator.rs`).
+- **Skills.** Instructions the workspace gives every agent ("how we write commits"), managed on the Agents screen
+  and synced as `skill` entities. A skill is text, so it goes where every adapter can take it: the runner adds the
+  enabled ones to each brief, within a size budget (`crates/astra-runtime/src/skills.rs`).
+- **MCP servers.** Tools the workspace offers its agents over the Model Context Protocol, managed on the Agents
+  screen and synced as `mcpServer` entities: a command the agent starts, or a URL. The runner hands the enabled
+  ones to ACP sessions in `session/new`, after Astra's own thermal server (`crates/astra-runtime/src/mcp.rs`);
+  other adapters take none, and the screen says which connected agents get them. A secret (a token in a variable
+  or header) is never synced: each runner node keeps its own value, in the keychain or `ASTRA_SECRET_…`, under a
+  name that contains a fingerprint of the whole command or URL, so a value typed for one server is never handed
+  to an edited one. See "MCP servers" in [PROTOCOL.md](PROTOCOL.md).
 - **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
   protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
   engine (`crates/astra-biosim`, pure Rust) is reached by the built-in agent's `simulate` tool and, for every

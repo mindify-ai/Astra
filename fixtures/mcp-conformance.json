@@ -1,0 +1,96 @@
+{
+  "description": "MCP transport fingerprints and secret names. The Rust runner (crates/astra-runtime/src/mcp.rs) and the TypeScript client (packages/client/src/mcp.ts) must both give exactly these. `fingerprint` is the lowercase hex SHA-256 of the transport as compact JSON: [\"stdio\", command, [args], [[name, value]...]] or [\"http\", url, [[name, value]...]]. A secret's name is mcp_<first 16 hex>_<variable lowercased, anything but a-z0-9 as _>.",
+  "cases": [
+    {
+      "name": "stdio with a secret and a plain value",
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "env": [
+          {
+            "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+            "value": null
+          },
+          {
+            "name": "GITHUB_TOOLSETS",
+            "value": "repos,issues"
+          }
+        ]
+      },
+      "fingerprint": "442ed0a604d3b82143d07c2812c6fb4bb6cd5fe495fa379e91f0662d93c02a41",
+      "secretNames": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "mcp_442ed0a604d3b821_github_personal_access_token"
+      }
+    },
+    {
+      "name": "the same server with one argument changed has another fingerprint",
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github@2"],
+        "env": [
+          {
+            "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+            "value": null
+          },
+          {
+            "name": "GITHUB_TOOLSETS",
+            "value": "repos,issues"
+          }
+        ]
+      },
+      "fingerprint": "42b62bf8fb3a007bc8dd3704ce18ae82cbdd20064424cf55070779356505a272",
+      "secretNames": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "mcp_42b62bf8fb3a007b_github_personal_access_token"
+      }
+    },
+    {
+      "name": "stdio with nothing else",
+      "transport": {
+        "type": "stdio",
+        "command": "uvx",
+        "args": [],
+        "env": []
+      },
+      "fingerprint": "151998f462d22af46d03c1d7c3e9275b702dce0d79a1cb914477599512d53d6a",
+      "secretNames": {}
+    },
+    {
+      "name": "http with a secret header; the header name is lowercased and its dash becomes an underscore",
+      "transport": {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": [
+          {
+            "name": "X-Api-Key",
+            "value": null
+          }
+        ]
+      },
+      "fingerprint": "e5a9e986efeed3347ad0b9d77f64b1f290426e86be3cbf07aba30548f773295c",
+      "secretNames": {
+        "X-Api-Key": "mcp_e5a9e986efeed334_x_api_key",
+        " Authorization ": "mcp_e5a9e986efeed334_authorization"
+      }
+    },
+    {
+      "name": "quotes, a backslash, a tab and text outside ASCII are escaped the same way on both sides",
+      "transport": {
+        "type": "stdio",
+        "command": "C:\\Tools\\mcp server.exe",
+        "args": ["--label=\"東京 café\"", "a\tb"],
+        "env": [
+          {
+            "name": "NAME",
+            "value": "naïve \\ \"x\""
+          }
+        ]
+      },
+      "fingerprint": "49c26a25d568e03ca2f17fb12e5cd5650990e9f41ffc8cc9adf355ce70ade1e9",
+      "secretNames": {
+        "NAME": "mcp_49c26a25d568e03c_name"
+      }
+    }
+  ]
+}
