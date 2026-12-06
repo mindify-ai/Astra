@@ -306,9 +306,15 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   `/v1/billing/begin` remains for apps from before that: the web app keeps its `astraBilling=upgrade|manage`
   through sign-in (in `sessionStorage`, since signing in can replace the page), opens the membership in Settings
   once signed in and continues to Stripe from there.
-- **Invoices.** Checkout requires a billing address and offers a tax ID field (`billing_address_collection=required`,
-  `tax_id_collection[enabled]=true`); for a returning customer it saves both on the customer
-  (`customer_update[address|name]=auto`). Stripe makes an invoice for every subscription payment and, with the
+- **Customer details.** Checkout requires a billing name and address and a phone number, and offers a tax ID field
+  (`billing_address_collection=required`, `phone_number_collection[enabled]=true`,
+  `tax_id_collection[enabled]=true`); for a returning customer it saves them on the customer
+  (`customer_update[address|name]=auto`; Stripe saves the phone itself).
+- **Promotion codes.** Checkout shows an "Add promotion code" field (`allow_promotion_codes=true`). Codes are made in
+  the Stripe Dashboard (Product catalog → Coupons, then a promotion code on the coupon) and can be limited to the
+  membership price, first-time customers, a number of redemptions or an expiry date. A coupon's duration decides
+  how many renewals it discounts (once, a number of months, or forever).
+- **Invoices.** Stripe makes an invoice for every subscription payment and, with the
   account's customer emails turned on (Dashboard → Settings → Customer emails: successful payments; Billing →
   Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal, opened
   with `STRIPE_PORTAL_CONFIGURATION_ID` when set (else the account's default portal). With

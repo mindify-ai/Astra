@@ -1,7 +1,8 @@
 //! Astra Member (US$10 a month: syncing through the relay, remote access and monitoring) through Stripe. The wire tier is still `pro`.
 //!
 //! - `POST /v1/billing/checkout` starts a Stripe Checkout session for the signed-in person (subscription mode,
-//!   the membership price), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
+//!   the membership price; it asks for their billing name, address and phone, an optional tax ID, and takes a
+//!   promotion code), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
 //! - `POST /v1/billing/webhook` receives Stripe's events. Each one is checked against `STRIPE_WEBHOOK_SECRET`
 //!   (the `Stripe-Signature` HMAC, within five minutes), and the subscription's state is kept per person. Only
 //!   an event newer than the stored state changes it.
@@ -489,6 +490,11 @@ pub async fn checkout(
         // collect what an invoice needs: the billing address, and a tax ID for people who buy as a business.
         ("billing_address_collection", "required".into()),
         ("tax_id_collection[enabled]", "true".into()),
+        // A contact phone number for the customer, saved on the Stripe customer (prefilled when it has one).
+        ("phone_number_collection[enabled]", "true".into()),
+        // An "Add promotion code" field: people type a code made under Product catalog → Coupons (each coupon's
+        // promotion codes), and Stripe checks it and takes the discount off. No code, no change to the price.
+        ("allow_promotion_codes", "true".into()),
     ];
     if stripe.automatic_tax {
         // Tax from the billing address; the subscription keeps it on for renewals.

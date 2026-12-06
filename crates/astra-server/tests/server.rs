@@ -1495,6 +1495,10 @@ async fn billing_scenario(base: ServerConfig) {
         ))
         .and(body_string_contains("billing_address_collection=required"))
         .and(body_string_contains("tax_id_collection%5Benabled%5D=true"))
+        .and(body_string_contains(
+            "phone_number_collection%5Benabled%5D=true",
+        ))
+        .and(body_string_contains("allow_promotion_codes=true"))
         .and(body_string_contains("automatic_tax%5Benabled%5D=true"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
