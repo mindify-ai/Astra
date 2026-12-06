@@ -207,6 +207,14 @@ export class MockClient extends Store {
             : this.agentsOf(s, cmd.missionId).find((m) => m.role === 'planner')
           const bodies: OpBody[] = []
           if (cmd.to && target) {
+            // Same as the runtime: a message can't start an agent that was disconnected from Astra.
+            const agent = s.agents[target.agentId]
+            if (agent?.status === 'notConnected' && target.status !== 'working')
+              return this.ok(
+                node,
+                op,
+                `${agent.name} is not connected. Connect it again, or switch this role to another agent`,
+              )
             if (target.steeredBy && target.steeredBy !== op.actor) {
               return this.ok(node, op, `steering held by ${target.steeredBy}`)
             }
@@ -243,6 +251,8 @@ export class MockClient extends Store {
           return
         case 'testAgent':
           return this.ok(node, op)
+        case 'disconnectAgent':
+          return this.disconnectAgent(op, node, cmd.agentId)
         case 'merge':
           return this.merge(op, node, cmd.resultId)
         case 'startMission':
@@ -312,6 +322,53 @@ export class MockClient extends Store {
     of('merge', s.merges)
     of('membership', s.memberships)
     bodies.push(del('mission', missionId))
+    this.node(node, bodies)
+    return this.ok(node, op)
+  }
+
+  /**
+   * What the runtime's `disconnect_agent` writes: the agent is marked not connected; each mission agent busy
+   * on it has its pending approvals denied, its open task closed, goes idle and says why in the thread.
+   */
+  private disconnectAgent(op: Op, node: Id, agentId: Id) {
+    const s = this.state
+    const agent = s.agents[agentId]
+    if (!agent) return this.ok(node, op, `unknown agent ${agentId}`)
+    const bodies: OpBody[] = [this.patch('agent', agentId, { status: 'notConnected' })]
+    const stopped = Object.values(s.missionAgents).filter(
+      (ma) => ma.agentId === agentId && (ma.status === 'working' || ma.status === 'needsYou'),
+    )
+    const ids = new Set(stopped.map((ma) => ma.id))
+    for (const a of Object.values(s.approvals))
+      if (a.state === 'pending' && ids.has(a.missionAgentId))
+        bodies.push(
+          this.patch('approval', a.id, {
+            state: 'denied',
+            decidedBy: op.actor,
+            decidedAt: new Date().toISOString(),
+          }),
+        )
+    for (const t of Object.values(s.tasks))
+      if (
+        t.missionAgentId &&
+        ids.has(t.missionAgentId) &&
+        (t.column === 'working' || t.column === 'needsYou')
+      )
+        bodies.push(
+          this.patch('task', t.id, { column: 'done', note: `Stopped: ${agent.name} was disconnected` }),
+        )
+    for (const ma of stopped) {
+      bodies.push(
+        this.patch('missionAgent', ma.id, { status: 'idle', statusDetail: 'stopped: agent disconnected' }),
+        this.agentMessage(
+          ma,
+          `Stopped: ${agent.name} was disconnected from Astra. Connect it again or switch this role to another agent, then send a message to carry on.`,
+        ),
+      )
+    }
+    for (const missionId of new Set(stopped.map((ma) => ma.missionId)))
+      if (s.missions[missionId]?.status === 'working')
+        bodies.push(this.patch('mission', missionId, { status: 'needsYou' }))
     this.node(node, bodies)
     return this.ok(node, op)
   }

@@ -135,6 +135,199 @@ async fn removing_a_working_agent_lets_the_mission_carry_on() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn disconnecting_an_agent_stops_its_sessions_and_nothing_restarts_it() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let state = setup(
+        tmp.path(),
+        vec![mission_agent("ma-b", "m-1", "a-slow", Role::Builder)],
+    );
+    let host = TestHost::new(state);
+    let orch = orchestrator(host.clone(), &tmp.path().join("data"));
+    start_and_wait_working(&host, &orch, "ma-b").await;
+
+    let disconnect = host.command(
+        &orch,
+        "p-owner",
+        Command::DisconnectAgent {
+            agent_id: "a-slow".into(),
+        },
+    );
+    wait_for(&host, "the mission waits for a person", |s, ops| {
+        (s.missions["m-1"].status == MissionStatus::NeedsYou)
+            .then(|| result_in(ops, &disconnect))
+            .flatten()
+    })
+    .await;
+    assert_eq!(host.result_of(&disconnect), Some((true, None)));
+    let s = host.state();
+    assert_eq!(s.agents["a-slow"].status, AgentStatus::NotConnected);
+    // It stays attached to its node, so connecting it again goes to the same place.
+    assert_eq!(s.agents["a-slow"].node_id.as_deref(), Some(NODE));
+    let ma = &s.mission_agents["ma-b"];
+    assert!(ma.enabled);
+    assert_eq!(ma.status, MissionAgentStatus::Idle);
+    assert_eq!(
+        ma.status_detail.as_deref(),
+        Some("stopped: agent disconnected")
+    );
+    assert!(!orch.is_running("ma-b"));
+    // It says why in the thread, once, and its task closes; nothing reports the stop as an error.
+    let said: Vec<&Message> = s
+        .messages
+        .values()
+        .filter(|m| {
+            m.body
+                .starts_with("Stopped: a-slow was disconnected from Astra.")
+        })
+        .collect();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        said[0].author,
+        Author::Agent {
+            mission_agent_id: "ma-b".into()
+        }
+    );
+    assert!(s.tasks.values().any(|t| t.column == TaskColumn::Done
+        && t.note.as_deref() == Some("Stopped: a-slow was disconnected")));
+    assert!(!s.messages.values().any(|m| m.body.contains("Error:")));
+    assert!(
+        !s.messages
+            .values()
+            .any(|m| m.body.starts_with("The mission stopped"))
+    );
+
+    // A message can't start a disconnected agent again, and the mission can't be started on it.
+    for command in [
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: Some("ma-b".into()),
+            body: "carry on".into(),
+            side: None,
+        },
+        Command::StartMission {
+            mission_id: "m-1".into(),
+        },
+    ] {
+        let op = host.command(&orch, "p-owner", command);
+        let (ok, err) = wait_for(&host, "result", |_, ops| result_in(ops, &op)).await;
+        assert!(!ok);
+        assert!(err.expect("error").contains("a-slow is not connected"));
+    }
+    assert!(!orch.is_running("ma-b"));
+
+    // Its role moves to another agent, and a message carries the mission on.
+    let switch = host.command(
+        &orch,
+        "p-owner",
+        Command::SwitchAgent {
+            mission_agent_id: "ma-b".into(),
+            agent_id: "a-fast".into(),
+        },
+    );
+    wait_for(&host, "switched", |_, ops| result_in(ops, &switch)).await;
+    assert_eq!(host.result_of(&switch), Some((true, None)));
+    let send = host.command(
+        &orch,
+        "p-owner",
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: Some("ma-b".into()),
+            body: "carry on".into(),
+            side: None,
+        },
+    );
+    wait_for(&host, "the new agent works", |s, ops| {
+        (s.mission_agents["ma-b"].status == MissionAgentStatus::Done)
+            .then(|| result_in(ops, &send))
+            .flatten()
+    })
+    .await;
+    assert_eq!(host.result_of(&send), Some((true, None)));
+    assert!(
+        host.state()
+            .messages
+            .values()
+            .any(|m| m.body.contains("took over"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnecting_an_agent_denies_what_it_was_waiting_for() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let Entity::MissionAgent(mut waiting) = mission_agent("ma-b", "m-1", "a-fast", Role::Builder)
+    else {
+        unreachable!()
+    };
+    waiting.status = MissionAgentStatus::NeedsYou;
+    let state = setup(
+        tmp.path(),
+        vec![
+            Entity::MissionAgent(waiting),
+            // Another mission's agent on the same vendor, idle: nothing about it changes.
+            mission_agent("ma-idle", "m-1", "a-fast", Role::Tester),
+            Entity::Approval(Approval {
+                id: "ap-1".into(),
+                mission_id: "m-1".into(),
+                mission_agent_id: "ma-b".into(),
+                prompt: "Run the tests?".into(),
+                command: Some("cargo test".into()),
+                state: ApprovalState::Pending,
+                decided_by: None,
+                decided_at: None,
+            }),
+        ],
+    );
+    let host = TestHost::new(state);
+    let orch = orchestrator(host.clone(), &tmp.path().join("data"));
+    let unknown = host.command(
+        &orch,
+        "p-owner",
+        Command::DisconnectAgent {
+            agent_id: "a-nobody".into(),
+        },
+    );
+    let disconnect = host.command(
+        &orch,
+        "p-owner",
+        Command::DisconnectAgent {
+            agent_id: "a-fast".into(),
+        },
+    );
+    wait_for(&host, "result", |_, ops| result_in(ops, &disconnect)).await;
+    let (ok, err) = host.result_of(&unknown).expect("result");
+    assert!(!ok && err.expect("error").contains("unknown agent"));
+    assert_eq!(host.result_of(&disconnect), Some((true, None)));
+    let s = host.state();
+    assert_eq!(s.agents["a-fast"].status, AgentStatus::NotConnected);
+    assert_eq!(s.approvals["ap-1"].state, ApprovalState::Denied);
+    assert_eq!(s.approvals["ap-1"].decided_by.as_deref(), Some("p-owner"));
+    assert_eq!(s.mission_agents["ma-b"].status, MissionAgentStatus::Idle);
+    assert_eq!(
+        s.mission_agents["ma-b"].status_detail.as_deref(),
+        Some("stopped: agent disconnected")
+    );
+    assert_eq!(
+        s.mission_agents["ma-idle"].status,
+        MissionAgentStatus::Queued
+    );
+    assert_eq!(s.mission_agents["ma-idle"].status_detail, None);
+    let authors: Vec<&Author> = s
+        .messages
+        .values()
+        .filter(|m| m.body.starts_with("Stopped: a-fast was disconnected"))
+        .map(|m| &m.author)
+        .collect();
+    assert_eq!(
+        authors,
+        [&Author::Agent {
+            mission_agent_id: "ma-b".into()
+        }]
+    );
+    // The other agent is untouched.
+    assert_eq!(s.agents["a-slow"].status, AgentStatus::Connected);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn agent_changes_are_checked() {
     let tmp = tempfile::tempdir().expect("tmp");

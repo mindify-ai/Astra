@@ -53,6 +53,11 @@ pub enum Command {
     TestAgent {
         agent_id: String,
     },
+    /// Disconnect an agent from Astra: it is marked not connected, its running sessions stop and nothing new
+    /// starts on it until it is connected again. Its missions stay.
+    DisconnectAgent {
+        agent_id: String,
+    },
     /// Run a mission agent's role on a different connected agent (another vendor or harness). A running
     /// session is stopped and its task handed over in the same worktree.
     SwitchAgent {

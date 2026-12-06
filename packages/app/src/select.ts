@@ -3,11 +3,13 @@ import type {
   AgentRunStatus,
   AgentType,
   Id,
+  McpServer,
   Mission,
   MissionAgent,
   MissionStatus,
   Person,
   Role,
+  Skill,
   State,
   TaskColumn,
 } from '@astra/client'
@@ -36,6 +38,16 @@ export const roles: Role[] = ['planner', 'builder', 'tester', 'reviewer', 'write
 /** Custom agent types, by name. */
 export function agentTypes(s: State): AgentType[] {
   return Object.values(s.agentTypes).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** The workspace's skills, by name. */
+export function skills(s: State): Skill[] {
+  return Object.values(s.skills).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+}
+
+/** The workspace's MCP servers, by name. */
+export function mcpServers(s: State): McpServer[] {
+  return Object.values(s.mcpServers).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
 /** Names for a mission's agents, numbered when one name repeats ("Builder", "Builder 2"): the same agent

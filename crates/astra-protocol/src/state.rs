@@ -55,6 +55,10 @@ pub struct State {
     pub nodes: BTreeMap<String, RunnerNode>,
     #[serde(serialize_with = "ser_tagged", default)]
     pub plans: BTreeMap<String, Plan>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub skills: BTreeMap<String, Skill>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub mcp_servers: BTreeMap<String, McpServer>,
     #[serde(default)]
     pub presence: Vec<Presence>,
 }
@@ -118,6 +122,14 @@ macro_rules! dispatch {
                 let $map = &$self.plans;
                 $body
             }
+            EntityKind::Skill => {
+                let $map = &$self.skills;
+                $body
+            }
+            EntityKind::McpServer => {
+                let $map = &$self.mcp_servers;
+                $body
+            }
         }
     };
 }
@@ -179,6 +191,14 @@ macro_rules! dispatch_mut {
             }
             EntityKind::Plan => {
                 let $map = &mut $self.plans;
+                $body
+            }
+            EntityKind::Skill => {
+                let $map = &mut $self.skills;
+                $body
+            }
+            EntityKind::McpServer => {
+                let $map = &mut $self.mcp_servers;
                 $body
             }
         }
@@ -249,6 +269,12 @@ impl State {
             }
             Entity::Plan(e) => {
                 self.plans.insert(e.id.clone(), e);
+            }
+            Entity::Skill(e) => {
+                self.skills.insert(e.id.clone(), e);
+            }
+            Entity::McpServer(e) => {
+                self.mcp_servers.insert(e.id.clone(), e);
             }
         }
     }

@@ -53,6 +53,7 @@ fn try_start(
         approver: Arc::new(No),
         secrets: Arc::new(secrets),
         logs: logs.clone(),
+        mcp_servers: vec![],
     })
     .map_err(|e| e.to_string())?;
     Ok((session, logs))

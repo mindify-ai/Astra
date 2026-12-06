@@ -9,8 +9,27 @@ const SERVICE: &str = "ai.mindify.astra";
 /// The secret names the webview may write. Anything else (the GitHub token, other agents' keys) is refused.
 const ALLOWED: &[&str] = &["viorant_run_key"];
 
+/// A secret of a workspace MCP server: `mcp_<16 hex of its transport's fingerprint>_<variable>`, the name the
+/// runner node reads it under (`astra_runtime::mcp::secret_name`).
+fn is_mcp_secret(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("mcp_") else {
+        return false;
+    };
+    let Some((fingerprint, var)) = rest.split_once('_') else {
+        return false;
+    };
+    fingerprint.len() == 16
+        && fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && (1..=64).contains(&var.len())
+        && var
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 fn check_name(name: &str) -> Result<(), String> {
-    if ALLOWED.contains(&name) {
+    if ALLOWED.contains(&name) || is_mcp_secret(name) {
         Ok(())
     } else {
         Err(format!("unknown agent secret {name}"))
@@ -69,5 +88,21 @@ mod tests {
         assert!(super::check_name("viorant_run_key").is_ok());
         assert!(super::check_name("github").is_err());
         assert!(super::check_name("anthropic_api_key").is_err());
+    }
+
+    #[test]
+    fn mcp_server_secrets_by_their_fingerprinted_name() {
+        assert!(super::check_name("mcp_0123456789abcdef_github_token").is_ok());
+        assert!(super::check_name("mcp_0123456789abcdef_x_api_key").is_ok());
+        for bad in [
+            "mcp_github_token",
+            "mcp_0123456789ABCDEF_token",
+            "mcp_0123456789abcdef_",
+            "mcp_0123456789abcdef_Token",
+            "mcp_0123456789abcdef_a/b",
+            "mcp_0123456789abcde_token",
+        ] {
+            assert!(super::check_name(bad).is_err(), "{bad}");
+        }
     }
 }

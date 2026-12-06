@@ -107,7 +107,9 @@ Terraform (in `infra/gcp`): `terraform fmt -check -recursive && terraform init -
    kept in the OS keychain only, to list and clone repositories. Never ship an OAuth client secret in an app.
    Agent entities are ops any workspace member can write, so a runner never sends a secret to an address taken
    from one without an allowlist (see `check_endpoint` in `adapters/viorant.rs`), and never follows redirects
-   with it.
+   with it. An MCP server's secret is bound to its command or URL instead: it is stored under a name that
+   contains the transport's fingerprint (`mcp.rs`, `mcp.ts`, `fixtures/mcp-conformance.json`), so an edit by
+   anyone orphans it. Keep the two fingerprint implementations identical.
 10. **Relay limits.** Fan-out is in-process, so `relay_max_instances` stays at 1 until NATS lands. The relay
     must keep the runtime contract the Terraform expects:
     - `PORT`, `DATABASE_URL`, `ASTRA_JWT_SECRET`, `ASTRA_ALLOWED_ORIGINS`, `ASTRA_LOG_FORMAT=json`;

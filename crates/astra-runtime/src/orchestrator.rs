@@ -116,6 +116,8 @@ enum Handoff {
     Remove,
     /// Its mission was archived or deleted: the turn ends and the mission's run stops quietly.
     Halt,
+    /// Its agent was disconnected from Astra: the turn ends, and the mission waits for a person.
+    Disconnect,
 }
 
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -123,6 +125,11 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOVED: &str = "removed from the mission";
 /// The error a mission's run ends with when it was archived or deleted (reported nowhere).
 const HALTED: &str = "the mission was archived or deleted";
+/// `run_turn`'s error for a mission agent whose agent was disconnected mid-turn. `disconnect_agent` says so in
+/// the thread and writes the mission agent's status itself, so whoever reports a failed turn leaves it alone.
+const DISCONNECTED: &str = "its agent was disconnected";
+/// What a mission agent shows after its agent was disconnected.
+const DISCONNECTED_DETAIL: &str = "stopped: agent disconnected";
 
 struct LiveAgent {
     mission_id: String,
@@ -352,6 +359,7 @@ impl Orchestrator {
             Command::Merge { result_id } => self.merge(&result_id, &actor).await,
             Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true).await,
             Command::TestAgent { agent_id } => self.check_agent(&agent_id, false).await,
+            Command::DisconnectAgent { agent_id } => self.disconnect_agent(&agent_id, &actor).await,
             Command::SwitchAgent {
                 mission_agent_id,
                 agent_id,
@@ -819,6 +827,8 @@ impl Orchestrator {
             approver: Arc::new(DenyAll),
             secrets: config.secrets.clone(),
             logs: LogRing::new(100),
+            // A side question is answered read-only: no tools beyond the agent's own.
+            mcp_servers: vec![],
         };
         let AgentSession {
             control,
@@ -903,6 +913,7 @@ impl Orchestrator {
                 mission.id
             ));
         }
+        self.connected_agent_of(&ma)?;
         let worktree = self
             .ensure_worktree(&ma, &mission)
             .await
@@ -915,6 +926,7 @@ impl Orchestrator {
         tokio::spawn(async move {
             if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
                 && e != HALTED
+                && e != DISCONNECTED
             {
                 o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
@@ -1221,6 +1233,149 @@ impl Orchestrator {
         check
     }
 
+    /// Disconnects an agent from Astra. It is marked not connected first, so nothing new starts on it. Then,
+    /// for each mission agent this node was running on it: its pending approvals are denied, its session stops,
+    /// its open task closes, and it says in the thread why it stopped. The missions stay: a person switches the
+    /// role to another agent or connects this one again.
+    async fn disconnect_agent(&self, agent_id: &str, actor: &str) -> CmdResult {
+        let name = read(self.host(), |s| {
+            s.agents.get(agent_id).map(|a| a.name.clone())
+        })
+        .ok_or_else(|| format!("unknown agent {agent_id}"))?;
+        self.emit(vec![OpBody::patch(
+            EntityKind::Agent,
+            agent_id,
+            [("status", json!("notConnected"))],
+        )]);
+        let live: HashSet<String> = self
+            .inner
+            .agents
+            .lock()
+            .map(|a| a.keys().cloned().collect())
+            .unwrap_or_default();
+        let me = self.host().node_id();
+        // Its sessions on this node, and the mission agents this node shows as busy on it.
+        let affected: Vec<MissionAgent> = read(self.host(), |s| {
+            s.mission_agents
+                .values()
+                .filter(|ma| ma.agent_id == agent_id)
+                .filter(|ma| {
+                    live.contains(&ma.id)
+                        || (matches!(
+                            ma.status,
+                            MissionAgentStatus::Working | MissionAgentStatus::NeedsYou
+                        ) && s
+                            .missions
+                            .get(&ma.mission_id)
+                            .and_then(|m| m.node_id.as_deref())
+                            == Some(me.as_str()))
+                })
+                .cloned()
+                .collect()
+        });
+        let is_affected = |id: &str| affected.iter().any(|ma| ma.id == id);
+        let (pending, tasks): (Vec<String>, Vec<String>) = read(self.host(), |s| {
+            (
+                s.approvals
+                    .values()
+                    .filter(|a| a.state == ApprovalState::Pending)
+                    .filter(|a| is_affected(&a.mission_agent_id))
+                    .map(|a| a.id.clone())
+                    .collect(),
+                s.tasks
+                    .values()
+                    .filter(|t| matches!(t.column, TaskColumn::Working | TaskColumn::NeedsYou))
+                    .filter(|t| t.mission_agent_id.as_deref().is_some_and(is_affected))
+                    .map(|t| t.id.clone())
+                    .collect(),
+            )
+        });
+        for id in &pending {
+            if let Some(tx) = self
+                .inner
+                .approvals
+                .lock()
+                .ok()
+                .and_then(|mut a| a.remove(id))
+            {
+                let _ = tx.send(false);
+            }
+            self.emit(vec![OpBody::patch(
+                EntityKind::Approval,
+                id,
+                [
+                    ("state", json!("denied")),
+                    ("decidedBy", json!(actor)),
+                    ("decidedAt", json!(now_rfc3339())),
+                ],
+            )]);
+        }
+        for ma in &affected {
+            if let Err(e) = self.stop_session(&ma.id, Handoff::Disconnect).await {
+                tracing::warn!(agent = %ma.id, error = %e, "could not stop agent");
+            }
+        }
+        let mut ops: Vec<OpBody> = tasks
+            .iter()
+            .map(|id| {
+                OpBody::patch(
+                    EntityKind::Task,
+                    id,
+                    [
+                        ("column", json!("done")),
+                        ("note", json!(format!("Stopped: {name} was disconnected"))),
+                    ],
+                )
+            })
+            .collect();
+        for ma in &affected {
+            ops.push(OpBody::patch(
+                EntityKind::MissionAgent,
+                &ma.id,
+                [
+                    ("status", json!("idle")),
+                    ("statusDetail", json!(DISCONNECTED_DETAIL)),
+                ],
+            ));
+            ops.push(OpBody::put(Message {
+                id: format!("msg-{}", ulid_suffix()),
+                mission_id: ma.mission_id.clone(),
+                author: Author::Agent {
+                    mission_agent_id: ma.id.clone(),
+                },
+                steering: None,
+                to: None,
+                body: disconnected_message(&name),
+                plan: vec![],
+                log: vec![],
+                approval_id: None,
+                at: now_rfc3339(),
+                side: None,
+            }));
+        }
+        self.emit(ops);
+        Ok(())
+    }
+
+    /// The agent a mission agent runs on now, unless it was disconnected from Astra.
+    fn connected_agent_of(&self, ma: &MissionAgent) -> Result<Agent, String> {
+        let agent = read(self.host(), |s| {
+            let id = s
+                .mission_agents
+                .get(&ma.id)
+                .map_or(&ma.agent_id, |m| &m.agent_id);
+            s.agents.get(id).cloned().ok_or_else(|| id.clone())
+        })
+        .map_err(|id| format!("unknown agent {id}"))?;
+        if agent.status == AgentStatus::NotConnected {
+            return Err(format!(
+                "{} is not connected. Connect it again, or switch this role to another agent",
+                agent.name
+            ));
+        }
+        Ok(agent)
+    }
+
     fn logs_for(&self, ma_id: &str) -> LogRing {
         self.inner
             .logs
@@ -1249,26 +1404,36 @@ impl Orchestrator {
         {
             return Ok(false);
         }
-        // The agent may have been switched since the caller read `ma`: use the current one.
-        let agent_id = read(self.host(), |s| {
-            s.mission_agents
-                .get(&ma.id)
-                .map(|m| m.agent_id.clone())
-                .unwrap_or_else(|| ma.agent_id.clone())
-        });
-        let (adapter, policy) = read(self.host(), |s| {
-            s.agents
-                .get(&agent_id)
-                .map(|a| (a.adapter.clone(), a.command_policy))
-        })
-        .ok_or_else(|| format!("unknown agent {agent_id}"))?;
-        let adapter =
-            adapter.ok_or_else(|| format!("agent {agent_id} has no adapter configured"))?;
+        // The agent may have been switched since the caller read `ma`: use the current one. A disconnected
+        // agent starts nothing.
+        let agent = self.connected_agent_of(ma)?;
+        let (agent_id, policy) = (agent.id, agent.command_policy);
+        let adapter = agent
+            .adapter
+            .ok_or_else(|| format!("agent {agent_id} has no adapter configured"))?;
         let approver = Arc::new(MissionApprover {
             orch: self.clone(),
             mission_id: ma.mission_id.clone(),
             ma_id: ma.id.clone(),
         });
+        let logs = self.logs_for(&ma.id);
+        // The workspace's MCP servers go to agents that take them: the ones spoken to over ACP.
+        let takes_mcp = match &adapter {
+            Adapter::Acp { .. } => true,
+            Adapter::Command { command, args } => crate::process::speaks_acp(command, args),
+            _ => false,
+        };
+        let mcp_servers = if takes_mcp {
+            let secrets = self.inner.config.secrets.as_ref();
+            let (ready, skipped) = read(self.host(), |s| crate::mcp::launches(s, secrets));
+            for why in skipped {
+                tracing::warn!(agent = %ma.id, "{why}");
+                logs.push(why);
+            }
+            ready
+        } else {
+            vec![]
+        };
         let ctx = AgentContext {
             mission_agent_id: ma.id.clone(),
             role: ma.role,
@@ -1277,7 +1442,8 @@ impl Orchestrator {
             command_policy: policy,
             approver,
             secrets: self.inner.config.secrets.clone(),
-            logs: self.logs_for(&ma.id),
+            logs,
+            mcp_servers,
         };
         let session = (self.inner.config.adapters)(&adapter)
             .start(ctx)
@@ -1507,7 +1673,7 @@ impl Orchestrator {
         if let Ok(mut t) = self.inner.in_turn.lock() {
             t.insert(ma.id.clone());
         }
-        let mut prompt = self.with_agent_type(&ma.id, prompt);
+        let mut prompt = self.with_agent_type(&ma.id, &self.with_skills(prompt));
         let outcome = loop {
             let outcome = self.turn_once(ma, &prompt, worktree).await;
             if outcome.is_ok() {
@@ -1529,11 +1695,17 @@ impl Orchestrator {
                 }
                 Some(Handoff::Remove) => break Err(REMOVED.to_string()),
                 Some(Handoff::Halt) => break Err(HALTED.to_string()),
+                Some(Handoff::Disconnect) => break Err(DISCONNECTED.to_string()),
                 None => break outcome,
             }
         };
         if let Ok(mut t) = self.inner.in_turn.lock() {
             t.remove(&ma.id);
+        }
+        if matches!(&outcome, Err(e) if e == DISCONNECTED) {
+            // `disconnect_agent` closes its task and says why in the thread: write nothing more here.
+            let _ = self.take_turn_text(&ma.id);
+            return Err(DISCONNECTED.into());
         }
         if matches!(&outcome, Err(e) if e == HALTED) {
             // Archived or deleted: write nothing more about this turn.
@@ -1583,6 +1755,15 @@ impl Orchestrator {
             }
         }
         outcome.map(|_| text)
+    }
+
+    /// Adds the workspace's enabled skills to a brief (see `crate::skills`). Every adapter takes a brief, so
+    /// this is how a skill reaches any vendor's agent.
+    fn with_skills(&self, prompt: &str) -> String {
+        match read(self.host(), crate::skills::brief) {
+            Some(skills) => format!("{prompt}\n\n{skills}"),
+            None => prompt.to_string(),
+        }
     }
 
     /// Adds the instructions of the mission agent's custom agent type (if any) to its brief.
@@ -2011,6 +2192,7 @@ impl Orchestrator {
         tokio::spawn(async move {
             if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
                 && e != HALTED
+                && e != DISCONNECTED
             {
                 o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
@@ -2106,6 +2288,9 @@ impl Orchestrator {
         if agents.is_empty() {
             return Err("the mission has no enabled agents".into());
         }
+        for ma in &agents {
+            self.connected_agent_of(ma)?;
+        }
         git2_check(&path, &mission.base_branch)?;
         Ok((mission, repo, agents, path))
     }
@@ -2150,6 +2335,16 @@ impl Orchestrator {
             if let Err(e) = r {
                 if e == HALTED {
                     tracing::info!(mission = %mission.id, "mission stopped: archived or deleted");
+                    return;
+                }
+                if e == DISCONNECTED {
+                    // The agent's own message in the thread says what happened and what to do.
+                    tracing::info!(mission = %mission.id, "mission stopped: an agent was disconnected");
+                    o.emit(vec![OpBody::patch(
+                        EntityKind::Mission,
+                        &mission.id,
+                        [("status", json!("needsYou"))],
+                    )]);
                     return;
                 }
                 tracing::warn!(mission = %mission.id, error = %e, "mission failed");
@@ -2649,10 +2844,20 @@ struct SideSnapshot {
     revs: Vec<String>,
 }
 
+/// What a mission agent says in its thread when its agent is disconnected under it.
+fn disconnected_message(agent: &str) -> String {
+    format!(
+        "Stopped: {agent} was disconnected from Astra. Connect it again or switch this role to another agent, \
+         then send a message to carry on."
+    )
+}
+
 /// A side session for this agent, or `None` when it has no adapter or is built in (the model answers then).
 fn side_snapshot(s: &State, mission: &Mission, ma: &MissionAgent) -> Option<SideSnapshot> {
-    let adapter = s.agents.get(&ma.agent_id)?.adapter.clone()?;
-    if matches!(adapter, Adapter::Builtin { .. }) {
+    let agent = s.agents.get(&ma.agent_id)?;
+    let adapter = agent.adapter.clone()?;
+    // A disconnected agent is never started, not even to answer on the side.
+    if matches!(adapter, Adapter::Builtin { .. }) || agent.status == AgentStatus::NotConnected {
         return None;
     }
     let repo = s

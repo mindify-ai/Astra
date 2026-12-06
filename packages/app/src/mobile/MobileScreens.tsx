@@ -1,4 +1,13 @@
-import { createMission, type MissionMode, runnerNodes, sendMessage, splitSimulations } from '@astra/client'
+import {
+  type AgentConnection,
+  createMission,
+  disconnectAgent,
+  type MissionMode,
+  missionsUsingAgent,
+  runnerNodes,
+  sendMessage,
+  splitSimulations,
+} from '@astra/client'
 import {
   ArrowUpIcon,
   Avatar,
@@ -31,12 +40,14 @@ import {
   canSteer,
   connectedAgents,
   hhmm,
+  mcpServers,
   members,
   missionNo,
   missionStatus,
   orderedMissions,
   platformLabel,
   roleName,
+  skills,
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { SimulationPanel } from '../shared/simulation'
@@ -336,10 +347,73 @@ export function MobileReview({ missionId }: { missionId: string }) {
   )
 }
 
+/** A phone row for a connected agent: its status, and Disconnect behind a confirm. */
+function MobileAgentRow({ agent }: { agent: AgentConnection }) {
+  const s = useAstraState()
+  const client = useClient()
+  const [confirming, setConfirming] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const using = missionsUsingAgent(s, agent.id).length
+  const disconnect = async () => {
+    setConfirming(false)
+    const o = await disconnectAgent(client, agent.id)
+    setFailed(o && !o.ok ? (o.error ?? 'Could not disconnect.') : null)
+  }
+  return (
+    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-subtle py-1">
+      <span className="flex grow flex-col">
+        <span>{agent.name}</span>
+        <Spec>{agent.vendor}</Spec>
+      </span>
+      {agent.status === 'connected' ? (
+        <Status tone="success">Connected</Status>
+      ) : agent.status === 'settingUp' ? (
+        <Status tone="working">Setting up</Status>
+      ) : (
+        <Status tone="idle">Not connected</Status>
+      )}
+      {agent.status === 'connected' && !confirming ? (
+        <Button
+          variant="text"
+          size="sm"
+          aria-label={`Disconnect ${agent.name}`}
+          onClick={() => setConfirming(true)}
+        >
+          Disconnect
+        </Button>
+      ) : null}
+      {confirming ? (
+        <div className="flex basis-full flex-col gap-2 pb-2">
+          <p className="m-0 text-ink-muted">
+            {using > 0
+              ? `Working in ${using} ${using === 1 ? 'mission' : 'missions'}. Its sessions stop and its pending approvals are denied; the missions stay.`
+              : 'No mission is using it. Its setup stays.'}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" size="touch" onClick={disconnect}>
+              Disconnect {agent.name}
+            </Button>
+            <Button variant="text" size="touch" onClick={() => setConfirming(false)}>
+              Keep
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {failed ? (
+        <Status tone="danger" className="basis-full">
+          {failed}
+        </Status>
+      ) : null}
+    </li>
+  )
+}
+
 export function MobileAgents() {
   const s = useAstraState()
   const ui = useUi()
   const render = useLinkRenderer()
+  const skillList = skills(s)
+  const serverList = mcpServers(s)
   return (
     <MobileFrame
       top={<BrandBar />}
@@ -349,22 +423,49 @@ export function MobileAgents() {
       <h1 className="m-0 text-display-sm uppercase">Agents</h1>
       <ul className="m-0 list-none border-t border-line p-0">
         {Object.values(s.agents).map((a) => (
-          <li key={a.id} className="flex min-h-14 items-center gap-3 border-b border-line-subtle">
-            <span className="flex grow flex-col">
-              <span>{a.name}</span>
-              <Spec>{a.vendor}</Spec>
-            </span>
-            {a.status === 'connected' ? (
-              <Status tone="success">Connected</Status>
-            ) : a.status === 'settingUp' ? (
-              <Status tone="working">Setting up</Status>
-            ) : (
-              <Status tone="idle">Not connected</Status>
-            )}
-          </li>
+          <MobileAgentRow key={a.id} agent={a} />
         ))}
       </ul>
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
+      {skillList.length > 0 ? (
+        <section aria-labelledby="m-skills" className="flex flex-col gap-1">
+          <Eyebrow as="h2" id="m-skills">
+            Skills
+          </Eyebrow>
+          <ul className="m-0 list-none border-t border-line p-0">
+            {skillList.map((k) => (
+              <li key={k.id} className="flex min-h-12 items-center gap-3 border-b border-line-subtle py-1">
+                <span className="flex min-w-0 grow flex-col">
+                  <span>{k.name}</span>
+                  {k.description ? <span className="text-[13px] text-ink-muted">{k.description}</span> : null}
+                </span>
+                <Status tone={k.enabled ? 'success' : 'idle'}>{k.enabled ? 'On' : 'Off'}</Status>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {serverList.length > 0 ? (
+        <section aria-labelledby="m-mcp" className="flex flex-col gap-1">
+          <Eyebrow as="h2" id="m-mcp">
+            MCP servers
+          </Eyebrow>
+          <ul className="m-0 list-none border-t border-line p-0">
+            {serverList.map((m) => (
+              <li key={m.id} className="flex min-h-12 items-center gap-3 border-b border-line-subtle py-1">
+                <span className="flex min-w-0 grow flex-col">
+                  <span>{m.name}</span>
+                  <Spec>{m.transport.type === 'stdio' ? 'COMMAND' : 'HTTP'}</Spec>
+                </span>
+                <Status tone={m.enabled ? 'success' : 'idle'}>{m.enabled ? 'On' : 'Off'}</Status>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {skillList.length + serverList.length > 0 ? (
+        <p className="m-0 text-ink-muted">Add and edit skills and MCP servers in the desktop or web app.</p>
+      ) : null}
       <div className="border-t border-line">
         {ui.tools.robotics
           ? render({

@@ -241,6 +241,35 @@ export interface Plan {
   cancelAtPeriodEnd: boolean
 }
 
+/** A skill: named instructions every agent gets in its brief. Clients put, patch and delete them. */
+export interface Skill {
+  kind: 'skill'
+  id: string
+  name: string
+  description: string
+  instructions: string
+  enabled: boolean
+}
+
+/** One variable or header for an MCP server; `value` null is a secret each runner node supplies itself. */
+export interface McpValue {
+  name: string
+  value: string | null
+}
+
+export type McpTransport =
+  | { type: 'stdio'; command: string; args: string[]; env: McpValue[] }
+  | { type: 'http'; url: string; headers: McpValue[] }
+
+/** An MCP server the workspace offers its agents. Clients put, patch and delete them. */
+export interface McpServer {
+  kind: 'mcpServer'
+  id: string
+  name: string
+  transport: McpTransport
+  enabled: boolean
+}
+
 export type Entity =
   | Person
   | Repository
@@ -256,6 +285,8 @@ export type Entity =
   | AgentType
   | RunnerNode
   | Plan
+  | Skill
+  | McpServer
 
 export type EntityKind = Entity['kind']
 
@@ -275,6 +306,8 @@ export interface EntityByKind {
   agentType: AgentType
   node: RunnerNode
   plan: Plan
+  skill: Skill
+  mcpServer: McpServer
 }
 
 export interface Presence {
@@ -301,6 +334,8 @@ export interface State {
   agentTypes: Record<string, AgentType>
   nodes: Record<string, RunnerNode>
   plans: Record<string, Plan>
+  skills: Record<string, Skill>
+  mcpServers: Record<string, McpServer>
   presence: Presence[]
 }
 
@@ -329,6 +364,7 @@ export type Command =
   | { type: 'merge'; resultId: string }
   | { type: 'connectAgent'; agentId: string }
   | { type: 'testAgent'; agentId: string }
+  | { type: 'disconnectAgent'; agentId: string }
   | { type: 'switchAgent'; missionAgentId: string; agentId: string }
   | { type: 'addAgent'; missionAgentId: string }
   | { type: 'removeAgent'; missionAgentId: string }

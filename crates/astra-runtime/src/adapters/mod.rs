@@ -75,6 +75,9 @@ pub struct AgentContext {
     pub approver: Arc<dyn Approver>,
     pub secrets: Arc<dyn SecretStore>,
     pub logs: LogRing,
+    /// The workspace's MCP servers for this session, values filled in (see `crate::mcp`). Only adapters whose
+    /// agents take MCP servers (ACP) use them.
+    pub mcp_servers: Vec<crate::mcp::McpLaunch>,
 }
 
 /// A started session.

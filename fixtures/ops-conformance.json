@@ -852,6 +852,396 @@
           }
         }
       ]
+    },
+    {
+      "name": "disconnectAgent: the command changes nothing; the client's and the node's patches do, and nodeId stays",
+      "initial": [
+        {
+          "kind": "agent",
+          "id": "a-codex",
+          "name": "Codex",
+          "vendor": "OPENAI",
+          "category": "codingAgent",
+          "transport": "CLI",
+          "adapter": {
+            "type": "acp",
+            "command": "codex-acp",
+            "args": []
+          },
+          "runsOn": "local",
+          "nodeId": "n-1",
+          "commandPolicy": "askMe",
+          "status": "connected",
+          "requiresNetwork": true
+        },
+        {
+          "kind": "missionAgent",
+          "id": "ma-1",
+          "missionId": "m-1",
+          "agentId": "a-codex",
+          "role": "builder",
+          "enabled": true,
+          "status": "needsYou",
+          "statusDetail": null,
+          "steeredBy": null,
+          "task": null,
+          "startedAt": null,
+          "branch": null,
+          "latest": [],
+          "agentTypeId": null
+        },
+        {
+          "kind": "approval",
+          "id": "ap-1",
+          "missionId": "m-1",
+          "missionAgentId": "ma-1",
+          "prompt": "Run the tests?",
+          "command": "cargo test",
+          "state": "pending",
+          "decidedBy": null,
+          "decidedAt": null
+        }
+      ],
+      "ops": [
+        {
+          "id": "01J0000000000000000000DC01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "agent",
+            "id": "a-codex",
+            "fields": {
+              "status": "notConnected"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000DC02",
+          "hlc": "0001732180000110:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "command",
+            "node": "n-1",
+            "command": {
+              "type": "disconnectAgent",
+              "agentId": "a-codex"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000DC03",
+          "hlc": "0001732180000200:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "patch",
+            "entityKind": "agent",
+            "id": "a-codex",
+            "fields": {
+              "status": "notConnected"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000DC04",
+          "hlc": "0001732180000210:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "patch",
+            "entityKind": "approval",
+            "id": "ap-1",
+            "fields": {
+              "state": "denied",
+              "decidedBy": "p-mark",
+              "decidedAt": "2026-11-21T09:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000DC05",
+          "hlc": "0001732180000220:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "patch",
+            "entityKind": "missionAgent",
+            "id": "ma-1",
+            "fields": {
+              "status": "idle",
+              "statusDetail": "stopped: agent disconnected"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000DC06",
+          "hlc": "0001732180000230:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "commandResult",
+            "commandOp": "01J0000000000000000000DC02",
+            "ok": true,
+            "error": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "agent",
+          "id": "a-codex",
+          "fields": {
+            "status": "notConnected",
+            "nodeId": "n-1",
+            "name": "Codex"
+          }
+        },
+        {
+          "kind": "approval",
+          "id": "ap-1",
+          "fields": {
+            "state": "denied",
+            "decidedBy": "p-mark"
+          }
+        },
+        {
+          "kind": "missionAgent",
+          "id": "ma-1",
+          "fields": {
+            "status": "idle",
+            "statusDetail": "stopped: agent disconnected",
+            "enabled": true,
+            "agentId": "a-codex"
+          }
+        }
+      ]
+    },
+    {
+      "name": "skills: a client puts one, turns it off and edits it; a deleted one is gone",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000SK01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "skill",
+              "id": "sk-1",
+              "name": "Commit style",
+              "description": "Use when you commit.",
+              "instructions": "Imperative subject.",
+              "enabled": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000SK02",
+          "hlc": "0001732180000200:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "skill",
+            "id": "sk-1",
+            "fields": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000SK03",
+          "hlc": "0001732180000300:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "skill",
+            "id": "sk-1",
+            "fields": {
+              "instructions": "Imperative subject, under 60 characters."
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000SK04",
+          "hlc": "0001732180000400:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "skill",
+              "id": "sk-2",
+              "name": "Release notes",
+              "description": "Use when you commit.",
+              "instructions": "Imperative subject.",
+              "enabled": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000SK05",
+          "hlc": "0001732180000500:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "delete",
+            "entityKind": "skill",
+            "id": "sk-2"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "skill",
+          "id": "sk-1",
+          "fields": {
+            "name": "Commit style",
+            "enabled": false,
+            "instructions": "Imperative subject, under 60 characters.",
+            "description": "Use when you commit."
+          }
+        },
+        {
+          "kind": "skill",
+          "id": "sk-2",
+          "fields": null
+        }
+      ]
+    },
+    {
+      "name": "mcp servers: a secret is a name with a null value; a server is turned off, its transport replaced whole, and one deleted",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000MC01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "mcpServer",
+              "id": "mcp-1",
+              "name": "github",
+              "transport": {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-github"],
+                "env": [
+                  {
+                    "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+                    "value": null
+                  },
+                  {
+                    "name": "GITHUB_TOOLSETS",
+                    "value": "repos,issues"
+                  }
+                ]
+              },
+              "enabled": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000MC02",
+          "hlc": "0001732180000200:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "mcpServer",
+            "id": "mcp-1",
+            "fields": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000MC03",
+          "hlc": "0001732180000300:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "mcpServer",
+              "id": "mcp-2",
+              "name": "docs",
+              "transport": {
+                "type": "http",
+                "url": "https://mcp.example.com/mcp",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": null
+                  }
+                ]
+              },
+              "enabled": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000MC04",
+          "hlc": "0001732180000400:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "mcpServer",
+            "id": "mcp-1",
+            "fields": {
+              "transport": {
+                "type": "stdio",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-github@2"],
+                "env": [
+                  {
+                    "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+                    "value": null
+                  },
+                  {
+                    "name": "GITHUB_TOOLSETS",
+                    "value": "repos,issues"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000MC05",
+          "hlc": "0001732180000500:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "delete",
+            "entityKind": "mcpServer",
+            "id": "mcp-2"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "mcpServer",
+          "id": "mcp-1",
+          "fields": {
+            "name": "github",
+            "enabled": false,
+            "transport": {
+              "type": "stdio",
+              "command": "npx",
+              "args": ["-y", "@modelcontextprotocol/server-github@2"],
+              "env": [
+                {
+                  "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+                  "value": null
+                },
+                {
+                  "name": "GITHUB_TOOLSETS",
+                  "value": "repos,issues"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "mcpServer",
+          "id": "mcp-2",
+          "fields": null
+        }
+      ]
     }
   ],
   "rules": [

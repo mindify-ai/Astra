@@ -976,6 +976,26 @@
       "role": "reviewer",
       "agentId": "a-codex",
       "instructions": "Review for security first: injection, authentication and authorization gaps, secrets in code, unsafe defaults. Name the file and line for each finding and say how to fix it."
+    },
+    {
+      "kind": "skill",
+      "id": "sk-commit-style",
+      "name": "Commit style",
+      "description": "Use when you commit or describe a change.",
+      "instructions": "Write the subject in the imperative, under 60 characters, with no trailing period. Say why in the body, not what the diff already shows. One logical change per commit.",
+      "enabled": true
+    },
+    {
+      "kind": "mcpServer",
+      "id": "mcp-github",
+      "name": "github",
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "env": [{ "name": "GITHUB_PERSONAL_ACCESS_TOKEN", "value": null }]
+      },
+      "enabled": true
     }
   ]
 }

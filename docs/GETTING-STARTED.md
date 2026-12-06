@@ -35,6 +35,16 @@ model (Ollama, LM Studio, llama.cpp), or your own command.
 
 Connect two or more agents to split work between them or race them against each other.
 
+On the same screen:
+
+- **Disconnect** takes an agent out of Astra. It asks first, because the agent stops what it is doing; its setup
+  and its missions stay, and you can connect it again or switch its roles to another agent.
+- **Skills** are instructions every agent gets with its task, whatever its vendor: how you write commits, how to
+  run the tests.
+- **MCP servers** give agents more tools over the Model Context Protocol. Agents that speak the Agent Client
+  Protocol (Claude Code, Codex, Gemini CLI) get them. A token a server needs is typed on the machine that runs
+  the agent and never leaves it.
+
 ## 3. Start your first mission
 
 A mission is one goal you give your agents. Astra plans it, gives each agent a role (planner, builder, tester,

@@ -6,8 +6,10 @@ import {
   type CommandPolicy,
   connectAgent,
   defaultRunner,
+  disconnectAgent,
   formatCommandLine,
   type Id,
+  missionsUsingAgent,
   parseCommandLine,
   type RunnerNode,
   runnerNodes,
@@ -35,6 +37,8 @@ import { useAstraState, useClient, useHost } from '../context'
 import { agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { AgentTypesSection } from './AgentTypes'
+import { McpServersSection } from './McpServers'
+import { SkillsSection } from './Skills'
 
 const sections: { title: string; category: AgentConnection['category'][] }[] = [
   { title: 'Coding agents', category: ['codingAgent'] },
@@ -137,6 +141,10 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   // A Viorant run key typed here goes to this machine's keychain, never into an op. Cleared once saved.
   const [runKey, setRunKey] = useState('')
   const [keySaved, setKeySaved] = useState(false)
+  // Disconnecting asks first: it stops what the agent is doing.
+  const [confirming, setConfirming] = useState(false)
+  const using = useMemo(() => missionsUsingAgent(state, agent.id).length, [state, agent.id])
+  const canDisconnect = agent.status === 'connected' || agent.status === 'settingUp'
   const secrets = host.agentSecrets
   const needsKey = adapter.type === 'viorant'
   // The runner node refuses these too; this only says why before anything is sent.
@@ -206,6 +214,23 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       await testAgent(client, agent.id),
       node,
       remote ? `Reachable from ${remote}` : 'Reachable from this machine',
+    )
+  }
+
+  const disconnect = async () => {
+    setConfirming(false)
+    const remote = remoteName(agent.nodeId ?? nodeId)
+    setNote({ tone: 'working', text: 'Disconnecting' })
+    const o = await disconnectAgent(client, agent.id)
+    setNote(
+      o === null
+        ? {
+            tone: 'danger',
+            text: `${remote ?? 'This machine'} did not answer. ${agent.name} is marked not connected; its sessions there stop when it is back.`,
+          }
+        : o.ok
+          ? { tone: 'success', text: 'Disconnected' }
+          : { tone: 'danger', text: o.error ?? 'Could not disconnect.' },
     )
   }
 
@@ -399,14 +424,37 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
           </Select>
         )}
       </Field>
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={!nodeId || !!endpointProblem}>
-          Connect agent
-        </Button>
-        <Button variant="outline" onClick={test} disabled={!nodeId}>
-          Test
-        </Button>
-      </div>
+      {confirming && canDisconnect ? (
+        <div className="flex flex-col gap-3 border border-line bg-surface-raised p-4">
+          <p className="m-0">
+            {using > 0
+              ? `${agent.name} is working in ${using} ${using === 1 ? 'mission' : 'missions'}. Its sessions stop and its pending approvals are denied. The missions stay: switch them to another agent, or connect it again, to carry on.`
+              : `No mission is using ${agent.name}. Its setup stays, so you can connect it again.`}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" onClick={disconnect}>
+              Disconnect {agent.name}
+            </Button>
+            <Button variant="text" onClick={() => setConfirming(false)}>
+              Keep
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={!nodeId || !!endpointProblem}>
+            Connect agent
+          </Button>
+          <Button variant="outline" onClick={test} disabled={!nodeId}>
+            Test
+          </Button>
+          {canDisconnect ? (
+            <Button variant="text" onClick={() => setConfirming(true)}>
+              Disconnect
+            </Button>
+          ) : null}
+        </div>
+      )}
       <div role="status" className="min-h-5 text-[13px]">
         {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
@@ -496,6 +544,8 @@ export function Connect() {
             )
           })}
           <AgentTypesSection />
+          <SkillsSection />
+          <McpServersSection />
         </main>
         <aside className="box-border flex-[1_1_360px] border-l border-line bg-surface-alt px-6 py-8">
           {selected ? <SetupForm key={selected.id} agent={selected} /> : null}

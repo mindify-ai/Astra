@@ -19,6 +19,11 @@ const checks: {
   merge: Same<G.Merge, H.MergeRecord>
   membership: Same<G.Membership, H.Membership>
   plan: Same<G.Plan, H.Plan>
+  agentType: Same<G.AgentType, H.AgentType>
+  node: Same<G.RunnerNode, H.RunnerNode>
+  skill: Same<G.Skill, H.Skill>
+  mcpServer: Same<G.McpServer, H.McpServer>
+  mcpTransport: Same<G.McpTransport, H.McpTransport>
   state: Same<G.State, H.State>
   presence: Same<G.Presence, H.Presence>
   command: Same<G.Command, H.Command>
@@ -37,6 +42,11 @@ const checks: {
   merge: true,
   membership: true,
   plan: true,
+  agentType: true,
+  node: true,
+  skill: true,
+  mcpServer: true,
+  mcpTransport: true,
   state: true,
   presence: true,
   command: true,
