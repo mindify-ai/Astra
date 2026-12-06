@@ -116,6 +116,8 @@ enum Handoff {
     Remove,
     /// Its mission was archived or deleted: the turn ends and the mission's run stops quietly.
     Halt,
+    /// Its agent was disconnected from Astra: the turn ends, and the mission waits for a person.
+    Disconnect,
 }
 
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -123,6 +125,12 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOVED: &str = "removed from the mission";
 /// The error a mission's run ends with when it was archived or deleted (reported nowhere).
 const HALTED: &str = "the mission was archived or deleted";
+/// `run_turn`'s error for a mission agent whose agent was disconnected mid-turn. `disconnect_agent` writes
+/// the mission agent's status itself, so the callers that report a failed turn leave it alone.
+const DISCONNECTED: &str = "an agent it was using was disconnected. Connect it again or switch that role to \
+                            another agent, then send a message to carry on";
+/// What a mission agent shows after its agent was disconnected.
+const DISCONNECTED_DETAIL: &str = "stopped: agent disconnected";
 
 struct LiveAgent {
     mission_id: String,
@@ -352,6 +360,9 @@ impl Orchestrator {
             Command::Merge { result_id } => self.merge(&result_id, &actor).await,
             Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true).await,
             Command::TestAgent { agent_id } => self.check_agent(&agent_id, false).await,
+            Command::DisconnectAgent { agent_id } => {
+                self.disconnect_agent(&agent_id, &actor).await
+            }
             Command::SwitchAgent {
                 mission_agent_id,
                 agent_id,
@@ -903,6 +914,7 @@ impl Orchestrator {
                 mission.id
             ));
         }
+        self.connected_agent_of(&ma)?;
         let worktree = self
             .ensure_worktree(&ma, &mission)
             .await
@@ -915,6 +927,7 @@ impl Orchestrator {
         tokio::spawn(async move {
             if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
                 && e != HALTED
+                && e != DISCONNECTED
             {
                 o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
@@ -2011,6 +2024,7 @@ impl Orchestrator {
         tokio::spawn(async move {
             if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
                 && e != HALTED
+                && e != DISCONNECTED
             {
                 o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
