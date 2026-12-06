@@ -112,11 +112,13 @@ const guideRoute = createRoute({
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/signin',
-  validateSearch: (search: Record<string, unknown>): { provider?: 'github' } =>
-    search.provider === 'github' ? { provider: search.provider } : {},
+  validateSearch: (search: Record<string, unknown>): { provider?: 'github'; next?: 'member' } => ({
+    ...(search.provider === 'github' ? { provider: search.provider } : {}),
+    ...(search.next === 'member' ? { next: search.next } : {}),
+  }),
   component: function SignInRoute() {
-    const { provider } = signInRoute.useSearch()
-    return <AccountSignIn provider={provider} />
+    const { provider, next } = signInRoute.useSearch()
+    return <AccountSignIn provider={provider} next={next} />
   },
 })
 /** GitHub on this machine, to list and clone repositories: separate from signing in to sync (`/signin`). */

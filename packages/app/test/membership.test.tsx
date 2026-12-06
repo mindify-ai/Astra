@@ -121,6 +121,14 @@ describe('Astra Member in Settings', () => {
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
     const link = within(section).getByRole('link', { name: 'Sign in to become a member' })
-    expect(link.getAttribute('href')).toMatch(/\/signin$/)
+    expect(link.getAttribute('href')).toMatch(/\/signin\?next=member$/)
+  })
+
+  it('continues to Stripe when the desktop app comes back signed in from becoming a member', async () => {
+    const b = { ...billing(), returned: 'upgrade' as const, elsewhere: true }
+    mount(withPlan(null), '/settings', b)
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    await vi.waitFor(() => expect(b.upgrade).toHaveBeenCalledOnce())
+    expect(await within(section).findByText(/Stripe’s payment page is open in your browser/)).toBeTruthy()
   })
 })

@@ -10,8 +10,10 @@ import {
   MockClient,
   pendingBilling,
   RelayBilling,
+  saveMemberSignUp,
   savePendingBilling,
   starterSeed,
+  takeMemberSignUp,
   tauriBilling,
 } from '../src'
 
@@ -102,6 +104,24 @@ describe('billing links', () => {
     expect(pendingBilling()).toBeNull()
     kept.set('astra.pendingBilling', 'success')
     expect(pendingBilling()).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it("keeps the desktop app's member sign-up across its restart, once and for ten minutes", () => {
+    const kept = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    })
+    expect(takeMemberSignUp(1_000)).toBe(false)
+    saveMemberSignUp(1_000)
+    expect(takeMemberSignUp(1_000 + 60_000)).toBe(true)
+    // Taken: a later restart does not open Stripe again.
+    expect(takeMemberSignUp(1_000 + 61_000)).toBe(false)
+    // A sign-up that never finished is forgotten.
+    saveMemberSignUp(1_000)
+    expect(takeMemberSignUp(1_000 + 11 * 60_000)).toBe(false)
     vi.unstubAllGlobals()
   })
 

@@ -9,6 +9,7 @@ import {
   starterSeed,
   TauriClient,
   type Telemetry,
+  takeMemberSignUp,
   tauriAgentSecrets,
   tauriBilling,
   tauriFiles,
@@ -86,6 +87,9 @@ function startNode() {
   client.ready
     .then(() => {
       const signedIn = client.info?.account ?? null
+      // Back from "Sign in to become a member" (signing in restarted the app): Settings continues to Stripe.
+      const signUp = signedIn ? takeMemberSignUp() : false
+      if (signUp) location.hash = '#/settings'
       // "Sign in to sync" signs this app in to a sync server (the one it signed in to before, else the build's
       // default, else goastra.cloud.run), then the shell restarts on that workspace. It is separate from
       // signing in with GitHub on this machine (`github` below), which only lists and clones repositories.
@@ -146,7 +150,9 @@ function startNode() {
               account,
               // Astra Member: the shell opens Stripe's pages in the default browser, asked of the sync server
               // with this app's own session (signed in to a sync server), so there is no second sign-in on the way.
-              billing: signedIn ? { ...tauriBilling(), elsewhere: true } : undefined,
+              billing: signedIn
+                ? { ...tauriBilling(), elsewhere: true, returned: signUp ? 'upgrade' : null }
+                : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).

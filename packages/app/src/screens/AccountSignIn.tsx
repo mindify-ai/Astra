@@ -1,4 +1,11 @@
-import { type Auth, AuthError, DEFAULT_SYNC_SERVER, type Provider, serverBaseUrl } from '@astra/client'
+import {
+  type Auth,
+  AuthError,
+  DEFAULT_SYNC_SERVER,
+  type Provider,
+  saveMemberSignUp,
+  serverBaseUrl,
+} from '@astra/client'
 import { buttonClass } from '@astra/ui'
 import { Link, Navigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
@@ -23,9 +30,10 @@ const localFolder = (
  * "Sign in to sync" in the desktop and mobile apps: your Astra account, on a sync server (goastra.cloud.run unless
  * you signed in to another, or type one), which reopens the app on that workspace so teammates, the web and phones
  * join it. It never signs in with GitHub; that is `GithubSignIn`, for your repositories on this machine. Without the capability (web,
- * tests) it goes on to choosing a repository.
+ * tests) it goes on to choosing a repository. `next: 'member'` ("Sign in to become a member"): once signed in, the
+ * app comes back on Settings and opens Stripe Checkout for Astra Member in the browser.
  */
-export function AccountSignIn({ provider }: { provider?: Provider }) {
+export function AccountSignIn({ provider, next }: { provider?: Provider; next?: 'member' }) {
   const { account, openUrl, copy, focusWindow } = useHost()
   const [server, setServer] = useState(account?.server || DEFAULT_SYNC_SERVER)
   const base = serverBaseUrl(server)
@@ -35,14 +43,20 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
     <SignIn
       auth={auth ?? noServer}
       server={{ value: server, onChange: setServer, valid: auth !== null }}
-      lead="Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine."
+      lead={
+        next === 'member'
+          ? 'Sign up or log in with your Astra account to become an Astra Member. Once you are signed in, Stripe’s checkout opens in your browser: enter your details, and a promotion code if you have one.'
+          : 'Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.'
+      }
       openUrl={openUrl}
       copyText={copy}
       onSignedIn={(session) => {
         focusWindow?.()
+        // Signing in restarts the app: keep the sign-up so it continues to Stripe on the way back.
+        if (next === 'member') saveMemberSignUp()
         return account.signIn(base ?? '', session)
       }}
-      header={<AppHeader border={false} byline="SIGN IN TO SYNC" />}
+      header={<AppHeader border={false} byline={next === 'member' ? 'BECOME A MEMBER' : 'SIGN IN TO SYNC'} />}
       // An Astra account, in the browser. GitHub is not offered here: it is its own sign-in (`GithubSignIn`).
       member={{ kind: 'browser' }}
       localAction={localFolder}

@@ -300,7 +300,9 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   turns sync on by itself once the webhook has arrived. The webview never opens the page, so its allowlist of
   addresses cannot silently refuse one Stripe serves from another domain (a custom Checkout domain); when no
   browser could be started the app says so (`notOpened`). An app that is not signed in to a sync server offers
-  SIGN IN TO BECOME A MEMBER instead, since Stripe's page is asked for with the session. Besides the allowed
+  SIGN IN TO BECOME A MEMBER instead, since Stripe's page is asked for with the session: it opens the sign-in
+  (`/signin?next=member`), which keeps the sign-up in `localStorage` (`astra.memberSignUp`, for ten minutes)
+  across the restart that signing in causes; the app then comes back on Settings and opens Checkout by itself. Besides the allowed
   origins and loopback, `returnUrl` may be that `done` page on the host the request came to, or on the relay's
   public address (`ASTRA_PUBLIC_URL`, for a proxy in front that rewrites `Host`).
   `/v1/billing/begin` remains for apps from before that: the web app keeps its `astraBilling=upgrade|manage`

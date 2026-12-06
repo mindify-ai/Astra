@@ -417,8 +417,8 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
           </Button>
         ) : null}
         {!billing && host.account && !host.account.person ? (
-          // Stripe's page is asked for with your session: sign in first, then BECOME A MEMBER opens it.
-          <Link to="/signin" className={buttonClass('primary', size)}>
+          // Stripe's page is asked for with your session: sign in first, and the app continues to it.
+          <Link to="/signin" search={{ next: 'member' }} className={buttonClass('primary', size)}>
             Sign in to become a member
           </Link>
         ) : null}

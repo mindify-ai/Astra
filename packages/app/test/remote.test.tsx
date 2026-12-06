@@ -137,6 +137,44 @@ describe('signing in to sync', () => {
     expect(signIn.mock.calls[0]?.[1].workspaceId).toBe('ws-mindify')
   })
 
+  it('Sign in to become a member keeps the sign-up across the restart, so the app continues to Stripe', async () => {
+    const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {
+      // The app restarts here; the sign-up is already kept.
+      expect(localStorage.getItem('astra.memberSignUp')).toMatch(/^\d+$/)
+    })
+    const client = new MockClient({ seed: starterSeed, latency: 0 })
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/signin?next=member' }}
+        host={{ account: account(signIn) }}
+      />,
+    )
+    const user = userEvent.setup()
+    expect(await screen.findByText(/to become an Astra Member/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Sign up or log in →' }))
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
+    localStorage.removeItem('astra.memberSignUp')
+  })
+
+  it('a plain sign-in to sync keeps no sign-up', async () => {
+    const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {})
+    const client = new MockClient({ seed: starterSeed, latency: 0 })
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/signin' }}
+        host={{ account: account(signIn) }}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Sign up or log in →' }))
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
+    expect(localStorage.getItem('astra.memberSignUp')).toBeNull()
+  })
+
   it('offers goastra.cloud.run by default, needs a valid address, and can stay local', async () => {
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(

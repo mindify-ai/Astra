@@ -140,6 +140,33 @@ export function clearPendingBilling(): void {
   }
 }
 
+const SIGN_UP = 'astra.memberSignUp'
+/** How long a kept sign-up waits for the app to come back signed in. */
+const SIGN_UP_TTL_MS = 10 * 60 * 1000
+
+/**
+ * "Sign in to become a member" in the desktop app: signing in restarts the app on the new workspace, so the
+ * sign-up is kept in `localStorage` (which survives the restart) and taken by `takeMemberSignUp` on the way back.
+ */
+export function saveMemberSignUp(now = Date.now()): void {
+  try {
+    localStorage.setItem(SIGN_UP, String(now))
+  } catch {
+    /* storage blocked: BECOME A MEMBER is still in Settings after signing in */
+  }
+}
+
+/** True once after `saveMemberSignUp`, within ten minutes of it: continue to Stripe Checkout. */
+export function takeMemberSignUp(now = Date.now()): boolean {
+  try {
+    const at = Number(localStorage.getItem(SIGN_UP))
+    localStorage.removeItem(SIGN_UP)
+    return at > 0 && now - at >= 0 && now - at < SIGN_UP_TTL_MS
+  } catch {
+    return false
+  }
+}
+
 /** The address for the desktop app to open: the relay sends the browser to the web app, which continues to Stripe. */
 export function billingBeginUrl(relayUrl: string, action: 'upgrade' | 'manage'): string {
   const u = new URL('/v1/billing/begin', relayUrl)
