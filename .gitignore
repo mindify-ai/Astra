@@ -20,5 +20,7 @@ apps/desktop/src-tauri/gen/
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
+*.tfplan.json
 terraform.tfvars
 backend.hcl
