@@ -61,3 +61,11 @@ now.
     secret, and none can ship in an app, so this route uses a code: GitHub opens with the code already copied, and
     Astra comes back to the front once you approve. Then the Repo screen lists your GitHub repositories and clones
     one into `~/Astra` in one click.
+
+## Workspace invites
+
+Teammates join a shared workspace through invite links (`POST /v1/invites`; see [PROTOCOL.md](PROTOCOL.md),
+"Workspaces"). Start the relay with `ASTRA_DISABLE_INVITES=1` to stop new invites from being made or accepted;
+people who already joined keep syncing. Until runner nodes only start agent and MCP server configurations their
+own person wrote (see [SECURITY-REVIEW.md](SECURITY-REVIEW.md), LR-01), invite only people you would let run
+commands on your computer.
