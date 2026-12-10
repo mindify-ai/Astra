@@ -3,15 +3,6 @@ rules:
   unpinned-uses:
     config:
       policies:
-        # Version tags are accepted; Dependabot keeps them current. Everything else must be pinned.
-        "actions/*": ref-pin
-        "github/*": ref-pin
-        "docker/*": ref-pin
-        "dtolnay/*": ref-pin
-        "Swatinem/*": ref-pin
-        "pnpm/*": ref-pin
-        "hashicorp/*": ref-pin
-        "taiki-e/*": ref-pin
-        "trufflesecurity/*": ref-pin
-        "tauri-apps/*": ref-pin
-        "android-actions/*": ref-pin
+        # Every action is pinned to a full commit SHA, with its version in a comment. Dependabot
+        # (.github/dependabot.yml) proposes updates, so a moved tag can never change what runs.
+        "*": hash-pin

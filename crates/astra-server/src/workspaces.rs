@@ -148,6 +148,9 @@ pub async fn create(
     headers: HeaderMap,
     Json(req): Json<InviteRequest>,
 ) -> Response {
+    if state.config.disable_invites {
+        return error(StatusCode::FORBIDDEN, "invitesDisabled");
+    }
     let claims = match member(&state, &headers).await {
         Ok(c) => c,
         Err((status, code)) => return error(status, code),
@@ -200,6 +203,9 @@ pub async fn accept(
     headers: HeaderMap,
     Json(req): Json<AcceptRequest>,
 ) -> Response {
+    if state.config.disable_invites {
+        return error(StatusCode::FORBIDDEN, "invitesDisabled");
+    }
     let Some(claims) = bearer_claims(&state, &headers) else {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     };

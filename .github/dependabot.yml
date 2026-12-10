@@ -1,0 +1,10 @@
+# Weekly update PRs for the SHA-pinned GitHub Actions (see .github/zizmor.yml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

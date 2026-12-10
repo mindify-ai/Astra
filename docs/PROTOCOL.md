@@ -297,7 +297,8 @@ returns to the local-only store.
 
 **Sync authentication.** The sync `hello` frame carries the token. An invalid or expired token, or a
 `workspaceId` that doesn't match the token's `ws` claim, gets `{t: "error", message: "unauthorized"}` and the
-socket is closed with code 4401. Clients then sign in again.
+socket is closed with code 4401. Clients then sign in again. A socket that hasn't completed a `hello` within
+10 seconds is closed the same way (`hello timeout`), and the relay reads sync messages of at most 32 MiB.
 
 **Sync is for Astra Members.** On a relay that sells Astra Member (it has the Stripe key and price; see
 "Billing"), a `hello` from a person whose plan isn't `pro` gets `{t: "error", message: "proRequired"}` and the
@@ -329,6 +330,8 @@ then sync the same op log as everyone else in it, live (replay from the cursor, 
 - `url` is the web app's join link, `<ASTRA_WEB_URL or the first allowed origin>/?astraInvite=<code>`, or `null`
   when the relay knows neither; apps then share the bare code. Apps accept a pasted join link, an
   `astra://join?invite=<code>` link or the code itself.
+- **Turning invites off.** A relay started with `ASTRA_DISABLE_INVITES=1` answers both invite requests with
+  `403 {error: "invitesDisabled"}`. People who already joined keep syncing.
 - **Accepting.** The first time, the relay adds the person to `memberships` (role `member`) and appends, as
   `server`, the person's `person` entity and, when the invite names a mission, their
   `membership {id: "<missionId>:<personId>", access}`; their `plan` follows as at sign-in. Accepting again (or an

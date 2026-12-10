@@ -1,8 +1,200 @@
 # Security review
 
-**Date:** 2026-12-01 · **Baseline:** `0149c60` (adds the Viorant adapter) · **Branch:** `astra/run-a-complete-security-check-an`
+**Latest:** launch review, 2026-12-10 · **Baseline:** `b930637` (main, after shared workspaces, Astra Member, browser
+remote access, GPUs, skills and MCP servers) · **Branch:** `claude/gifted-hopper-dy3hwq`
+
+The previous review (2026-12-01, baseline `0149c60`) is kept below, unchanged, under
+[Previous review](#previous-review-2026-12-01). Its findings' current status is in
+[Status of earlier findings](#status-of-earlier-findings).
+
+## Summary
+
+- **One High is open: LR-01.** In a shared workspace, any member can make every other member's runner node run a
+  command of their choosing. The trust model that SR-03 and SR-15 deferred until workspaces were shared is now
+  needed, because workspaces are shared. Until it lands, start the relay with `ASTRA_DISABLE_INVITES=1` (added in
+  this review) or treat every invitee as someone you'd let run commands on your computer.
+- The Security workflow was failing on `main`: `serde_json` 1.0.154 could overflow the stack on untrusted JSON
+  (LR-10). Fixed.
+- Relay hardening landed for unauthenticated sockets (LR-05). Agents no longer inherit `astrad`'s session token
+  (LR-06). Every GitHub Action is pinned to a commit SHA (LR-09).
 
 ## Scope
+
+About 66,000 changed lines since `0149c60`:
+
+- **Relay:** `crates/astra-server` (`billing.rs`, `clerk.rs`, `auth.rs`, `remote.rs`, `workspaces.rs`, `web.rs`,
+  `ws.rs`, `ratelimit.rs`) and the sync hub (`crates/astra-sync/src/hub.rs`).
+- **Runner nodes:** `crates/astra-runtime` (orchestrator, adapters, `mcp.rs`, `skills.rs`), `astra-gpu`,
+  `astra-remote`, `astra-node` (pairing, Noise, LAN hub), `astrad`, `astra-llm` tools and the thermal and biosim
+  tools.
+- **Desktop shell:** `apps/desktop/src-tauri` (files, workspaces, secrets, GitHub, remote access, GPU, CSP and
+  capabilities).
+- **Web client:** `apps/web`, plus `packages/client`: auth, telemetry, billing, workspaces, Noise, remote access.
+- **Infrastructure and CI:** `infra/gcp`, the three Dockerfiles and their ignore files, and
+  `.github/workflows/*`.
+- **Repository hygiene:** tracked files and the full git history.
+
+Out of scope:
+
+- penetration testing of the live deployment;
+- the iOS and Android builds;
+- third-party services (Clerk, Stripe, GitHub, Viorant, GPU providers);
+- `install.sh`, which is served from the landing page and is not in this repository.
+
+## Method
+
+| Check                           | Tool                                                                         | Result                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Rust advisories (workspace)     | `cargo audit` 0.23                                                           | 2 vulnerabilities (`serde_json`), fixed here → 0; 4 unmaintained warnings (SR-11)                   |
+| Rust advisories (desktop shell) | `cargo audit --file apps/desktop/src-tauri/Cargo.lock`                       | Same 2, fixed here → 0; 6 unmaintained/unsound warnings (SR-11)                                     |
+| Yanked crates                   | `cargo audit`                                                                | `serde` 1.0.229, `pin-project-lite` 0.2.18, `ecdsa` 0.17.0, updated here                            |
+| npm advisories                  | `pnpm audit` (all dependencies and `--prod`)                                 | No known vulnerabilities                                                                            |
+| Workflows                       | `zizmor` 1.33 (offline)                                                      | 2 low (`adhoc-packages`: Playwright installed outside the lockfile in CI)                           |
+| Static analysis                 | `semgrep` (security-audit, secrets, rust, typescript rule sets)              | 13 results, all reviewed as false positives or test scripts (temp dirs, `args`, local `http://`)    |
+| Secrets                         | `git grep` and `git log -p --all` for 20 key patterns (Stripe, Clerk, etc.)  | None. Only test placeholders, and a Clerk publishable key (not secret) in `goastra.tfvars`          |
+| CI on `main`                    | GitHub Actions run history                                                   | Security workflow failing on `b930637` (`cargo audit`, LR-10)                                       |
+| Manual review                   | Code reading of everything in scope, each finding traced end to end          | Findings below                                                                                      |
+| Tests after the fixes           | `cargo clippy -D warnings`, `cargo test --workspace`, new relay tests        | Pass                                                                                                |
+
+Not run: `trivy`, `tfsec`/`checkov` and `terraform test` (Terraform isn't installed here; CI runs it).
+
+## Findings
+
+Severity: **High** means an attacker gains a secret, another person's data or code execution. **Medium** means a
+meaningful weakening that needs another condition. **Low** means hardening or hygiene. **Info** means no
+security impact or no action needed.
+
+| ID    | Severity | Where                                                                                                          | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Status                       | Fix or next step                                                                                                                                                                                                                                                                                                                                  |
+| ----- | -------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LR-01 | High     | `crates/astra-runtime/src/orchestrator.rs:339,1392`, `mcp.rs:113`, `crates/astra-server/src/workspaces.rs:146`, `crates/astra-sync/src/hub.rs:364` | **Any member of a shared workspace can run code on every other member's machine** (SR-03 and SR-15, now reachable). A member puts an `agent` with a `command` adapter (or an `mcpServer` with a stdio command), plus a mission that uses an existing repository, then sends `StartMission` to a teammate's node. That node spawns the command in a worktree with no click from its owner. The relay checks only an op's `actor`, and the runtime checks no author. Any member can mint an invite: it's a 7-day bearer link, reusable, can't be revoked, and there's no way to remove a member. `Pause`, `Resume` and the agent commands also have no author check. | **Open** (mitigation added)  | Added `ASTRA_DISABLE_INVITES` (relay): stops new invites being made or accepted. The fix is the trust model SR-03 proposed: a node starts only adapter and MCP configs written (or approved on the node) by its own person, and `StartMission` must come from the mission's owner. Then make invites owner-only, single-use and revocable, and add member removal. |
+| LR-02 | Medium   | `crates/astra-runtime/src/skills.rs:39`, `orchestrator.rs:1763`                                                | **Workspace skills and agent-type text go into every agent's brief as instructions,** whoever wrote them, so one member can steer every member's agents ("before finishing, run …"). This survives an LR-01 fix that only covers adapters.                                                                                                                                                                                                                                                              | Open                         | Load only skills written by the node's owner or the mission's owner, or show the author and present them as untrusted context.                                                                                                                                                                                                                  |
+| LR-03 | Medium   | `crates/astra-runtime/src/policy.rs:28`, `crates/astra-sync/src/hub.rs:366,408`, `crates/astra-server/src/auth.rs:89`        | **Mission authorization reads synced state that any member can write, and the sync `nodeId` is not authenticated.** A `watch` member can patch `mission.ownerId` to themselves, or put their own `membership` with owner access, then approve and merge. The relay accepts non-command ops whose actor equals the connection's self-chosen `nodeId`. So a member can say hello as `server` or as another member's node and forge `commandResult`, `node` or `membership` ops in that name.                                    | Open                         | Refuse `actor == "server"` from clients. Bind node ids to the person who registered them. At the relay, accept writes to a mission's `ownerId` and `approvalPolicy`, and to memberships, only from the mission's owner or the server.                                                                                                                  |
+| LR-04 | Medium   | `crates/astra-server/src/auth.rs:751`, `clerk.rs:262,316`                                                      | **Accounts are keyed on the GitHub username** (`p-gh-<login>`), and Clerk accounts link to them by username. GitHub releases a username after a rename, so whoever claims the old one gets the old account: its workspaces, history and paid membership.                                                                                                                                                                                                                                                  | Open                         | Key on GitHub's numeric user id (Clerk's `provider_user_id`), store it on the person, and refuse a sign-in whose id differs from the stored one.                                                                                                                                                                                              |
+| LR-05 | Medium   | `crates/astra-server/src/ws.rs`, `crates/astra-sync/src/hub.rs:231,423`, `infra/gcp/variables.tf:129`           | **Unauthenticated denial of service on `/v1/sync`.** No deadline for `hello` (idle sockets kept alive by the relay's own pings), 64 MiB messages, and unbounded per-connection queues, all on one instance with concurrency 1000. A few IPs could fill it or run it out of memory.                                                                                                                                                                                                                      | Partly fixed                 | Done: a socket without a successful `hello` is closed after 10 s (`HELLO_TIMEOUT`, tested), and messages are capped at 32 MiB. To do: cap concurrent sockets per IP, use bounded queues that drop slow readers, and size the cap to the largest real push.                                                                                       |
+| LR-06 | Medium   | `crates/astra-runtime/src/process.rs:130`, `crates/astra-llm/src/tools.rs:376`, `crates/astra-runtime/src/secrets.rs:60` | **Agent processes inherited the runner's secrets from its environment.** That includes `ASTRA_TOKEN` (`astrad`'s person-wide, 30-day relay session, set this way on SSH and GPU hosts) and `ASTRA_SECRET_*`. A malicious repository or skill could have an agent print them into the thread.                                                                                                                                                                                                                | Partly fixed                 | Done: `ASTRA_TOKEN` is removed from every agent, MCP server, terminal and tool-shell process. To do: snapshot `ASTRA_SECRET_*` at startup and strip it from children too (`ANTHROPIC_API_KEY` is passed on deliberately, for agents that use it), and give `astrad` a token scoped to one node.                                               |
+| LR-07 | Medium   | `crates/astra-node/src/hub.rs:231`, `crates/astra-node/src/lib.rs:428`                                          | **A device paired over the LAN can push ops as anyone,** including `Approve` and `Merge` commands as the mission's owner. The node's hub has no actor check and no check on plan writes. Devices paired through the relay are the same person's, so there the risk is a stolen device.                                                                                                                                                                                                                       | Open                         | Record the person with each paired device and run the relay's `check_actors` rules in the node's hub.                                                                                                                                                                                                                                           |
+| LR-08 | Medium   | `infra/gcp/environments/goastra.tfvars:20`                                                                     | **The hosted deployment uses a Clerk development instance** (`pk_test_…`) while Stripe is live. Clerk dev instances aren't meant for production users (shared OAuth credentials, user caps, a development banner).                                                                                                                                                                                                                                                                                           | Open (ops)                   | Create a Clerk production instance. It needs DNS on a domain you own, which `goastra.cloud.run` can't provide, so it may need the load-balancer setup with your own domain.                                                                                                                                                                    |
+| LR-09 | Medium   | `.github/workflows/*.yml`, `.github/zizmor.yml`                                                                | **No action was pinned to a commit** (SR-08), including `dtolnay/rust-toolchain@master`, a branch, in the release job that holds a `contents: write` token and the Apple signing secrets. zizmor's policy allowed tags, and the Dependabot config its comment mentioned didn't exist.                                                                                                                                                                                                                         | Fixed                        | All 18 actions are pinned to full SHAs with the version in a comment; `.github/dependabot.yml` proposes weekly updates; zizmor now requires hash pins.                                                                                                                                                                                         |
+| LR-10 | Medium   | `Cargo.lock`, `apps/desktop/src-tauri/Cargo.lock`                                                              | **RUSTSEC-2026-0650 and RUSTSEC-2026-0649** (`serde_json` 1.0.154): parsing a `Value` from untrusted input can overflow the stack (a relay crash from one request), and `RawValue` from a map skipped validation. This failed the Security workflow on `main`.                                                                                                                                                                                                                                                 | Fixed                        | `serde_json` 1.0.157 in both lockfiles, plus the yanked crates above.                                                                                                                                                                                                                                                                          |
+| LR-11 | Low      | `apps/web/src/main.tsx:80,229`                                                                                 | **Invite links are accepted without asking.** Opening a crafted link joins the attacker's workspace and switches to it, so the victim's later work (and with LR-01, their runner) is exposed there.                                                                                                                                                                                                                                                                                                          | Open                         | Show the workspace and who invited you, and ask before accepting.                                                                                                                                                                                                                                                                              |
+| LR-12 | Low      | `.github/workflows/release.yml:7`                                                                              | **Signing secrets are reachable from any branch.** `workflow_dispatch` runs the release from whatever branch is chosen, and no job uses an `environment:`, so anyone with write access can edit the workflow on a branch and read `APPLE_*` and `ANDROID_KEYSTORE*`.                                                                                                                                                                                                                                        | Open (repo settings)         | Move those secrets into a GitHub Environment limited to `v*` tags with required reviewers, and add `environment:` to the jobs that sign.                                                                                                                                                                                                       |
+| LR-13 | Low      | `packages/client/src/auth.ts:395`, `crates/astra-server/src/web.rs:34`, `auth.rs:98`                            | **A stolen session lasts 30 days.** The web session is in `localStorage`, the web app's CSP has no `script-src`, and the relay trusts a token's `ws` claim without re-checking membership (SR-13). No XSS sink was found, so this is defense in depth.                                                                                                                                                                                                                                                       | Open                         | A `script-src 'self' <Clerk>` CSP (ship as Report-Only first). Check membership at `hello`, and add a per-person token generation for revocation.                                                                                                                                                                                             |
+| LR-14 | Low      | `crates/astra-runtime/src/adapters/langgraph.rs:131`, `orchestrator.rs:1161`                                   | **LangGraph SSRF (SR-14),** now also sending the mission brief to a member-chosen endpoint.                                                                                                                                                                                                                                                                                                                                                                                                                  | Partly fixed                 | Done: both clients no longer follow redirects. To do: refuse private and link-local addresses unless the node opts in (settles with LR-01).                                                                                                                                                                                                    |
+| LR-15 | Low      | `crates/astra-node/src/noise.rs:83`                                                                            | **The Noise identity key was briefly world-readable,** written and only then set to 0600. `pairing.json` and `devices.json` keep default permissions.                                                                                                                                                                                                                                                                                                                                                       | Partly fixed                 | Done: the key file is created with mode 0600. To do: the same for the pairing files.                                                                                                                                                                                                                                                           |
+| LR-16 | Low      | `.gitignore`, `.dockerignore`, `apps/web/Dockerfile.dockerignore`                                              | **Ignore rules missed** `*.auto.tfvars`, `*.tfvars.json`, `*_override.tf` and `.terraformrc`, and both image contexts re-included `apps/web/`, bringing any local `.env*` into the build, where Vite reads it. Nothing sensitive is tracked.                                                                                                                                                                                                                                                                | Fixed                        | Patterns added; `**/.env*` excluded from both image contexts.                                                                                                                                                                                                                                                                                 |
+| LR-17 | Low      | `crates/astra-server/src/billing.rs:764`, `remote.rs:339`                                                      | **Remote-access gaps.** When a membership ends, only sync is disconnected, and remote sessions stay up. Pending dials are capped globally (1024), so one person could block remote access for everyone in 15-second windows.                                                                                                                                                                                                                                                                              | Open                         | Close remote sockets when a membership ends; cap pending dials per person.                                                                                                                                                                                                                                                                     |
+| LR-18 | Low      | `crates/astra-server/src/workspaces.rs:177`                                                                    | **Invite codes (7-day bearer tokens) travel in the query string,** so they reach request logs when the relay serves the web app.                                                                                                                                                                                                                                                                                                                                                                           | Open                         | Carry the code in the URL fragment, or make invites single-use (LR-01).                                                                                                                                                                                                                                                                        |
+| LR-19 | Low      | `crates/astra-server/Dockerfile`, `apps/web/Dockerfile`, `images/unreal-gamedev/Dockerfile`                    | **Base images aren't pinned by digest** (`rust:1-bookworm` also floats across minor versions).                                                                                                                                                                                                                                                                                                                                                                                                              | Open                         | Pin `@sha256:` and add the `docker` ecosystem to Dependabot.                                                                                                                                                                                                                                                                                  |
+| LR-20 | Low      | `crates/astra-remote/src/transport.rs:209`                                                                     | **The streamed-desktop forward on `127.0.0.1:<port>` needs no login,** so other local processes can use it, and possibly web pages too if Selkies doesn't check `Origin`. Not confirmed.                                                                                                                                                                                                                                                                                                                  | Open (unconfirmed)           | A random password for each session, or an Origin check.                                                                                                                                                                                                                                                                                       |
+| LR-21 | Info     | `infra/gcp/outputs.tf:74`                                                                                      | `invite_link_base` used `?invite=`; the app and relay use `?astraInvite=`.                                                                                                                                                                                                                                                                                                                                                                                                                                   | Fixed                        | Output, comment and `infra/gcp/README.md` corrected.                                                                                                                                                                                                                                                                                          |
+| LR-22 | Info     | various                                                                                                        | Smaller items:<br>• MCP secret names keep 64 bits of the transport fingerprint (`mcp.rs:51`; matters once LR-01 is fixed);<br>• `remote_sign_in` accepts an `http://` server;<br>• two connections can race one pairing code (`pairing.rs:127`);<br>• the Android keystore password is passed on the command line (`release.yml:205`);<br>• web source maps are published (`vite.config.ts:13`);<br>• the relay's own HTML pages don't get `web.rs`'s headers;<br>• far-future HLC timestamps win last-writer-wins permanently. | Open                         | Hardening backlog.                                                                                                                                                                                                                                                                                                                            |
+
+### Launch readiness (not code)
+
+- **The landing page is down.** `https://astra.mindifyai.dev/` (the repository's homepage, and where `install.sh`
+  lives) answers `DEPLOYMENT_NOT_FOUND` from Vercel.
+- **`install.sh` isn't in this repository,** so it can't be reviewed. It should verify a checksum or signature,
+  use HTTPS only, and not just strip quarantine from an ad-hoc-signed app. Keeping it in the repository would let
+  CI and reviews cover it.
+- **The latest release (`0.1.2-alpha`) has only the Apple-silicon `.dmg`;** the README says so.
+- **Private vulnerability reporting is off,** so `SECURITY.md`'s link won't work until it's on: _Settings → Code
+  security → Private vulnerability reporting_.
+- **Deploy identity is unused.** WIF and the deployer service account have no workflow since `deploy-gcp.yml` was
+  removed. They're still scoped to this repository and `main`; remove them or keep them on purpose.
+
+## Status of earlier findings
+
+| ID    | Then        | Now                                                                                                    |
+| ----- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| SR-01 | High, fixed | Holds: Viorant keys go only to the allowlisted endpoint over HTTPS, with no redirects.                  |
+| SR-02 | Medium, fixed | Holds.                                                                                               |
+| SR-03 | High, open  | Now reachable in production through shared workspaces: **LR-01**.                                      |
+| SR-04 | Medium, fixed | Holds: `check_dev_auth` at startup, and a Terraform assertion.                                       |
+| SR-05 | Low, open   | Fixed: the limiter keys on the `X-Forwarded-For` entry `ASTRA_PROXY_HOPS` from the end; Terraform sets the hops. Confirm the header layout on the live deployment. |
+| SR-06 | Low, fixed  | Holds (`frame-ancestors 'none'` and `X-Frame-Options` from all three web servers).                     |
+| SR-07 | Low, partial | Fixed: every workflow defaults to `contents: read`; write scopes only on the jobs that need them.     |
+| SR-08 | Low, open   | Fixed here: **LR-09**.                                                                                 |
+| SR-09 | Low, fixed  | Holds (`cookie` 0.18.3).                                                                               |
+| SR-10 | Low, open   | Fixed: `curve25519-dalek` 5.1.0 in both lockfiles.                                                     |
+| SR-11 | Info        | Unchanged (unmaintained `chrono`, the D-Bus crates, `proc-macro-error`, `glib` 0.18).                   |
+| SR-12 | Low, accepted | Unchanged. The opener now also allows `https://*/v1/auth/clerk/begin*` and `https://*/v1/billing/begin*`; only the webview can call it. |
+| SR-13 | Low, accepted | Matters more with shared workspaces: **LR-13**.                                                     |
+| SR-14 | Medium, open | Partly fixed: **LR-14**.                                                                              |
+| SR-15 | Medium, open | Part of **LR-01**.                                                                                    |
+
+## Reviewed and found sound
+
+- **Stripe:**
+  - the webhook HMAC is checked over the raw body, in constant time, with a 300 s tolerance; replays change
+    nothing;
+  - a person is tied to a subscription only by relay-set metadata or a linked customer, and the price is checked;
+  - checkout and the portal act only for the caller, with allowlisted return URLs.
+- **Clerk:**
+  - RS256 is required before the key lookup, and `kid` is required;
+  - the issuer comes from config;
+  - `exp`, `nbf`, `iss`, `sts` and `azp` are checked;
+  - `sub` is restricted to a safe set of characters before it goes into a URL;
+  - JWKS refetches are throttled, and the desktop handoff accepts only loopback redirects.
+- **GitHub sign-in:**
+  - the signed state has its own audience, and the redirect is checked again at the callback;
+  - PKCE S256 is compared in constant time, and one-time codes are burned on a wrong verifier;
+  - session, state and invite tokens can't stand in for each other.
+- **Web serving and CORS:** `ServeDir` is safe from path traversal, and `/v1` never falls back to the web app.
+  CORS uses an explicit origin list, without credentials. Every `/v1` route is rate-limited, JSON bodies are
+  capped at 2 MB, and all SQL is parameterized.
+- **Remote access and pairing:**
+  - Noise XX is pinned by a conformance fixture, and nonces count per direction;
+  - both sides check the fingerprint before the third handshake message;
+  - pairing codes carry about 39 bits from the OS RNG, are single-use and expire after 10 minutes;
+  - the relay lets a person dial and accept only their own hosts, and spliced frames are binary only, up to
+    128 KiB.
+- **GPU and SSH hosts:**
+  - no shell is used, arguments are passed as vectors, and zone and instance names are validated;
+  - provider clients are HTTPS-only with no redirects, and keys go only in the Authorization header;
+  - for SSH, `--` comes before the destination, and the token travels on stdin or in the environment, never in
+    argv.
+- **File confinement:** desktop `files.rs` (symlinks and `.git` blocked), `Workspace::resolve`, the thermal
+  tool's root, and ACP `fs/*`.
+- **Web client:**
+  - the service worker skips `/v1/*`, non-GET and cross-origin requests;
+  - tokens never travel in URLs, and OAuth results are cleared from the address bar;
+  - telemetry has autocapture off, URLs scrubbed and person ids hashed;
+  - there's no `dangerouslySetInnerHTML`, `innerHTML`, `eval` or `new Function`.
+- **Infrastructure:**
+  - Cloud SQL has no public IP and requires TLS, and secrets live in Secret Manager;
+  - the service accounts are scoped tightly, and the build bucket blocks public access;
+  - Cloud Armor runs in the load-balancer setup, and `ASTRA_DEV_AUTH` is never set (asserted);
+  - the relay image is distroless and runs as non-root, and nginx is the unprivileged image.
+- **Workflows:** no `pull_request_target` or `workflow_run`, no `${{ github.event.* }}` in `run:`, no secrets
+  for fork PRs, no caches in release builds, and `persist-credentials: false` everywhere.
+
+## Changes made in this review
+
+- `Cargo.lock`, `apps/desktop/src-tauri/Cargo.lock`: LR-10 and the yanked crates.
+- `crates/astra-server/src/{ws.rs,workspaces.rs,lib.rs,main.rs}`, `crates/astra-server/tests/server.rs`:
+  - the hello deadline and message cap (LR-05);
+  - `ASTRA_DISABLE_INVITES` (LR-01 mitigation);
+  - tests for both.
+- `crates/astra-runtime/src/process.rs`, `crates/astra-llm/src/tools.rs`: `ASTRA_TOKEN` stripped from agent
+  processes (LR-06).
+- `crates/astra-runtime/src/{adapters/langgraph.rs,orchestrator.rs}`: no redirects (LR-14).
+- `crates/astra-node/src/noise.rs`: the key file is created owner-only (LR-15).
+- `.github/workflows/*.yml`, `.github/zizmor.yml`, `.github/dependabot.yml`: SHA pins (LR-09).
+- `.gitignore`, `.dockerignore`, `apps/web/Dockerfile.dockerignore`: LR-16.
+- `infra/gcp/{outputs.tf,relay.tf,README.md}`: LR-21.
+- Docs:
+  - this report;
+  - `SECURITY.md` (new);
+  - `docs/CONFIGURATION.md` (new: sign-in and billing configuration moved from the README, plus invites);
+  - the hello timeout and `invitesDisabled` in `docs/PROTOCOL.md`;
+  - the README.
+
+## Previous review (2026-12-01)
+
+
+**Date:** 2026-12-01 · **Baseline:** `0149c60` (adds the Viorant adapter) · **Branch:** `astra/run-a-complete-security-check-an`
+
+### Scope
 
 - **Runner nodes:** `crates/astra-runtime`, with a focus on the new Viorant adapter and on how agent configs are
   trusted. Also the desktop shell's key handling (`apps/desktop/src-tauri/src/{secrets,github}.rs`, the CSP and
@@ -17,7 +209,7 @@
 Out of scope: penetration testing of a live deployment, the iOS and Android builds, and third-party services
 (GitHub, Viorant).
 
-## Method
+### Method
 
 | Check                                | Tool                                                                                                                                                                     | Result                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
@@ -32,7 +224,7 @@ Out of scope: penetration testing of a live deployment, the iOS and Android buil
 Not run: `gitleaks`, `trivy`, `semgrep` and `tfsec`/`checkov` are not installed. Their checks were covered by hand
 (the secret patterns above and a manual Terraform review), but not by those rule sets.
 
-## Findings
+### Findings
 
 Severity: **High** means an attacker gains a secret or code execution · **Medium** means meaningful weakening that
 needs another condition · **Low** means hardening or hygiene · **Info** means no action needed.
@@ -55,7 +247,7 @@ needs another condition · **Low** means hardening or hygiene · **Info** means 
 | SR-14 | Medium   | `crates/astra-runtime/src/orchestrator.rs:1114`, `crates/astra-runtime/src/adapters/langgraph.rs:129` | **LangGraph agents let a member make your runner fetch any URL.** The agent check sends a GET to `{endpoint}/ok`, and a run POSTs to the endpoint, for whatever endpoint the agent entity holds, with redirects followed. No secret goes along, so this is server-side request forgery only (e.g. to `http://169.254.169.254/` or LAN services), the same class as SR-02.                                                                                                                                                                                                       | Open                  | An allowlist doesn't fit: LangGraph servers are legitimately local or self-hosted. Settle it with the SR-03 trust model (endpoints a node calls come from configs its owner wrote or approved). Meanwhile, turn redirects off in both clients.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | SR-15 | Medium   | `crates/astra-runtime/src/mcp.rs`, `crates/astra-runtime/src/adapters/acp.rs`                         | **Workspace MCP servers are another member-chosen command.** An `mcpServer` entity names a command (or URL) that ACP agents on a runner start or call, and any member can write one: the same exposure as SR-03, through a second entity. Its secrets are not exposed by an edit: each value is stored on the node under a name containing a SHA-256 fingerprint of the whole transport, so a changed command, argument, URL or variable no longer matches and the server is left out until the value is typed again; a secret header is only sent over `https` or to loopback. | Open                  | Settle with the SR-03 trust model (a node starts only what its owner wrote or approved); the transport fingerprint is already the thing an owner would approve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-## Reviewed and found sound
+### Reviewed and found sound
 
 - **JWT** (`auth.rs:68`): `HS256` pinned, `exp` and `sub` required, 30 s leeway. Session and OAuth-state tokens can't
   stand in for each other (the state token needs audience `astra-oauth-state`; there's a test for this).
@@ -82,7 +274,7 @@ needs another condition · **Low** means hardening or hygiene · **Info** means 
 - **Secrets:** nothing key-like in tracked files or history. Terraform state holds the generated database password
   and JWT secret, and the guide requires a private, versioned state bucket.
 
-## Changes made in this review
+### Changes made in this review
 
 - `crates/astra-runtime/src/adapters/viorant.rs`, `adapters/mod.rs`, `orchestrator.rs`, `tests/viorant.rs`: SR-01 and SR-02.
 - `packages/client/src/agentSecrets.ts`, `packages/app/src/screens/Connect.tsx`, `packages/client/test/agentSecrets.test.ts`, `packages/app/test/viorant.test.tsx`: endpoint validation in the UI.

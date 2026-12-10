@@ -24,3 +24,12 @@ tfplan
 *.tfplan.json
 terraform.tfvars
 backend.hcl
+*.auto.tfvars
+*.auto.tfvars.json
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc

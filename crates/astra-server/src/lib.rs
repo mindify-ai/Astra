@@ -67,6 +67,8 @@ pub struct ServerConfig {
     pub ping_interval: Duration,
     /// The built web app (`ASTRA_WEB_DIR`), served at `/` with the relay's own paths kept; `None` = API only.
     pub web_dir: Option<PathBuf>,
+    /// `ASTRA_DISABLE_INVITES`: refuse to create or accept workspace invites (existing members keep syncing).
+    pub disable_invites: bool,
 }
 
 impl Default for ServerConfig {
@@ -87,6 +89,7 @@ impl Default for ServerConfig {
             web_url: None,
             ping_interval: Duration::from_secs(25),
             web_dir: None,
+            disable_invites: false,
         }
     }
 }
