@@ -71,7 +71,7 @@ output "member_setup" {
     github_oauth_callback_url = "${local.relay_url}/v1/auth/redirect/callback"
     stripe_webhook_url        = "${local.relay_url}/v1/billing/webhook"
     stripe_webhook_events     = ["checkout.session.completed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed"]
-    invite_link_base          = "${local.web_url}/?invite="
+    invite_link_base          = "${local.web_url}/?astraInvite="
     billing_return_url        = "${local.web_url}/settings"
     clerk_allowed_origin      = local.web_url
     member_billing_enabled    = length(local.stripe_secrets) == 2 && var.stripe_pro_price_id != ""
