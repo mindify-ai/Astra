@@ -130,6 +130,9 @@ impl Supervised {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(cwd)
+            // astrad's relay session: a person-wide token that agents (and anything a repo or prompt talks them
+            // into running) must never see.
+            .env_remove("ASTRA_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

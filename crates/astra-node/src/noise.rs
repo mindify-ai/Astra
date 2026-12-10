@@ -80,16 +80,23 @@ pub fn load_or_create_key(path: &Path) -> Result<StaticKey, NoiseError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(
-        path,
-        format!(
-            "{}\n{}\n",
-            hex::encode(&key.private),
-            hex::encode(&key.public)
-        ),
-    )?;
+    let text = format!(
+        "{}\n{}\n",
+        hex::encode(&key.private),
+        hex::encode(&key.public)
+    );
+    // Created owner-only (0600) from the start, so the private key is never readable by others, even briefly.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(path)?, text.as_bytes())?;
+    #[cfg(unix)]
+    {
+        // A file left from before keeps its old mode with `create`: tighten it too.
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }

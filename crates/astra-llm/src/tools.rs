@@ -377,6 +377,8 @@ impl Toolset {
                 cmd.arg("-c")
                     .arg(command)
                     .current_dir(&cwd)
+                    // The runner's relay session token stays with the runner, never with the agent's commands.
+                    .env_remove("ASTRA_TOKEN")
                     .kill_on_drop(true)
                     .stdin(std::process::Stdio::null());
                 match tokio::time::timeout(self.command_timeout, cmd.output()).await {
