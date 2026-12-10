@@ -40,7 +40,7 @@ async fn start(config: ServerConfig) -> Server {
 fn dev_config() -> ServerConfig {
     ServerConfig {
         dev_auth: true,
-        jwt_secret: Some("test-secret".into()),
+        jwt_secret: Some("test-secret-at-least-32-bytes-long".into()),
         ..ServerConfig::default()
     }
 }
@@ -456,7 +456,7 @@ async fn http_endpoints() {
     );
 
     let prod = start(ServerConfig {
-        jwt_secret: Some("x".into()),
+        jwt_secret: Some("prod-test-secret-of-at-least-32-bytes".into()),
         allowed_origins: Some(vec!["https://app.example".into()]),
         ..ServerConfig::default()
     })
@@ -495,8 +495,31 @@ async fn http_endpoints() {
     assert_eq!(r.status(), 404);
     let (tx, rx) = watch::channel(false);
     assert!(matches!(
-        build_state(ServerConfig::default(), rx).await,
+        build_state(ServerConfig::default(), rx.clone()).await,
         Err(astra_server::StartupError::MissingJwtSecret)
+    ));
+    // A short secret could be guessed and every session forged: refused outside dev auth.
+    assert!(matches!(
+        build_state(
+            ServerConfig {
+                jwt_secret: Some("x".into()),
+                ..ServerConfig::default()
+            },
+            rx.clone()
+        )
+        .await,
+        Err(astra_server::StartupError::WeakJwtSecret)
+    ));
+    assert!(matches!(
+        build_state(
+            ServerConfig {
+                jwt_secret: Some(astra_server::DEV_JWT_SECRET.into()),
+                ..ServerConfig::default()
+            },
+            rx
+        )
+        .await,
+        Err(astra_server::StartupError::DevJwtSecretInProduction)
     ));
     drop(tx);
 }

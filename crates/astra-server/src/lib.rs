@@ -2,7 +2,8 @@
 //! presence relay and node registry. It never stores or runs agents and never sees agent keys.
 //!
 //! Runtime contract (env): `PORT` (default 8080) or `ASTRA_BIND`; `DATABASE_URL` (unset → in-memory);
-//! `ASTRA_DB_MAX_CONNECTIONS` (10); `ASTRA_JWT_SECRET` (required unless `ASTRA_DEV_AUTH=1`);
+//! `ASTRA_DB_MAX_CONNECTIONS` (10); `ASTRA_JWT_SECRET` (required unless `ASTRA_DEV_AUTH=1`; at least
+//! [`MIN_JWT_SECRET_BYTES`] bytes of random data, e.g. `openssl rand -base64 48`);
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
 //! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
 //! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_PORTAL_CONFIGURATION_ID`,
@@ -39,6 +40,10 @@ use crate::auth::{Directory, Jwt, JwtAuthorizer, Providers};
 
 /// Development JWT secret used only with `ASTRA_DEV_AUTH=1` and no `ASTRA_JWT_SECRET`.
 pub const DEV_JWT_SECRET: &str = "astra-dev-secret-do-not-use-in-production";
+
+/// The shortest `ASTRA_JWT_SECRET` the relay accepts: an HS256 key must be at least as long as the hash output,
+/// 256 bits (RFC 7518 §3.2). Anyone who guesses the secret can mint a session for any person.
+pub const MIN_JWT_SECRET_BYTES: usize = 32;
 
 /// Server configuration.
 #[derive(Debug, Clone)]
@@ -97,6 +102,12 @@ pub enum StartupError {
     #[error("ASTRA_JWT_SECRET is required (set ASTRA_DEV_AUTH=1 for local development)")]
     MissingJwtSecret,
     #[error(
+        "ASTRA_JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes of random data (e.g. `openssl rand -base64 48`)"
+    )]
+    WeakJwtSecret,
+    #[error("ASTRA_JWT_SECRET is the public development secret; generate a random one")]
+    DevJwtSecretInProduction,
+    #[error(
         "ASTRA_DEV_AUTH=1 is for local development only and is refused with {0}: it lets anyone mint a session"
     )]
     DevAuthInProduction(&'static str),
@@ -131,6 +142,25 @@ pub fn check_dev_auth(
     Ok(())
 }
 
+/// The secret sessions are signed with. Outside dev auth it must be set, at least [`MIN_JWT_SECRET_BYTES`] long
+/// and not the public [`DEV_JWT_SECRET`]: a short or known secret lets anyone forge a session. Dev auth without
+/// a secret falls back to [`DEV_JWT_SECRET`], which is safe only because dev auth already lets anyone sign in.
+pub fn jwt_secret(configured: Option<&str>, dev_auth: bool) -> Result<String, StartupError> {
+    match configured.filter(|s| !s.is_empty()) {
+        Some(s) if dev_auth => Ok(s.to_string()),
+        Some(DEV_JWT_SECRET) => Err(StartupError::DevJwtSecretInProduction),
+        Some(s) if s.len() < MIN_JWT_SECRET_BYTES => Err(StartupError::WeakJwtSecret),
+        Some(s) => Ok(s.to_string()),
+        None if dev_auth => {
+            tracing::warn!(
+                "ASTRA_DEV_AUTH=1 without ASTRA_JWT_SECRET: using the development secret"
+            );
+            Ok(DEV_JWT_SECRET.to_string())
+        }
+        None => Err(StartupError::MissingJwtSecret),
+    }
+}
+
 /// Shared handler state.
 #[derive(Clone)]
 pub struct AppState {
@@ -158,16 +188,7 @@ pub async fn build_state(
     config: ServerConfig,
     shutdown: watch::Receiver<bool>,
 ) -> Result<AppState, StartupError> {
-    let secret = match (&config.jwt_secret, config.dev_auth) {
-        (Some(s), _) if !s.is_empty() => s.clone(),
-        (_, true) => {
-            tracing::warn!(
-                "ASTRA_DEV_AUTH=1 without ASTRA_JWT_SECRET: using the development secret"
-            );
-            DEV_JWT_SECRET.to_string()
-        }
-        _ => return Err(StartupError::MissingJwtSecret),
-    };
+    let secret = jwt_secret(config.jwt_secret.as_deref(), config.dev_auth)?;
     let jwt = Jwt::new(secret.as_bytes())?;
     let (log, db, directory, billing): (
         Arc<dyn OpLog>,
@@ -343,6 +364,36 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jwt_secrets_must_be_long_and_not_the_dev_secret() {
+        let strong = "k".repeat(MIN_JWT_SECRET_BYTES);
+        assert_eq!(jwt_secret(Some(&strong), false).ok(), Some(strong.clone()));
+        let short = "k".repeat(MIN_JWT_SECRET_BYTES - 1);
+        assert!(matches!(
+            jwt_secret(Some(&short), false),
+            Err(StartupError::WeakJwtSecret)
+        ));
+        assert!(matches!(
+            jwt_secret(Some("x"), false),
+            Err(StartupError::WeakJwtSecret)
+        ));
+        assert!(matches!(
+            jwt_secret(Some(DEV_JWT_SECRET), false),
+            Err(StartupError::DevJwtSecretInProduction)
+        ));
+        assert!(matches!(
+            jwt_secret(None, false),
+            Err(StartupError::MissingJwtSecret)
+        ));
+        assert!(matches!(
+            jwt_secret(Some(""), false),
+            Err(StartupError::MissingJwtSecret)
+        ));
+        // Dev auth (refused in production by `check_dev_auth`) takes any secret, or falls back to the public one.
+        assert_eq!(jwt_secret(Some("x"), true).ok().as_deref(), Some("x"));
+        assert_eq!(jwt_secret(None, true).ok().as_deref(), Some(DEV_JWT_SECRET));
+    }
 
     #[test]
     fn dev_auth_is_refused_in_production() {

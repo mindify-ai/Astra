@@ -48,7 +48,7 @@ async fn relay(config: ServerConfig) -> Relay {
 fn dev_config() -> ServerConfig {
     ServerConfig {
         dev_auth: true,
-        jwt_secret: Some("test-secret".into()),
+        jwt_secret: Some("test-secret-at-least-32-bytes-long".into()),
         ..ServerConfig::default()
     }
 }
