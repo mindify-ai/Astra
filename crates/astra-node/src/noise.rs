@@ -66,40 +66,57 @@ pub fn generate_key() -> Result<StaticKey, NoiseError> {
     })
 }
 
-/// Load a key pair from `path` (hex `private\npublic`), creating it if missing.
-pub fn load_or_create_key(path: &Path) -> Result<StaticKey, NoiseError> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        let mut lines = text.lines();
-        if let (Some(a), Some(b)) = (lines.next(), lines.next())
-            && let (Ok(private), Ok(public)) = (hex::decode(a.trim()), hex::decode(b.trim()))
-        {
-            return Ok(StaticKey { private, public });
-        }
-    }
-    let key = generate_key()?;
+/// Writes `bytes` to `path` through a temporary file that only this user can read (`0600` on Unix) from the moment
+/// it is created, then renames it into place, so neither a half-written file nor a readable copy is ever there.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = format!(
-        "{}\n{}\n",
-        hex::encode(&key.private),
-        hex::encode(&key.public)
-    );
-    // Created owner-only (0600) from the start, so the private key is never readable by others, even briefly.
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    std::io::Write::write_all(&mut options.open(path)?, text.as_bytes())?;
-    #[cfg(unix)]
-    {
-        // A file left from before keeps its old mode with `create`: tighten it too.
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    let mut file = options.open(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(tmp, path)
+}
+
+/// Load a key pair from `path` (hex `private\npublic`), creating it if missing. A key file left readable by others
+/// (written before keys were created private) is made private again.
+pub fn load_or_create_key(path: &Path) -> Result<StaticKey, NoiseError> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let mut lines = text.lines();
+        if let (Some(a), Some(b)) = (lines.next(), lines.next())
+            && let (Ok(private), Ok(public)) = (hex::decode(a.trim()), hex::decode(b.trim()))
+            && private.len() == 32
+            && public.len() == 32
+        {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+            }
+            return Ok(StaticKey { private, public });
+        }
     }
+    let key = generate_key()?;
+    write_private(
+        path,
+        format!(
+            "{}\n{}\n",
+            hex::encode(&key.private),
+            hex::encode(&key.public)
+        )
+        .as_bytes(),
+    )?;
     Ok(key)
 }
 
@@ -224,6 +241,12 @@ pub async fn noise_transport<S>(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    // A pin that is not a whole SHA-256 fingerprint could match nothing, or (if empty) be compared loosely.
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(SyncError::Unauthorized(
+            "the paired fingerprint is not 64 hex digits".into(),
+        ));
+    }
     let mut hs = initiator(key).map_err(terr)?;
     ws.send(Message::Binary(hs_write(&mut hs).map_err(terr)?.into()))
         .await

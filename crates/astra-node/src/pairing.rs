@@ -51,16 +51,12 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
+/// Pairing files hold live one-time codes and the keys of paired devices: only this user may read them.
 fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?,
-    )?;
-    std::fs::rename(tmp, path)
+    noise::write_private(
+        path,
+        &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?,
+    )
 }
 
 /// Characters of a one-time code: no 0/O, 1/I/L or U.
@@ -259,6 +255,30 @@ mod tests {
         assert!(!f.is_paired(&[1, 2, 3]));
         let key = f.key().expect("key");
         assert_eq!(f.key().expect("key").public, key.public);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn key_and_codes_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tmp");
+        let f = LanFiles::new(dir.path());
+        f.key().expect("key");
+        f.create_code(60).expect("code");
+        for name in ["identity.key", "pairing.json"] {
+            let mode = std::fs::metadata(f.dir.join(name))
+                .expect("meta")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{name}");
+        }
+        // A key written readable by an older version is made private when it is next loaded.
+        let path = f.dir.join("identity.key");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let before = f.key().expect("key").public;
+        assert_eq!(f.key().expect("key").public, before, "the same key");
+        let mode = std::fs::metadata(&path).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
