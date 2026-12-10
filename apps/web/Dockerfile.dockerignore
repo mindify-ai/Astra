@@ -12,3 +12,6 @@
 **/dist
 **/test-results
 **/playwright-report
+# Never send local env files (Vite reads apps/web/.env*) into an image.
+**/.env
+**/.env.*

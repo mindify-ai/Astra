@@ -1160,6 +1160,7 @@ impl Orchestrator {
                 let url = format!("{}/ok", endpoint.trim_end_matches('/'));
                 match reqwest::Client::builder()
                     .timeout(Duration::from_secs(3))
+                    .redirect(reqwest::redirect::Policy::none())
                     .build()
                 {
                     Ok(http) => http

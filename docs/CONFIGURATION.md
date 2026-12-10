@@ -1,0 +1,71 @@
+# Configuring sign-in and billing
+
+How to configure accounts, sign-in and Astra Member billing on a relay you host. For the deployment itself, see
+[DEPLOY-GCP.md](DEPLOY-GCP.md) and [`infra/gcp/README.md`](../infra/gcp/README.md). Back to the [README](../README.md).
+
+## Web sign-in
+
+_Continue with GitHub_ takes you to GitHub's own sign-in page and back into the app, signed in (the redirect
+flow, run by the relay). When the relay has no client secret it falls back to the device flow: Astra shows a code
+and you approve it on GitHub. Either way no password or GitHub token ever reaches the browser. GitLab is hidden for
+now.
+
+| Variable (build time)        | Effect                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_ASTRA_RELAY_URL`       | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in.                                     |
+| `VITE_ASTRA_DEV_AUTH=1`      | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                                                           |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key: Astra accounts (SIGN UP / LOG IN) on the web, and the desktop's browser sign-in through it. Unset: GitHub only. |
+| `VITE_POSTHOG_KEY`           | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security.                           |
+| `VITE_POSTHOG_HOST`          | PostHog ingestion host. Default `https://us.i.posthog.com` (use `https://eu.i.posthog.com` for EU).                                    |
+
+- **Astra accounts (Clerk).** Build the web app with `VITE_CLERK_PUBLISHABLE_KEY` and start the relay with the
+  same `CLERK_PUBLISHABLE_KEY` (or `ASTRA_CLERK_ISSUER=<Frontend API URL>`). In Clerk, add the web app's origin as
+  an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
+  Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
+  through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
+- **Astra Member (Stripe, US$10 a month).** Syncing through the sync server, remote access and monitoring: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create a recurring
+  $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
+  `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
+  its old name). Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+  --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
+  - **Invoices.** Checkout asks for a billing address and an optional tax ID, so every payment's invoice is
+    complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →
+    Successful payments** (the receipt, with the invoice to download) and **Settings → Billing → Subscriptions and
+    emails → Send finalized invoices to customers** (plus failed-payment and expiring-card emails). The billing
+    portal (MANAGE BILLING) lists past invoices; give it a configuration with invoice history on. On an account
+    that sells other products, create one for Astra Member and start the relay with
+    `STRIPE_PORTAL_CONFIGURATION_ID=bpc_…` (Terraform: `stripe_portal_configuration_id`), so members aren't offered
+    the other products' plans.
+  - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
+    registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
+    Checkout fails if it is on before the tax settings are complete.
+- The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
+  - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
+  - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to
+    `https://<relay>/v1/auth/redirect/callback`. Set `ASTRA_PUBLIC_URL=https://<relay>` when the relay can't tell
+    its public address from the request. The secret stays on the relay.
+  - With Terraform these are `github_oauth_client_id` and `github_oauth_client_secret` (kept in Secret Manager).
+  - The relay only sends browsers back to `ASTRA_ALLOWED_ORIGINS` or a loopback address (the desktop app).
+  - If anything is wrong, sign-in says so and the relay logs it.
+- Add `?signin` to the demo URL to try the sign-in screen without a relay.
+- The desktop app has two separate sign-ins, and neither signs in to the other:
+  - **Sign in to sync** (Welcome, Settings, the app menu): your Astra account, on a sync server, by default
+    `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
+    _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
+    back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not
+    offered here. (Only a self-hosted server without Astra accounts falls back to GitHub through the relay.)
+  - **Continue with GitHub** (GitHub on this machine, to list and clone repositories): it talks to GitHub itself,
+    with the OAuth app client id built into `apps/desktop/src-tauri/src/github.rs` (override at build time with
+    `ASTRA_GITHUB_CLIENT_ID`; that app needs **Enable Device Flow** too). GitHub's redirect flow needs a client
+    secret, and none can ship in an app, so this route uses a code: GitHub opens with the code already copied, and
+    Astra comes back to the front once you approve. Then the Repo screen lists your GitHub repositories and clones
+    one into `~/Astra` in one click.
+
+## Workspace invites
+
+Teammates join a shared workspace through invite links (`POST /v1/invites`; see [PROTOCOL.md](PROTOCOL.md),
+"Workspaces"). Start the relay with `ASTRA_DISABLE_INVITES=1` to stop new invites from being made or accepted;
+people who already joined keep syncing. Until runner nodes only start agent and MCP server configurations their
+own person wrote (see [SECURITY-REVIEW.md](SECURITY-REVIEW.md), LR-01), invite only people you would let run
+commands on your computer.

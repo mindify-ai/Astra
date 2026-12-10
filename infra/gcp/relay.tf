@@ -115,7 +115,7 @@ resource "google_cloud_run_v2_service" "relay" {
         value = local.relay_url
       }
 
-      # Members: workspace invite links (<this>/?invite=…), and where Stripe Checkout and the billing portal return.
+      # Members: workspace invite links (<this>/?astraInvite=…), and where Stripe Checkout and the billing portal return.
       env {
         name  = "ASTRA_WEB_URL"
         value = local.web_url

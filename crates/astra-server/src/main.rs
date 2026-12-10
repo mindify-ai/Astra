@@ -115,6 +115,10 @@ struct Cli {
     /// Proxies that append to `X-Forwarded-For`: 1 for Cloud Run directly, 2 behind a Google load balancer.
     #[arg(long, env = "ASTRA_PROXY_HOPS", default_value_t = 1)]
     proxy_hops: usize,
+    /// Turns workspace invites off: `POST /v1/invites` and `/v1/invites/accept` answer 403 `invitesDisabled`.
+    /// Existing members keep syncing. Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`.
+    #[arg(long, env = "ASTRA_DISABLE_INVITES", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
+    disable_invites: bool,
     /// `json` for JSON logs (Cloud Logging).
     #[arg(long, env = "ASTRA_LOG_FORMAT")]
     log_format: Option<String>,
@@ -185,6 +189,7 @@ async fn main() -> anyhow::Result<()> {
         public_url: cli.public_url,
         web_url: cli.web_url.filter(|s| !s.is_empty()),
         web_dir: cli.web_dir.filter(|d| !d.as_os_str().is_empty()),
+        disable_invites: cli.disable_invites,
         ..ServerConfig::default()
     };
     let bind = config.bind;

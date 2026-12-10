@@ -128,8 +128,10 @@ impl AgentAdapter for LangGraphAdapter {
         let (ev_tx, ev_rx) = mpsc::unbounded_channel();
         let base = self.endpoint.trim_end_matches('/').to_string();
         let graph = self.graph.clone();
+        // The endpoint comes from a synced agent entity: never let it bounce the runner somewhere else.
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| AdapterError::Other(e.to_string()))?;
         tokio::spawn(async move {

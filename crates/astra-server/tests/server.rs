@@ -2194,3 +2194,59 @@ async fn invite_links_point_at_the_web_app() {
     let (status, v) = post(&s, "/v1/invites", None, json!({})).await;
     assert_eq!((status, v), (401, json!({"error": "unauthorized"})));
 }
+
+/// A socket that never says hello is closed as unauthorized once `HELLO_TIMEOUT` passes, so idle
+/// unauthenticated sockets can't pile up on the relay.
+#[tokio::test]
+async fn sockets_without_a_hello_are_closed() {
+    let s = start(dev_config()).await;
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let started = std::time::Instant::now();
+    let limit = astra_server::ws::HELLO_TIMEOUT + Duration::from_secs(5);
+    let code = loop {
+        match tokio::time::timeout(limit, sock.next()).await {
+            Ok(Some(Ok(Message::Close(c)))) => break c.map(|c| u16::from(c.code)),
+            Ok(Some(Ok(_))) => {}
+            other => panic!("expected a close frame, got {other:?}"),
+        }
+    };
+    assert_eq!(code, Some(astra_server::ws::CLOSE_UNAUTHORIZED));
+    assert!(started.elapsed() >= astra_server::ws::HELLO_TIMEOUT);
+    let _ = s.shutdown.send(true);
+}
+
+/// `ASTRA_DISABLE_INVITES` turns invites off: none can be made, and none made before can be accepted.
+#[tokio::test]
+async fn invites_can_be_turned_off() {
+    let on = start(dev_config()).await;
+    let alice = github_session(&on, "alice", "Alice Ng").await;
+    let alice_token = alice["token"].as_str().expect("token").to_string();
+    let (status, invite) = post(&on, "/v1/invites", Some(&alice_token), json!({})).await;
+    assert_eq!(status, 200, "{invite}");
+    let code = invite["code"].as_str().expect("code").to_string();
+    let _ = on.shutdown.send(true);
+
+    let off = start(ServerConfig {
+        disable_invites: true,
+        ..dev_config()
+    })
+    .await;
+    let alice = github_session(&off, "alice", "Alice Ng").await;
+    let bob = github_session(&off, "bob", "Bob Ray").await;
+    let alice_token = alice["token"].as_str().expect("token").to_string();
+    let bob_token = bob["token"].as_str().expect("token").to_string();
+    let disabled = json!({"error": "invitesDisabled"});
+    let made = post(&off, "/v1/invites", Some(&alice_token), json!({})).await;
+    assert_eq!(made, (403, disabled.clone()));
+    let accepted = post(
+        &off,
+        "/v1/invites/accept",
+        Some(&bob_token),
+        json!({"code": code}),
+    )
+    .await;
+    assert_eq!(accepted, (403, disabled));
+    let _ = off.shutdown.send(true);
+}
