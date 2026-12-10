@@ -16,6 +16,14 @@ pub const CLOSE_UNAUTHORIZED: u16 = 4401;
 /// Close code when the relay syncs only for Astra Members and the account is not one. The session is still good.
 pub const CLOSE_PRO_REQUIRED: u16 = 4402;
 
+/// Largest sync message the relay reads (tungstenite's default is 64 MiB). A push carries at most
+/// `PUSH_BATCH` ops, but a result's diff is unbounded, so this stays generous.
+pub const MAX_MESSAGE: usize = 32 * 1024 * 1024;
+
+/// How long a socket may stay open without a successful `hello`. Without it, idle unauthenticated sockets
+/// (kept alive by our own pings) could fill the relay's one instance.
+pub const HELLO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Upgrade handler.
 pub async fn sync_handler(
     ws: WebSocketUpgrade,
@@ -23,7 +31,9 @@ pub async fn sync_handler(
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let format = Format::from_query(q.get("format").map(String::as_str));
-    ws.on_upgrade(move |socket| serve_socket(socket, state, format))
+    ws.max_message_size(MAX_MESSAGE)
+        .max_frame_size(MAX_MESSAGE)
+        .on_upgrade(move |socket| serve_socket(socket, state, format))
 }
 
 fn encode(format: Format, frame: &ServerFrame) -> Option<Message> {
@@ -49,8 +59,16 @@ async fn serve_socket(mut socket: WebSocket, state: AppState, format: Format) {
     let mut shutdown = state.shutdown.clone();
     let mut ping = tokio::time::interval(state.config.ping_interval);
     ping.tick().await;
+    let hello_deadline = tokio::time::sleep(HELLO_TIMEOUT);
+    tokio::pin!(hello_deadline);
+    let mut greeted = false;
     loop {
         tokio::select! {
+            () = &mut hello_deadline, if !greeted => {
+                tracing::debug!("sync: no hello in time, closing");
+                close(&mut socket, CLOSE_UNAUTHORIZED, "hello timeout").await;
+                break;
+            }
             msg = socket.recv() => {
                 let frame: Result<ClientFrame, SyncError> = match msg {
                     Some(Ok(Message::Binary(b))) => codec::decode(format, &b),
@@ -59,7 +77,12 @@ async fn serve_socket(mut socket: WebSocket, state: AppState, format: Format) {
                     Some(Ok(_)) => continue,
                 };
                 let result = match frame {
-                    Ok(f) => hub.handle(conn, f).await,
+                    Ok(f) => {
+                        let is_hello = matches!(f, ClientFrame::Hello { .. });
+                        let r = hub.handle(conn, f).await;
+                        greeted |= is_hello && r.is_ok();
+                        r
+                    }
                     Err(e) => {
                         let _ = socket.send(encode(format, &ServerFrame::Error { message: e.to_string() }).unwrap_or(Message::Ping(Default::default()))).await;
                         Err(e)
