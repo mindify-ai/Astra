@@ -47,12 +47,15 @@ describe('Astra Member in Settings', () => {
     ...over,
   })
 
-  it('offers membership for $10 a month on the free plan', async () => {
+  it('offers membership for $10 a month, after a 7-day free trial, on the free plan', async () => {
     const b = billing()
     const { user } = mount(withPlan(null), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).getByText('Free')).toBeTruthy()
     expect(within(section).getByText('$10 a month (USD)')).toBeTruthy()
+    expect(within(section).getByText('7 days, for new members')).toBeTruthy()
+    expect(within(section).getByText(/7-day free trial/)).toBeTruthy()
+    expect(within(section).getByText(/Have a promotion code\? Add it on Stripe’s checkout page/)).toBeTruthy()
     expect(within(section).getByText(/^Remote access:/)).toBeTruthy()
     expect(within(section).getByText(/^Monitoring:/)).toBeTruthy()
     expect(within(section).queryByText(/Astra agent/)).toBeNull()
@@ -69,6 +72,7 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getByText('Renews')).toBeTruthy()
     expect(within(section).getByText(/Sync, remote access and monitoring are on/)).toBeTruthy()
     expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
+    expect(within(section).queryByText('Free trial')).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Manage billing' }))
     expect(b.manage).toHaveBeenCalledOnce()
   })
@@ -94,7 +98,7 @@ describe('Astra Member in Settings', () => {
     const { user } = mount(withPlan(null), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     await user.click(within(section).getByRole('button', { name: 'Become a member' }))
-    expect(await within(section).findByText(/payment page is open in your browser/)).toBeTruthy()
+    expect(await within(section).findByText(/checkout page is open in your browser/)).toBeTruthy()
   })
 
   it('thanks you on the way back from Stripe', async () => {

@@ -179,6 +179,8 @@ resource "google_cloud_run_v2_service" "relay" {
           STRIPE_PRO_PRICE_ID            = var.stripe_pro_price_id
           STRIPE_AUTOMATIC_TAX           = var.stripe_automatic_tax ? "true" : ""
           STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
+          # First-time members' free trial, only with Astra Member on (no Stripe settings at all otherwise).
+          STRIPE_TRIAL_DAYS = var.stripe_pro_price_id != "" ? tostring(var.stripe_trial_days) : ""
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }

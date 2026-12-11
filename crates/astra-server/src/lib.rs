@@ -6,7 +6,7 @@
 //! [`MIN_JWT_SECRET_BYTES`] bytes of random data, e.g. `openssl rand -base64 48`);
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
 //! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
-//! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_PORTAL_CONFIGURATION_ID`,
+//! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_TRIAL_DAYS`, `STRIPE_PORTAL_CONFIGURATION_ID`,
 //! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 

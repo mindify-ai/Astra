@@ -317,7 +317,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<PlanNote | null>(() =>
     billing?.returned === 'success'
-      ? { tone: 'success', text: 'Thanks! Your membership turns on as soon as Stripe confirms the payment.' }
+      ? { tone: 'success', text: 'Thanks! Your membership turns on as soon as Stripe confirms it.' }
       : billing?.returned === 'cancelled'
         ? { tone: 'idle', text: 'Checkout cancelled. Nothing was charged.' }
         : null,
@@ -336,7 +336,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
             tone: 'idle',
             text:
               action === 'upgrade'
-                ? 'Stripe’s payment page is open in your browser. Your membership turns on as soon as Stripe confirms the payment.'
+                ? 'Stripe’s checkout page is open in your browser. Your membership turns on as soon as Stripe confirms it.'
                 : 'Stripe’s billing page is open in your browser.',
           })
         }
@@ -361,7 +361,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       <p className="m-0 max-w-[640px] text-ink-muted">
         {member
           ? 'You are an Astra Member. Sync, remote access and monitoring are on for your account.'
-          : `Sync your workspace across devices and teammates, and reach and monitor your computers from anywhere, for ${price}, billed in US dollars through Stripe. Cancel any time. Astra on this machine, with your own agents and repositories, stays free.`}
+          : `Sync your workspace across devices and teammates, and reach and monitor your computers from anywhere, for ${price}, billed in US dollars through Stripe. New members start with a ${ASTRA_MEMBER.trialDays}-day free trial: nothing is charged until it ends, and you can cancel any time before. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
       </p>
       <ul className="m-0 flex max-w-[640px] list-disc flex-col gap-1 pl-5 text-ink-muted">
         {ASTRA_MEMBER.includes.map((line) => (
@@ -380,6 +380,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
             ),
           },
           { k: 'Price', v: `${price} (${ASTRA_MEMBER.currency})` },
+          ...(member ? [] : [{ k: 'Free trial', v: `${ASTRA_MEMBER.trialDays} days, for new members` }]),
           ...(member && plan?.renewsAt
             ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]
             : []),

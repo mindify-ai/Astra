@@ -76,7 +76,7 @@ describe('remote access on a computer', () => {
     expect(upgrade).toHaveBeenCalledOnce()
     // Not the detour through the web app.
     expect(openUrl).not.toHaveBeenCalled()
-    expect(await within(section).findByText(/payment page is open in your browser/)).toBeTruthy()
+    expect(await within(section).findByText(/checkout page is open in your browser/)).toBeTruthy()
   })
 
   it('says why when Stripe’s page could not be opened', async () => {
