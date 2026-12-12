@@ -402,7 +402,9 @@ The web demo carries sample documents under `documents/`.
   `clerk/begin` and a loopback one-time code with PKCE; the web page asks before handing a session to the app.
 - **Astra Member (Stripe).** US$10 a month, for syncing through the relay, remote access and monitoring. The relay refuses the sync socket for anyone else (`proRequired`). The relay alone holds
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (Secret Manager in `infra/gcp`), starts Checkout and the billing
-  portal, and verifies every webhook's signature. Card details stay with Stripe. Only the relay writes `plan`
+  portal, and verifies every webhook's signature. Stripe is the source of truth: when a non-member tries to sync,
+  the relay reads their subscriptions from Stripe, so a missed webhook cannot keep out someone who paid or is on
+  the free trial. Card details stay with Stripe. Only the relay writes `plan`
   entities: it refuses pushed ops that touch one.
 - **LAN pairing.** It uses a one-time code from a QR scan.
 - **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and

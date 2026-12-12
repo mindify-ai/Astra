@@ -19,7 +19,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use astra_protocol::PlanTier;
 use axum::Json;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -144,11 +143,7 @@ pub async fn allowed(state: &AppState, person: &str) -> Result<bool, String> {
     if !state.config.stripe.checkout_ready() {
         return Ok(true);
     }
-    Ok(state
-        .billing
-        .get(person)
-        .await?
-        .is_some_and(|s| s.tier == PlanTier::Pro))
+    crate::billing::member(state, person).await
 }
 
 /// The signed-in person when they may use remote access; otherwise the status and error code to answer.

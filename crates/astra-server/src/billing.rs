@@ -7,6 +7,10 @@
 //! - `POST /v1/billing/webhook` receives Stripe's events. Each one is checked against `STRIPE_WEBHOOK_SECRET`
 //!   (the `Stripe-Signature` HMAC, within five minutes), and the subscription's state is kept per person. Only
 //!   an event newer than the stored state changes it.
+//! - Stripe is the source of truth, and a webhook can be late, lost or refused (a wrong signing secret). So the
+//!   relay also asks Stripe itself ([`reconcile`]: the subscriptions tagged with the person) when someone who is
+//!   not a member on record tries to sync or starts Checkout, and when a member's period ended without news.
+//!   Someone who paid, or is on the free trial, syncs whether or not the webhook arrived.
 //! - When a person's tier changes, the relay puts their `plan` entity (actor `server`) into every workspace they
 //!   belong to; remote access is open to `pro`. Signing in puts it again, into that
 //!   workspace. Pushed ops that write a plan are rejected by the hub, so the relay is the only writer.
@@ -15,6 +19,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use astra_protocol::{Op, OpBody, Plan, PlanTier};
 use axum::Json;
@@ -157,6 +162,15 @@ impl Subscription {
     }
 }
 
+/// True when `stored` and `incoming` come from the same second and `incoming` would end a membership `stored`
+/// has. A subscription paid at Checkout is `incomplete` and then `active` within a second, and its `created`
+/// event can arrive after its `updated` one: the stale `incomplete` must not undo the payment.
+fn outranks(stored: &Subscription, incoming: &Subscription) -> bool {
+    stored.event_at == incoming.event_at
+        && stored.tier == PlanTier::Pro
+        && incoming.tier == PlanTier::Free
+}
+
 fn tier_str(t: PlanTier) -> &'static str {
     match t {
         PlanTier::Free => "free",
@@ -263,13 +277,15 @@ impl BillingStore {
         }
     }
 
-    /// Stores `sub` unless a newer event already set this person's state; true when it was stored.
+    /// Stores `sub` unless a newer event already set this person's state; true when it was stored. Stripe's
+    /// event times are whole seconds and events arrive in any order, so of two states from the same second the
+    /// member one stays (see [`outranks`]).
     pub async fn record(&self, sub: &Subscription) -> Result<bool, String> {
         match self {
             BillingStore::Memory(m) => {
                 let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
                 let current = m.get(&sub.person_id);
-                if current.is_some_and(|c| c.event_at > sub.event_at) {
+                if current.is_some_and(|c| c.event_at > sub.event_at || outranks(c, sub)) {
                     return Ok(false);
                 }
                 let mut next = sub.clone();
@@ -291,7 +307,9 @@ impl BillingStore {
                      cancel_at_period_end = excluded.cancel_at_period_end,
                      event_at = excluded.event_at,
                      updated_at = now()
-                 WHERE subscriptions.event_at <= excluded.event_at",
+                 WHERE subscriptions.event_at < excluded.event_at
+                    OR (subscriptions.event_at = excluded.event_at
+                        AND NOT (subscriptions.tier = 'pro' AND excluded.tier = 'free'))",
             )
             .bind(&sub.person_id)
             .bind(&sub.customer_id)
@@ -394,11 +412,13 @@ async fn stripe_post(
     Ok(body)
 }
 
-async fn stripe_get(state: &AppState, path: &str) -> Result<Value, String> {
+async fn stripe_get(state: &AppState, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
     let secret = state.config.stripe.secret().ok_or("not configured")?;
+    let url = format!("{}{path}", state.config.stripe.api_base);
+    let url = url::Url::parse_with_params(&url, query).map_err(|e| e.to_string())?;
     let res = state
         .http
-        .get(format!("{}{path}", state.config.stripe.api_base))
+        .get(url)
         .bearer_auth(secret)
         .send()
         .await
@@ -477,13 +497,21 @@ pub async fn checkout(
     if !return_allowed(&state, &headers, &req.return_url) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
     }
-    let current = match state.billing.get(&me).await {
+    let mut current = match state.billing.get(&me).await {
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "billing lookup failed");
             return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
         }
     };
+    // Not a member on record: ask Stripe before selling a second subscription. Someone whose payment the relay
+    // never heard of (a missed webhook) becomes a member here instead of paying again.
+    if !current.as_ref().is_some_and(|c| c.tier == PlanTier::Pro) {
+        match reconcile(&state, &me).await {
+            Ok(c) => current = c,
+            Err(e) => tracing::warn!(error = %e, "could not check Stripe before checkout"),
+        }
+    }
     if current.as_ref().is_some_and(|c| c.tier == PlanTier::Pro) {
         return error(StatusCode::CONFLICT, "alreadyPro");
     }
@@ -534,7 +562,11 @@ pub async fn checkout(
     }
     match stripe_post(&state, "/v1/checkout/sessions", &form).await {
         Ok(v) => match v["url"].as_str() {
-            Some(url) => Json(json!({"url": url})).into_response(),
+            Some(url) => {
+                // They are about to pay: look for the subscription often, in case the webhook doesn't come.
+                state.reconciler.expect(&me);
+                Json(json!({"url": url})).into_response()
+            }
             None => error(StatusCode::BAD_GATEWAY, "providerError"),
         },
         Err(e) => {
@@ -695,7 +727,7 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<(), String> {
             state.billing.link_customer(person, customer).await?;
             // The subscription events may arrive first or not at all yet: read it now to be sure.
             if let Some(sub) = object["subscription"].as_str() {
-                let sub = stripe_get(state, &format!("/v1/subscriptions/{sub}")).await?;
+                let sub = stripe_get(state, &format!("/v1/subscriptions/{sub}"), &[]).await?;
                 apply_subscription(state, &sub, at).await?;
             }
             Ok(())
@@ -777,17 +809,31 @@ async fn apply_subscription(state: &AppState, sub: &Value, at: i64) -> Result<()
     {
         return Ok(());
     }
-    if !state.billing.record(&next).await? {
+    apply_state(state, current, &next).await
+}
+
+/// Stores `next` as the person's state (unless something newer is stored) and tells their workspaces and
+/// connections. `current` is what was stored before.
+async fn apply_state(
+    state: &AppState,
+    current: Option<Subscription>,
+    next: &Subscription,
+) -> Result<(), String> {
+    let person = &next.person_id;
+    if !state.billing.record(next).await? {
         return Ok(());
+    }
+    if next.tier == PlanTier::Pro {
+        state.reconciler.settled(person);
     }
     let changed = current.is_none_or(|c| c.plan() != next.plan());
     if changed {
-        publish_plan(state, &next, None).await?;
+        publish_plan(state, next, None).await?;
     }
     // Syncing is part of the membership: when it ends, so do the person's open sync connections (their apps and
     // runner nodes), after the plan above has reached them. New ones are refused at `hello`.
     if next.tier == PlanTier::Free && state.config.stripe.checkout_ready() {
-        let closed = state.hub.disconnect_person(&person, "proRequired");
+        let closed = state.hub.disconnect_person(person, "proRequired");
         if closed > 0 {
             tracing::info!(
                 closed,
@@ -796,6 +842,204 @@ async fn apply_subscription(state: &AppState, sub: &Value, at: i64) -> Result<()
         }
     }
     Ok(())
+}
+
+// ------------------------------------------------------------------------------------- asking Stripe
+
+/// How often the relay asks Stripe about someone who has just been sent to Checkout.
+pub const EAGER_INTERVAL: Duration = Duration::from_secs(10);
+/// How long after Checkout was opened the relay keeps asking that often.
+pub const EAGER_WINDOW: Duration = Duration::from_secs(30 * 60);
+/// The first wait between asks for anyone else; it doubles each time, up to [`MAX_INTERVAL`].
+pub const MIN_INTERVAL: Duration = Duration::from_secs(60);
+/// The longest wait between asks about one person.
+pub const MAX_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// How long past the end of a member's period the relay waits for Stripe's renewal event before it asks.
+pub const RENEWAL_GRACE_SECS: i64 = 60 * 60;
+/// How long a sync `hello` waits for Stripe's answer; past it, the stored state decides.
+pub const RECONCILE_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct Pace {
+    next: Instant,
+    wait: Duration,
+    eager_until: Option<Instant>,
+}
+
+/// Paces [`reconcile`] per person, so apps that retry a refused `hello` don't turn into a stream of Stripe
+/// requests: someone just sent to Checkout is looked up every [`EAGER_INTERVAL`], anyone else once and then at
+/// doubling intervals. In process: after a restart everyone is looked up once more.
+#[derive(Default)]
+pub struct Reconciler {
+    people: Mutex<HashMap<String, Pace>>,
+}
+
+impl Reconciler {
+    /// The person was sent to Checkout: look them up at once, and often for a while.
+    pub fn expect(&self, person: &str) {
+        self.expect_at(person, Instant::now());
+    }
+
+    fn expect_at(&self, person: &str, now: Instant) {
+        if let Ok(mut people) = self.people.lock() {
+            people.insert(
+                person.to_string(),
+                Pace {
+                    next: now,
+                    wait: Duration::ZERO,
+                    eager_until: Some(now + EAGER_WINDOW),
+                },
+            );
+        }
+    }
+
+    /// The person is a member: nothing to pace until that ends.
+    pub fn settled(&self, person: &str) {
+        if let Ok(mut people) = self.people.lock() {
+            people.remove(person);
+        }
+    }
+
+    /// True when the person may be looked up now; the next time is then set.
+    pub fn due(&self, person: &str) -> bool {
+        self.due_at(person, Instant::now())
+    }
+
+    fn due_at(&self, person: &str, now: Instant) -> bool {
+        let Ok(mut people) = self.people.lock() else {
+            return false;
+        };
+        let pace = people.entry(person.to_string()).or_insert(Pace {
+            next: now,
+            wait: Duration::ZERO,
+            eager_until: None,
+        });
+        if now < pace.next {
+            return false;
+        }
+        pace.wait = if pace.eager_until.is_some_and(|until| now < until) {
+            EAGER_INTERVAL
+        } else {
+            (pace.wait * 2).clamp(MIN_INTERVAL, MAX_INTERVAL)
+        };
+        pace.next = now + pace.wait;
+        true
+    }
+}
+
+/// The state to keep for `person` out of all their subscriptions: a live membership if there is one (one that
+/// isn't ending first), otherwise the latest subscription, which is `free`. `None` when they have none.
+pub fn best_state(
+    person: &str,
+    subs: &[Value],
+    price: Option<&str>,
+    at: i64,
+) -> Option<Subscription> {
+    subs.iter()
+        // The search matches without regard to case; ids are exact.
+        .filter(|s| s["metadata"]["astra_person"].as_str() == Some(person))
+        .map(|s| {
+            let state = subscription_state(person, s, price, at);
+            let pro = state.tier == PlanTier::Pro;
+            let key = (
+                pro,
+                pro && !state.cancel_at_period_end,
+                s["created"].as_i64().unwrap_or(0),
+            );
+            (key, state)
+        })
+        .max_by_key(|(key, _)| *key)
+        .map(|(_, state)| state)
+}
+
+/// Reads the person's subscriptions from Stripe (those Checkout tagged with `metadata.astra_person`) and brings
+/// the stored state in line with them, as a webhook would have. Returns the state now on record.
+///
+/// Stripe's search can lag a new subscription by up to a minute, so a subscription it doesn't list never ends a
+/// membership on record: only a listed one that has ended does.
+pub async fn reconcile(state: &AppState, person: &str) -> Result<Option<Subscription>, String> {
+    let current = state.billing.get(person).await?;
+    let query = format!(
+        "metadata[\"astra_person\"]:\"{}\"",
+        person.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    let found = stripe_get(
+        state,
+        "/v1/subscriptions/search",
+        &[("query", query.as_str()), ("limit", "100")],
+    )
+    .await?;
+    let subs = found["data"]
+        .as_array()
+        .ok_or("Stripe's search answered without a list")?;
+    let now = chrono::Utc::now().timestamp();
+    let Some(next) = best_state(person, subs, state.config.stripe.price(), now) else {
+        return Ok(current);
+    };
+    if let Some(c) = &current {
+        if c.plan() == next.plan() && c.subscription_id == next.subscription_id {
+            return Ok(current);
+        }
+        let listed = |id: &Option<String>| {
+            id.as_deref()
+                .is_some_and(|id| subs.iter().any(|s| s["id"].as_str() == Some(id)))
+        };
+        if c.tier == PlanTier::Pro && next.tier == PlanTier::Free && !listed(&c.subscription_id) {
+            return Ok(current);
+        }
+    }
+    tracing::info!(
+        member = next.tier == PlanTier::Pro,
+        "billing: state taken from Stripe (no webhook had set it)"
+    );
+    apply_state(state, current, &next).await?;
+    state.billing.get(person).await
+}
+
+/// True when the stored state may be out of date: not a member (a payment the relay never heard of), or a
+/// member whose period ended more than [`RENEWAL_GRACE_SECS`] ago with no renewal or cancellation event.
+fn may_be_stale(current: Option<&Subscription>, now: i64) -> bool {
+    match current {
+        Some(c) if c.tier == PlanTier::Pro => c
+            .renews_at
+            .as_deref()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .is_some_and(|t| t.timestamp() + RENEWAL_GRACE_SECS < now),
+        _ => true,
+    }
+}
+
+/// Whether `person` is an Astra Member now. When the stored answer may be out of date (`may_be_stale`) and the
+/// person is due a look ([`Reconciler`]), Stripe is asked first; if it doesn't answer, the stored state decides.
+pub async fn member(state: &AppState, person: &str) -> Result<bool, String> {
+    let mut current = state.billing.get(person).await?;
+    if state.config.stripe.checkout_ready()
+        && may_be_stale(current.as_ref(), chrono::Utc::now().timestamp())
+        && state.reconciler.due(person)
+    {
+        match tokio::time::timeout(RECONCILE_TIMEOUT, reconcile(state, person)).await {
+            Ok(Ok(c)) => current = c,
+            Ok(Err(e)) => tracing::warn!(error = %e, "could not read subscriptions from Stripe"),
+            Err(_) => tracing::warn!("Stripe did not answer in time"),
+        }
+    }
+    Ok(current.is_some_and(|c| c.tier == PlanTier::Pro))
+}
+
+/// Before a sync `hello` is authorized: makes sure the membership on record is Stripe's, for the person the
+/// token names. The hub's authorizer then reads the store.
+pub async fn refresh_before_sync(state: &AppState, token: Option<&str>) {
+    if !state.config.stripe.checkout_ready() {
+        return;
+    }
+    let Some(person) = token
+        .and_then(|t| state.jwt.verify(t).ok())
+        .map(|claims| claims.sub)
+    else {
+        return;
+    };
+    if let Err(e) = member(state, &person).await {
+        tracing::error!(error = %e, "billing lookup failed");
+    }
 }
 
 /// Puts the person's plan into `workspace`, or into every workspace they belong to.
@@ -967,6 +1211,161 @@ mod tests {
             subscription_state("p-1", &trialing, Some("price_pro"), 5).tier,
             PlanTier::Pro
         );
+    }
+
+    fn stored(tier: PlanTier, event_at: i64) -> Subscription {
+        Subscription {
+            subscription_id: Some("sub_1".into()),
+            tier,
+            event_at,
+            ..Subscription::free("p-1")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stale_state_from_the_same_second_does_not_end_a_membership() {
+        let store = BillingStore::Memory(Mutex::new(HashMap::new()));
+        // Paid at Checkout: `updated` (active) arrives before `created` (incomplete), both from second 100.
+        assert!(
+            store
+                .record(&stored(PlanTier::Pro, 100))
+                .await
+                .expect("record")
+        );
+        assert!(
+            !store
+                .record(&stored(PlanTier::Free, 100))
+                .await
+                .expect("record")
+        );
+        let tier = |s: Option<Subscription>| s.map(|s| s.tier);
+        assert_eq!(
+            tier(store.get("p-1").await.expect("get")),
+            Some(PlanTier::Pro)
+        );
+        // The other order ends the same way, and a later second still ends the membership.
+        assert!(
+            store
+                .record(&stored(PlanTier::Pro, 100))
+                .await
+                .expect("record")
+        );
+        assert!(
+            !store
+                .record(&stored(PlanTier::Free, 99))
+                .await
+                .expect("record")
+        );
+        assert!(
+            store
+                .record(&stored(PlanTier::Free, 101))
+                .await
+                .expect("record")
+        );
+        assert_eq!(
+            tier(store.get("p-1").await.expect("get")),
+            Some(PlanTier::Free)
+        );
+        assert!(
+            store
+                .record(&stored(PlanTier::Pro, 101))
+                .await
+                .expect("record")
+        );
+    }
+
+    #[test]
+    fn the_best_of_a_persons_subscriptions_is_a_live_one() {
+        let sub = |id: &str, status: &str, created: i64, person: &str| {
+            json!({
+                "id": id, "customer": format!("cus_{id}"), "status": status, "created": created,
+                "cancel_at_period_end": false, "metadata": {"astra_person": person},
+                "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_767_225_600}]}
+            })
+        };
+        let best = |subs: &[Value]| best_state("p-1", subs, Some("price_pro"), 7);
+        assert_eq!(best(&[]), None);
+        // Three checkouts, one of them cancelled later: the trial still on is the membership.
+        let subs = [
+            sub("sub_a", "canceled", 30, "p-1"),
+            sub("sub_b", "trialing", 20, "p-1"),
+            sub("sub_c", "incomplete_expired", 10, "p-1"),
+        ];
+        let b = best(&subs).expect("state");
+        assert_eq!(b.tier, PlanTier::Pro);
+        assert_eq!(b.subscription_id.as_deref(), Some("sub_b"));
+        assert_eq!(b.customer_id.as_deref(), Some("cus_sub_b"));
+        assert_eq!(b.event_at, 7);
+        // None live: free, and the latest one is on record (they have had their trial).
+        let b = best(&[subs[2].clone(), subs[0].clone()]).expect("state");
+        assert_eq!(b.tier, PlanTier::Free);
+        assert_eq!(b.subscription_id.as_deref(), Some("sub_a"));
+        // A membership that isn't ending comes before one that is.
+        let mut ending = sub("sub_d", "active", 40, "p-1");
+        ending["cancel_at_period_end"] = json!(true);
+        let b = best(&[ending, subs[1].clone()]).expect("state");
+        assert_eq!(b.subscription_id.as_deref(), Some("sub_b"));
+        // Someone else's subscription (the search ignores case) is not this person's.
+        assert_eq!(best(&[sub("sub_e", "active", 50, "P-1")]), None);
+    }
+
+    #[test]
+    fn stripe_is_asked_often_after_checkout_and_rarely_otherwise() {
+        let r = Reconciler::default();
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        // Someone refused for the first time: looked up at once, then after 1, 2, 4… minutes.
+        assert!(r.due_at("p-1", t0));
+        assert!(!r.due_at("p-1", t0 + secs(59)));
+        assert!(r.due_at("p-1", t0 + secs(60)));
+        assert!(!r.due_at("p-1", t0 + secs(60 + 119)));
+        assert!(r.due_at("p-1", t0 + secs(60 + 120)));
+        // The wait never passes the longest one.
+        let mut t = t0 + secs(180);
+        for _ in 0..20 {
+            t += MAX_INTERVAL;
+            assert!(r.due_at("p-1", t));
+        }
+        assert!(!r.due_at("p-1", t + MAX_INTERVAL - secs(1)));
+        // Sent to Checkout: at once, then every ten seconds for half an hour, then rarely again.
+        r.expect_at("p-1", t);
+        assert!(r.due_at("p-1", t));
+        assert!(!r.due_at("p-1", t + secs(9)));
+        assert!(r.due_at("p-1", t + secs(10)));
+        assert!(r.due_at("p-1", t + secs(20)));
+        let later = t + EAGER_WINDOW;
+        assert!(r.due_at("p-1", later));
+        assert!(!r.due_at("p-1", later + secs(59)));
+        // Other people are paced on their own, and a member starts afresh.
+        assert!(r.due_at("p-2", later));
+        r.settled("p-1");
+        assert!(r.due_at("p-1", later + secs(1)));
+    }
+
+    #[test]
+    fn only_a_state_that_may_be_out_of_date_is_checked() {
+        let now = 1_767_225_600; // 2026-01-01T00:00:00Z
+        assert!(may_be_stale(None, now));
+        assert!(may_be_stale(Some(&stored(PlanTier::Free, 5)), now));
+        let member = |renews_at: Option<&str>| Subscription {
+            renews_at: renews_at.map(str::to_string),
+            ..stored(PlanTier::Pro, 5)
+        };
+        // A member within their period, or just past it while Stripe renews: the stored state stands.
+        assert!(!may_be_stale(
+            Some(&member(Some("2026-01-08T00:00:00Z"))),
+            now
+        ));
+        assert!(!may_be_stale(
+            Some(&member(Some("2025-12-31T23:30:00Z"))),
+            now
+        ));
+        assert!(!may_be_stale(Some(&member(None)), now));
+        // Their period ended hours ago and nothing came: ask.
+        assert!(may_be_stale(
+            Some(&member(Some("2025-12-31T22:00:00Z"))),
+            now
+        ));
     }
 
     #[test]

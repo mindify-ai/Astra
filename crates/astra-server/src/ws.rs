@@ -79,6 +79,10 @@ async fn serve_socket(mut socket: WebSocket, state: AppState, format: Format) {
                 let result = match frame {
                     Ok(f) => {
                         let is_hello = matches!(f, ClientFrame::Hello { .. });
+                        if let ClientFrame::Hello { token, .. } = &f {
+                            // Someone who paid syncs even when Stripe's webhook never reached the relay.
+                            crate::billing::refresh_before_sync(&state, token.as_deref()).await;
+                        }
                         let r = hub.handle(conn, f).await;
                         greeted |= is_hello && r.is_ok();
                         r
