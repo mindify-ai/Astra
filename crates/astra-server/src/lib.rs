@@ -182,6 +182,8 @@ pub struct AppState {
     pub clerk_keys: Arc<clerk::ClerkKeys>,
     /// Who subscribed to Astra Member.
     pub billing: Arc<billing::BillingStore>,
+    /// Paces asking Stripe about people whose stored membership may be out of date.
+    pub reconciler: Arc<billing::Reconciler>,
     /// Computers offering remote access, and phones dialing them (in process).
     pub remote: Arc<remote::RemoteRegistry>,
 }
@@ -253,6 +255,7 @@ pub async fn build_state(
         oauth: Arc::new(auth::PendingCodes::default()),
         clerk_keys: Arc::new(clerk::ClerkKeys::default()),
         billing,
+        reconciler: Arc::new(billing::Reconciler::default()),
         remote: Arc::new(remote::RemoteRegistry::default()),
     })
 }
