@@ -154,6 +154,7 @@ name = "astra-desktop"
 version = "0.2.0"
 dependencies = [
  "astra-gpu",
+ "astra-latex",
  "astra-node",
  "astra-protocol",
  "astra-remote",
@@ -185,6 +186,14 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "which",
+]
+
+[[package]]
+name = "astra-latex"
+version = "0.2.0"
+dependencies = [
+ "nix 0.32.0",
+ "serde",
 ]
 
 [[package]]

@@ -941,8 +941,18 @@ describe('previews in the editor', () => {
   it('keeps ordinary files as code', async () => {
     mount()
     const user = userEvent.setup()
+    await open(user, 'writing', 'refs.bib')
+    expect(await screen.findByLabelText('Contents of writing/refs.bib')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'PREVIEW' })).toBeNull()
+  })
+
+  it('keeps the source of a Markdown file open, with its page beside it', async () => {
+    mount()
+    const user = userEvent.setup()
     await open(user, 'hardware', 'README.md')
     expect(await screen.findByLabelText('Contents of hardware/README.md')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'PREVIEW' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'SPLIT' }).getAttribute('aria-pressed')).toBe('true')
+    const page = await screen.findByRole('document', { name: 'README.md, rendered' }, { timeout: 15_000 })
+    expect(within(page).getByRole('heading', { name: 'Hardware' })).toBeTruthy()
   })
 })

@@ -24,6 +24,7 @@ export {
 } from './github'
 export * from './gpu'
 export * from './hlc'
+export type { LatexBuild, LatexDiagnostic, LatexEngine, LatexHost } from './latex'
 export * from './mcp'
 export { MockClient, type MockOptions } from './mock'
 export * from './policy'
@@ -64,6 +65,7 @@ export {
   tauriBilling,
   tauriFiles,
   tauriGit,
+  tauriLatex,
   tauriLoopback,
   tauriTerminal,
   tauriWorkspaces,

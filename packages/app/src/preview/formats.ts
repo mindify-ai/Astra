@@ -225,3 +225,13 @@ export function utf8Text(bytes: Uint8Array): string | null {
     return null
   }
 }
+
+/** Files that are written to be read: the editor shows them rendered, live, beside their source. */
+export type ProseKind = 'markdown' | 'latex'
+
+export function proseKind(path: string): ProseKind | null {
+  const ext = extensionOf(path)
+  if (ext === 'md' || ext === 'markdown') return 'markdown'
+  if (ext === 'tex' || ext === 'ltx' || ext === 'latex') return 'latex'
+  return null
+}

@@ -5,6 +5,7 @@ members = [
   "crates/astra-store",
   "crates/astra-sync",
   "crates/astra-biosim",
+  "crates/astra-latex",
   "crates/astra-llm",
   "crates/astra-runtime",
   "crates/astra-node",

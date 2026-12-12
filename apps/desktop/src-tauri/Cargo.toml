@@ -41,6 +41,8 @@ astra-node = { path = "../../../crates/astra-node", features = ["runtime", "keyr
 astra-remote = { path = "../../../crates/astra-remote" }
 # Cloud GPU machines rented as runner nodes (desktop only).
 astra-gpu = { path = "../../../crates/astra-gpu" }
+# Compiling LaTeX for the code editor with the TeX engine on this machine (desktop only).
+astra-latex = { path = "../../../crates/astra-latex" }
 # The in-app terminal (desktop only).
 portable-pty = "0.9.0"
 # The GitHub token for listing and cloning your repositories (OS keychain; same version as the runtime's).

@@ -20,6 +20,8 @@ mod git;
 mod github;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod gpu;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod latex;
 mod loopback;
 mod remote_access;
 mod secrets;
@@ -945,6 +947,12 @@ pub fn run() {
             gpu::gpu_launch,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_terminate,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            latex::latex_engines,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            latex::latex_compile,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            latex::latex_pdf,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             desktop::desktop_open,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

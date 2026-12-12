@@ -206,6 +206,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-latex"
+version = "0.2.0"
+dependencies = [
+ "nix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "astra-llm"
 version = "0.2.0"
 dependencies = [

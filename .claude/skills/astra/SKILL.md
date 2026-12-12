@@ -30,6 +30,7 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
 | `crates/astra-remote` · `astra-gpu`             | SSH hosts as runner nodes; cloud GPU machines to rent (Lambda, Glows.AI, `gcloud`)              | Desktop only; a rented GPU becomes an SSH host                    |
 | `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
+| `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                             | Desktop only; shell escape off, builds outside the repository     |
 | `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           |                                                                   |
 | `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build       | See `docs/THERMAL.md`; native and wasm must agree                 |
 | `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                       | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
@@ -164,6 +165,14 @@ dirty state and undo, so a view never keeps its own copy. Markup from a file goe
 `Rich.tsx`, never `dangerouslySetInnerHTML`, and nothing in a file is fetched or run. Heavy code (pdf.js) stays
 behind `lazy()` or a dynamic import, with its assets bundled, not on a CDN. Add a sample to `docs/samples/` and
 tests to `packages/app/test/documents.test.tsx`, including a save that is opened again.
+
+**Markdown and LaTeX preview.** The live page beside the source lives in `packages/app/src/preview/prose/`:
+`latex.ts` (pure parser: text in, `TexDoc` out) with `LatexDocument.tsx` and `exportHtml.ts` drawing the same
+model, and the Markdown pipeline in `MarkdownDocument.tsx` / `markdownHtml.ts`. A new LaTeX command or
+environment goes in the parser with a case in `packages/app/test/prose.test.tsx`; anything a view shows the
+HTML export must show too. Math goes through `math.tsx` (KaTeX with `trust` off), pictures are `data:` URLs
+from `usePictures`, and nothing from a file is fetched or injected as markup. Compiling goes through
+`host.latex` (`crates/astra-latex`): keep shell escape off and writes outside the repository.
 
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface

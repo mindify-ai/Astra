@@ -15,6 +15,7 @@ import {
   tauriGit,
   tauriGithub,
   tauriGpu,
+  tauriLatex,
   tauriLoopback,
   tauriRemoteAccess,
   tauriSsh,
@@ -153,6 +154,7 @@ function startNode() {
               workspaces: signedIn ? tauriWorkspaces : undefined,
               terminal: desktop ? tauriTerminal : undefined,
               files: desktop ? tauriFiles : undefined,
+              latex: desktop ? tauriLatex : undefined,
               git: desktop ? tauriGit : undefined,
               // Agent keys (a Viorant run key) go to this machine's keychain; phones run no agents.
               agentSecrets: desktop ? tauriAgentSecrets : undefined,
