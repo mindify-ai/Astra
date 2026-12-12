@@ -1,4 +1,11 @@
-import { type FileEntry, type FilesHost, type MemoryFile, memoryFiles, type State } from '@astra/client'
+import {
+  type FileEntry,
+  type FilesHost,
+  type LatexHost,
+  type MemoryFile,
+  memoryFiles,
+  type State,
+} from '@astra/client'
 import {
   buttonClass,
   ChevronLeftIcon,
@@ -36,10 +43,13 @@ import {
   opensAsPreview,
   previewKind,
   previewLabel,
+  proseKind,
   readOnlyLabel,
   utf8Text,
 } from '../preview/formats'
 import { Preview } from '../preview/Preview'
+import { downloadFile } from '../preview/prose/download'
+import type { ExportResult, ProseExport } from '../preview/prose/ProsePane'
 import { sampleBinaryFiles, sampleFiles } from '../preview/samples'
 import { isCadFile, offerCad } from '../shared/cadImport'
 import {
@@ -50,6 +60,7 @@ import {
   nextChange,
   previousChange,
 } from '../shared/codeEditor'
+import { setLatexHints } from '../shared/latexLanguage'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { LayoutMenu, Workbench } from '../shell/Workbench'
 
@@ -57,6 +68,13 @@ import { LayoutMenu, Workbench } from '../shell/Workbench'
 const DocumentView = lazy(() =>
   import('../preview/docs/DocumentView').then((m) => ({ default: m.DocumentView })),
 )
+
+// The Markdown and LaTeX preview (and KaTeX with it) loads the first time such a file is open beside it.
+const ProsePane = lazy(() => import('../preview/prose/ProsePane'))
+
+/** How a Markdown or LaTeX file shows: its source, its source beside the rendered page, or the page alone. */
+type ProseMode = 'code' | 'split' | 'preview'
+const PROSE_MODES: readonly ProseMode[] = ['code', 'split', 'preview']
 
 const readPref = (key: string) => {
   try {
@@ -174,7 +192,16 @@ export function Editor() {
       </Empty>
     )
   } else if (host.files && repo.path) {
-    body = <Workspace key={repo.id} files={host.files} root={repo.path} repoName={repo.name} demo={false} />
+    body = (
+      <Workspace
+        key={repo.id}
+        files={host.files}
+        root={repo.path}
+        repoName={repo.name}
+        latex={host.latex}
+        demo={false}
+      />
+    )
   } else if (host.files) {
     body = (
       <Empty title="This repository has no local folder." action>
@@ -265,11 +292,14 @@ function Workspace({
   files,
   root,
   repoName,
+  latex,
   demo,
 }: {
   files: FilesHost
   root: string
   repoName: string
+  /** A TeX engine on this machine, to compile LaTeX with. */
+  latex?: LatexHost
   demo: boolean
 }) {
   const navigate = useNavigate()
@@ -299,6 +329,26 @@ function Workspace({
     max: 560,
     axis: 'x',
   })
+  const [proseMode, setProseMode] = useState<ProseMode>(() => {
+    const kept = readPref('astra.editor.prose') as ProseMode | null
+    return kept && PROSE_MODES.includes(kept) ? kept : 'split'
+  })
+  const chooseProse = (mode: ProseMode) => {
+    setProseMode(mode)
+    writePref('astra.editor.prose', mode)
+  }
+  const [proseWidth, proseHandle] = useResizable({
+    storageKey: 'astra.size.editor.prose',
+    initial: 560,
+    min: 320,
+    max: 1400,
+    axis: 'x',
+    invert: true,
+  })
+  /** Moves each time a file is saved: previews read the files they draw on again, and LaTeX compiles. */
+  const [epoch, setEpoch] = useState(0)
+  /** A line to show in a file's editor, asked for by a preview or a problem list. */
+  const [reveal, setReveal] = useState<{ path: string; line: number } | null>(null)
   const requested = useRef(new Set<string>())
   const docsRef = useRef(docs)
   docsRef.current = docs
@@ -410,12 +460,12 @@ function Workspace({
   }
 
   const save = useCallback(
-    async (path: string) => {
+    async (path: string): Promise<boolean> => {
       const doc = docsRef.current.find((d) => d.path === path)
       // A binary file that is only drawn has no text: saving would replace it with an empty file.
-      if (doc?.status !== 'ready' || doc.saving || doc.bytes) return
+      if (doc?.status !== 'ready' || doc.saving || doc.bytes) return false
       const { text, model } = doc
-      if (model && (model.readOnly || model === doc.savedModel)) return
+      if (model && (model.readOnly || model === doc.savedModel)) return false
       patchDoc(path, { saving: true, saveError: null })
       try {
         if (model) {
@@ -440,11 +490,54 @@ function Workspace({
           await files.write(root, path, text)
           patchDoc(path, { saving: false, saved: text })
         }
+        setEpoch((n) => n + 1)
+        return true
       } catch (err) {
         patchDoc(path, { saving: false, saveError: message(err) })
+        return false
       }
     },
     [files, root, patchDoc],
+  )
+
+  /** Lists a folder again without clearing it first, after something was written into it. */
+  const refreshDir = useCallback(
+    (dir: string) => {
+      if (!requested.current.has(dir)) return
+      files.list(root, dir).then(
+        (entries) => setDirs((d) => ({ ...d, [dir]: { status: 'ready', entries } })),
+        () => {},
+      )
+    },
+    [files, root],
+  )
+
+  /**
+   * A preview made a file to keep (a page, a PDF). On disk it goes beside its source, asking before it
+   * replaces anything; the demo's files live in the tab, so there it is handed to the browser to download.
+   */
+  const exportFile = useCallback(
+    async (file: ProseExport, replace: boolean): Promise<ExportResult> => {
+      const binary = typeof file.data !== 'string'
+      if (demo || (binary && !files.writeBytes)) {
+        return downloadFile(baseName(file.path), file.data, file.type)
+          ? { status: 'saved', where: baseName(file.path), downloaded: true }
+          : { status: 'failed', error: 'This window can’t save files.' }
+      }
+      try {
+        const dir = parentOf(file.path)
+        if (!replace && (await files.list(root, dir)).some((e) => e.path === file.path)) {
+          return { status: 'exists' }
+        }
+        if (typeof file.data === 'string') await files.write(root, file.path, file.data)
+        else await files.writeBytes?.(root, file.path, file.data)
+        refreshDir(dir)
+        return { status: 'saved', where: file.path, downloaded: false }
+      } catch (err) {
+        return { status: 'failed', error: message(err) }
+      }
+    },
+    [demo, files, root, refreshDir],
   )
 
   /** A document view reported an edit: keep the model it replaces, so the edit can be undone. */
@@ -486,6 +579,27 @@ function Workspace({
   const doc = docs.find((d) => d.path === active) ?? null
   const previewable = doc && !doc.model ? previewKind(doc.path) !== null : false
   const previewing = previewable && (doc?.preview === true || doc?.bytes !== undefined)
+  // Markdown and LaTeX: the source, with the rendered page beside it.
+  const prose =
+    doc?.status === 'ready' && !doc.model && !doc.bytes && !previewable ? proseKind(doc.path) : null
+
+  /** Opens a file as it is on disk now, dropping an unedited tab that shows an older copy. */
+  const openFresh = (path: string) => {
+    const open = docsRef.current.find((d) => d.path === path)
+    if (open && !isDirty(open)) {
+      docsRef.current = docsRef.current.filter((d) => d.path !== path)
+      setDocs(docsRef.current)
+      states.delete(path)
+    }
+    openFile(path)
+  }
+  const jumpTo = (line: number, file: string | null) => {
+    const path = file ?? active
+    if (!path) return
+    if (proseMode === 'preview') chooseProse('split')
+    if (path !== active) openFile(path)
+    setReveal({ path, line })
+  }
   const setPreviewing = (on: boolean) => {
     if (doc) patchDoc(doc.path, { preview: on })
   }
@@ -536,6 +650,33 @@ function Workspace({
     return () => window.removeEventListener('keydown', onKey)
   }, [active, save, stepModel])
 
+  const codeEditor = (doc: Doc) => (
+    <CodeEditor
+      key={doc.path}
+      path={doc.path}
+      text={doc.text}
+      original={showDiff ? (doc.base ?? doc.saved) : null}
+      states={states}
+      viewRef={view}
+      onDiff={(d) => {
+        setDiff(d)
+        const path = doc.path
+        setChanged((c) => {
+          const was = c[path]
+          if (was?.added === d?.added && was?.removed === d?.removed && path in c) return c
+          return { ...c, [path]: d }
+        })
+      }}
+      onChange={(text) => {
+        setArmedClose(null)
+        patchDoc(doc.path, { text })
+      }}
+      onCursor={setCursor}
+      reveal={reveal?.path === doc.path ? reveal.line : null}
+      onRevealed={() => setReveal(null)}
+    />
+  )
+
   const rootDir = dirs['']
   return (
     <main className="flex min-h-0 min-w-0 grow">
@@ -580,8 +721,8 @@ function Workspace({
             <SpecStatus tone="needsYou">DEMO FILES · CHANGES STAY IN THIS TAB</SpecStatus>
             <span className="text-body-sm text-ink-muted">
               Built from this repository's mission results, with sample CAD and EDA files under hardware/,
-              office documents under documents/ and variant files under genomics/. Nothing is written to disk;
-              reloading discards edits.
+              office documents under documents/, variant files under genomics/ and a LaTeX paper with Markdown
+              notes under writing/. Nothing is written to disk; reloading discards edits.
             </span>
           </div>
         ) : null}
@@ -704,38 +845,59 @@ function Workspace({
                   : undefined
               }
             />
+          ) : prose ? (
+            <div className="flex min-h-0 min-w-0 grow">
+              {proseMode !== 'preview' ? (
+                <div className="flex min-h-0 min-w-0 grow basis-0">{codeEditor(doc)}</div>
+              ) : null}
+              {proseMode !== 'code' ? (
+                <div
+                  style={proseMode === 'split' ? { width: proseWidth } : undefined}
+                  className={cx(
+                    'relative flex min-h-0 min-w-0',
+                    proseMode === 'split' ? 'max-w-[60%] shrink-0 border-l border-line' : 'grow',
+                  )}
+                >
+                  {proseMode === 'split' ? <ResizeHandle {...proseHandle} label="Resize preview" /> : null}
+                  <Suspense
+                    fallback={
+                      <p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Opening the preview…</p>
+                    }
+                  >
+                    <ProsePane
+                      key={doc.path}
+                      kind={prose}
+                      path={doc.path}
+                      text={doc.text}
+                      dirty={isDirty(doc)}
+                      files={files}
+                      root={root}
+                      latex={demo ? undefined : latex}
+                      epoch={epoch}
+                      line={cursor.line}
+                      onJump={jumpTo}
+                      onSave={() => save(doc.path)}
+                      onExport={exportFile}
+                      onOpen={openFresh}
+                      onHints={(hints) => setLatexHints(doc.path, hints)}
+                    />
+                  </Suspense>
+                </div>
+              ) : null}
+            </div>
           ) : (
-            <CodeEditor
-              key={doc.path}
-              path={doc.path}
-              text={doc.text}
-              original={showDiff ? (doc.base ?? doc.saved) : null}
-              states={states}
-              viewRef={view}
-              onDiff={(d) => {
-                setDiff(d)
-                const path = doc.path
-                setChanged((c) => {
-                  const was = c[path]
-                  if (was?.added === d?.added && was?.removed === d?.removed && path in c) return c
-                  return { ...c, [path]: d }
-                })
-              }}
-              onChange={(text) => {
-                setArmedClose(null)
-                patchDoc(doc.path, { text })
-              }}
-              onCursor={setCursor}
-            />
+            codeEditor(doc)
           )}
         </div>
         <StatusBar
           doc={doc}
           cursor={cursor}
-          diff={showDiff && !previewing && !doc?.model ? diff : null}
+          diff={showDiff && !previewing && !doc?.model && !(prose && proseMode === 'preview') ? diff : null}
           showDiff={showDiff}
           preview={previewable ? previewing : null}
           onPreview={setPreviewing}
+          prose={prose ? proseMode : null}
+          onProse={chooseProse}
           committed={doc?.base != null}
           onToggleDiff={toggleDiff}
           onPreviousChange={() => stepChange(previousChange)}
@@ -945,6 +1107,8 @@ function StatusBar({
   showDiff,
   preview,
   onPreview,
+  prose,
+  onProse,
   committed,
   onToggleDiff,
   onPreviousChange,
@@ -957,6 +1121,9 @@ function StatusBar({
   /** Whether a CAD or EDA file shows as its drawing; null when the file is only code. */
   preview: boolean | null
   onPreview: (on: boolean) => void
+  /** How a Markdown or LaTeX file shows; null for every other file. */
+  prose: ProseMode | null
+  onProse: (mode: ProseMode) => void
   committed: boolean
   onToggleDiff: () => void
   onPreviousChange: () => void
@@ -1027,6 +1194,26 @@ function StatusBar({
                     <span className="text-danger">−{diff.removed}</span>
                   </Data>
                 </>
+              ) : null}
+              {prose ? (
+                <fieldset className="m-0 flex items-center border-0 p-0">
+                  <legend className="sr-only">Show {baseName(doc.path)} as</legend>
+                  {PROSE_MODES.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={mode === prose}
+                      onClick={() => onProse(mode)}
+                      className={buttonClass(
+                        'text',
+                        'sm',
+                        cx('h-6 px-2', mode === prose ? 'text-ink' : 'text-ink-muted'),
+                      )}
+                    >
+                      {mode.toUpperCase()}
+                    </button>
+                  ))}
+                </fieldset>
               ) : null}
               {preview === null || binary ? null : (
                 <fieldset className="m-0 flex items-center border-0 p-0">

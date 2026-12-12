@@ -170,6 +170,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
 | `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
 | `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
+| `crates/astra-latex`    | Finds the TeX engines on the machine and compiles LaTeX for the code editor, with shell escape off.           |
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
@@ -368,6 +369,46 @@ uploaded, no server converts anything, and it works offline.
   instead of the document.
 
 The web demo carries sample documents under `documents/`.
+
+## Writing (Markdown and LaTeX)
+
+A `.md`, `.markdown`, `.tex`, `.ltx` or `.latex` file opens with its source beside the rendered page
+(`proseKind()` in `preview/formats.ts`; CODE, SPLIT and PREVIEW in the status bar choose what shows). The page
+follows what is typed, keeps the block under the cursor in view, and a double-click on it goes back to that
+line of the source. The pane and its libraries (`preview/prose/`, KaTeX, the Markdown pipeline) are one lazy
+chunk.
+
+- **Markdown** is GitHub-flavoured (tables, task lists, footnotes), with `$…$` and `$$…$$` math typeset by
+  KaTeX and code highlighted. Raw HTML in a file is not rendered. Pictures come from the repository, read
+  through `FilesHost.readBytes` as `data:` addresses; a picture from the web is named, never fetched.
+- **LaTeX, live.** `latex.ts` is a parser written for the preview: text in, a plain document model out
+  (`TexDoc`), no engine and no network, so it works on the web and on phones. It follows `\input` and
+  `\include`, reads `.bib` files (`bibtex.ts`), expands the document's own macros and environments, and numbers
+  sections, equations, theorems, floats, references and citations the way LaTeX would. What only an engine can
+  draw (TikZ, custom packages) shows as a labelled placeholder. Mistakes it can see (an undefined reference, a
+  missing file, an unclosed environment, math KaTeX can't read) are listed under the page, each with its line.
+- **LaTeX, compiled.** On the desktop app `host.latex` (`LatexHost`, `crates/astra-latex`) runs the TeX engine
+  installed on the machine: Latexmk, Tectonic, pdfLaTeX, XeLaTeX or LuaLaTeX, the best one found unless one is
+  chosen. COMPILE saves and builds; with AUTO on, the file is built when it opens and each time something is
+  saved. The PDF shows in place of the live page (LIVE / PDF), keeps its scroll position across builds, and
+  the last good PDF stays up when a build fails. The engine's log is read into errors and warnings with file
+  and line. A file that is part of a document names its main file with `% !TEX root = ../main.tex`.
+- **The engine is held back.** A build can start the moment a file an agent wrote is opened, so: shell escape
+  is always off, a `latexmkrc` is never read (`-norc`), Tectonic runs `--untrusted`, TeX may write only into a
+  build folder outside the repository (`openout_any=p`) and reads no hidden files, a build is stopped with its
+  whole process group after two minutes, and LuaLaTeX (whose Lua can write any file) runs only when it is
+  chosen by name. Paths are confined to the repository as the editor's file access is.
+- **Export.** HTML writes one file that stands alone: styles, KaTeX's fonts and the repository's pictures are
+  inside it, and it loads nothing. PRINT opens the system's print dialog on that page, which also saves a PDF.
+  PDF (desktop) saves the engine's own output. On disk an export goes beside its source and asks before it
+  replaces a file; the web demo downloads it.
+- **The editor** highlights LaTeX and completes commands, environments, and the labels and citation keys the
+  document defines (`shared/latexLanguage.ts`), including those from included files and `.bib` files.
+- **Limits.** The live preview is an approximation: it knows the common document classes and packages, not
+  TeX's macro language in full, and it does not paginate. BibLaTeX with Biber is compiled only through
+  Latexmk or Tectonic. Nothing is compiled on the web or on phones.
+
+The web demo carries a sample paper and notes under `writing/` (`preview/prose/samples.ts`).
 
 ## Performance
 

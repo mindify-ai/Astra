@@ -1,0 +1,20 @@
+[package]
+name = "astra-latex"
+description = "Compiles LaTeX for Astra's code editor: finds the TeX engines on this machine, builds a file to PDF outside the repository, and reads the log into diagnostics."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+# Stopping a build that hangs means stopping the engine's whole process group (same build as the runtime's).
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

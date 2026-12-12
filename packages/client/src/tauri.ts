@@ -4,6 +4,7 @@ import { BillingError, type BillingErrorCode } from './billing'
 import type { FileEntry, FilesHost } from './files'
 import { type GitHost, gitError } from './git'
 import { HlcClock } from './hlc'
+import type { LatexBuild, LatexEngine, LatexHost } from './latex'
 import { Store } from './store'
 import type { TerminalHost } from './terminal'
 import type { Connectivity, Op, Person, Presence, Snapshot } from './types'
@@ -215,6 +216,37 @@ export const tauriFiles: FilesHost = {
   async writeBytes(root, path, bytes) {
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke('files_write_bytes', { root, path, data: toBase64(bytes) })
+  },
+}
+
+/** The desktop app's TeX engines, run by the Rust shell in a build folder outside the repository. */
+export const tauriLatex: LatexHost = {
+  async engines() {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<LatexEngine[]>('latex_engines')
+  },
+  async compile(root, path, engine) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const build = await invoke<Omit<LatexBuild, 'pdf'> & { pdfBytes: number | null }>('latex_compile', {
+      root,
+      path,
+      engine,
+    })
+    let pdf: Uint8Array | null = null
+    if (build.ok) {
+      const data = await invoke<ArrayBuffer | number[]>('latex_pdf', { root, path })
+      pdf = data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data)
+    }
+    return {
+      ok: build.ok && pdf !== null,
+      engine: build.engine,
+      program: build.program,
+      durationMs: build.durationMs,
+      pdf,
+      diagnostics: build.diagnostics,
+      log: build.log,
+      timedOut: build.timedOut,
+    }
   },
 }
 

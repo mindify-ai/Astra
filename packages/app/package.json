@@ -38,8 +38,18 @@
     "@xterm/xterm": "6.0.0",
     "cannon-es": "0.20.0",
     "fflate": "0.8.3",
+    "katex": "0.16.47",
     "pdfjs-dist": "6.5.438",
-    "three": "0.180.0"
+    "react-markdown": "10.1.0",
+    "rehype-highlight": "7.0.2",
+    "rehype-katex": "7.0.1",
+    "rehype-stringify": "10.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "three": "0.180.0",
+    "unified": "11.0.5"
   },
   "peerDependencies": {
     "react": "^19.0.0",

@@ -9,6 +9,7 @@ import {
   type GithubHost,
   type GpuHost,
   instrumentClient,
+  type LatexHost,
   noTelemetry,
   type Person,
   type RemoteAccessHost,
@@ -148,6 +149,8 @@ export interface HostCapabilities {
   terminal?: TerminalHost
   /** Reads and writes the repository's files for the code editor (desktop app). */
   files?: FilesHost
+  /** Compiles LaTeX with a TeX engine on this machine; the editor's live preview needs none (desktop app). */
+  latex?: LatexHost
   git?: GitHost
   /** Agent keys saved in this machine's keychain for its runner node, write-only (desktop app). */
   agentSecrets?: AgentSecretsHost

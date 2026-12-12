@@ -50,12 +50,14 @@ import {
 } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
 import { useEffect, useRef, useState } from 'react'
+import { latex } from './latexLanguage'
 
 // ── Languages ──────────────────────────────────────────────────────────────
 
 export interface LanguageInfo {
   label: string
-  extension: () => Extension
+  /** The language's editor support; `path` is the file, for support that knows about the document. */
+  extension: (path: string) => Extension
 }
 
 const plain: LanguageInfo = { label: 'Plain text', extension: () => [] }
@@ -76,6 +78,8 @@ const yml: LanguageInfo = { label: 'YAML', extension: () => yaml() }
 const golang: LanguageInfo = { label: 'Go', extension: () => go() }
 const sh: LanguageInfo = { label: 'Shell', extension: () => StreamLanguage.define(shell) }
 const tomlLang: LanguageInfo = { label: 'TOML', extension: () => StreamLanguage.define(toml) }
+const tex: LanguageInfo = { label: 'LaTeX', extension: (path) => latex(path) }
+const bib: LanguageInfo = { label: 'BibTeX', extension: () => [] }
 const docker: LanguageInfo = { label: 'Dockerfile', extension: () => StreamLanguage.define(dockerFile) }
 
 const byExtension: Record<string, LanguageInfo> = {
@@ -112,6 +116,12 @@ const byExtension: Record<string, LanguageInfo> = {
   zsh: sh,
   fish: sh,
   toml: tomlLang,
+  tex,
+  ltx: tex,
+  latex: tex,
+  sty: tex,
+  cls: tex,
+  bib,
 }
 
 const byName: Record<string, LanguageInfo> = {
@@ -437,7 +447,7 @@ export function createEditorState(text: string, path: string, label: string): Ed
     doc: text,
     extensions: [
       baseExtensions(),
-      languageFor(path).extension(),
+      languageFor(path).extension(path),
       EditorView.contentAttributes.of({ 'aria-label': label }),
       diffSlot.of([]),
     ],
@@ -464,6 +474,8 @@ export function CodeEditor({
   onChange,
   onCursor,
   onDiff,
+  reveal,
+  onRevealed,
 }: {
   path: string
   text: string
@@ -474,13 +486,17 @@ export function CodeEditor({
   onChange: (text: string) => void
   onCursor: (c: Cursor) => void
   onDiff?: (d: DiffCount | null) => void
+  /** A line to put the cursor on and bring into view (from a preview or a problem list). */
+  reveal?: number | null
+  /** The line was shown: forget it, so opening the file again doesn't jump there. */
+  onRevealed?: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [markers, setMarkers] = useState<ChangeMarker[]>([])
   const view = useRef<EditorView | null>(null)
   const applied = useRef<string | null | undefined>(undefined)
-  const callbacks = useRef({ onChange, onCursor, onDiff })
-  callbacks.current = { onChange, onCursor, onDiff }
+  const callbacks = useRef({ onChange, onCursor, onDiff, onRevealed })
+  callbacks.current = { onChange, onCursor, onDiff, onRevealed }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: one view per file; later text comes from the view itself
   useEffect(() => {
@@ -526,6 +542,18 @@ export function CodeEditor({
     v.dispatch({ effects: diffSlot.reconfigure(original === null ? [] : diffExtension(original)) })
     callbacks.current.onDiff?.(diffCount(v.state))
   }, [original])
+
+  useEffect(() => {
+    const v = view.current
+    if (!v || reveal == null) return
+    const line = v.state.doc.line(Math.max(1, Math.min(Math.round(reveal), v.state.doc.lines)))
+    v.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+    })
+    v.focus()
+    callbacks.current.onRevealed?.()
+  }, [reveal])
 
   const jump = (m: ChangeMarker) => {
     const v = view.current

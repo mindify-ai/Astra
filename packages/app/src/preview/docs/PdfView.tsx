@@ -7,14 +7,14 @@ import { loadPdf, type PDFDocumentProxy, PdfPasswordError, TextLayer } from './p
 import type { ViewProps } from './viewProps'
 
 /** CSS pixels per PDF point at 100%. */
-const PX = 96 / 72
+export const PX = 96 / 72
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 
 /**
  * pdf.js draws the page's text as invisible, selectable spans over the canvas and positions them through
  * these rules, which mirror its own stylesheet. Colours come from the app's tokens.
  */
-const TEXT_LAYER_CSS = `
+export const TEXT_LAYER_CSS = `
 .astra-pdf-text{position:absolute;inset:0;overflow:clip;line-height:1;text-align:initial;letter-spacing:normal;word-spacing:normal;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1/var(--min-font-size))}
 .astra-pdf-text :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%;user-select:text}
 .astra-pdf-text>:not(.markedContent),.astra-pdf-text .markedContent span:not(.markedContent){z-index:1;--font-height:0;font-size:calc(var(--text-scale-factor)*var(--font-height));--scale-x:1;--rotate:0deg;transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv))}
@@ -71,7 +71,7 @@ interface Size {
  * One page: a box of the right size straight away, drawn once it scrolls near the view and redrawn when the
  * zoom changes. The previous drawing stays up, stretched, until the new one is ready.
  */
-function PdfPage({
+export function PdfPage({
   doc,
   source,
   scale,
