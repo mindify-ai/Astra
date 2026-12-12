@@ -130,8 +130,11 @@ The secret goes to Secret Manager and only the relay reads it. Without it, sign-
 ## Optional: Astra Member (Stripe)
 
 1. In Stripe, create a product with a recurring US$10/month price.
-2. Add a webhook endpoint at the `stripe_webhook_url` from `terraform output member_setup`, sending the events listed
-   there.
+2. Add one webhook endpoint at the `stripe_webhook_url` from `terraform output member_setup`, sending the events
+   listed there. Every endpoint has its own signing secret: `stripe_webhook_secret` must be the secret of the
+   endpoint that sends these events. With two endpoints on the same address, or another endpoint's secret, the
+   relay answers `400 badSignature` and Stripe's Workbench shows the deliveries failing; the relay then learns of
+   a payment only when the member's app next tries to sync (it asks Stripe itself), not at once.
 3. Set `stripe_pro_price_id` in `terraform.tfvars`, pass both keys through the environment, then apply:
 
 ```bash

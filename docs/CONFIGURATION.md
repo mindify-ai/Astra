@@ -26,8 +26,9 @@ now.
 - **Astra Member (Stripe, US$10 a month).** Syncing through the sync server, remote access and monitoring: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create a recurring
   $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
-  `STRIPE_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
-  its old name). Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+  `STRIPE_WEBHOOK_SECRET` (that endpoint's own `whsec_…`; another endpoint's fails as `badSignature`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
+  its old name). The webhook turns a membership on at once; if it doesn't arrive, the relay reads the person's
+  subscriptions from Stripe when their app next tries to sync, so someone who paid or is on the trial still syncs. Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
   --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
   - **Invoices.** Checkout asks for a billing address and an optional tax ID, so every payment's invoice is
     complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →

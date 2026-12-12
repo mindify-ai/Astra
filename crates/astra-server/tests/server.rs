@@ -1359,11 +1359,15 @@ async fn hello_outcome(s: &Server, ws: &str, token: &str) -> (Value, Option<u16>
 /// Where the relay sells Astra Member, only members sync; sign-in and billing stay open so people can subscribe.
 #[tokio::test]
 async fn sync_is_only_for_astra_members() {
+    // Stripe knows of no subscription but the ones the webhook reports below.
+    let stripe = wiremock::MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
     let s = start(ServerConfig {
         stripe: astra_server::billing::StripeConfig {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            api_base: stripe.uri(),
             ..Default::default()
         },
         ..dev_config()
@@ -1447,6 +1451,211 @@ async fn sync_is_only_for_astra_members() {
     let _ = s.shutdown.send(true);
 }
 
+/// A Stripe subscription to the membership price, tagged with its person as Checkout tags it.
+fn member_subscription(id: &str, person: &str, status: &str, period_end: i64) -> Value {
+    json!({
+        "id": id, "object": "subscription", "customer": format!("cus_{id}"), "status": status,
+        "created": 1_700_000_000, "cancel_at_period_end": false, "cancel_at": null,
+        "metadata": {"astra_person": person},
+        "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": period_end}]}
+    })
+}
+
+/// Stripe's subscription search answers `subs` for `person` (for anyone when `None`) while the guard lives.
+async fn stripe_lists(
+    stripe: &wiremock::MockServer,
+    person: Option<&str>,
+    subs: Vec<Value>,
+) -> wiremock::MockGuard {
+    use wiremock::matchers::{header, method, path, query_param};
+    let mock = wiremock::Mock::given(method("GET"))
+        .and(path("/v1/subscriptions/search"))
+        .and(header("authorization", "Bearer sk_test_relay"));
+    let mock = match person {
+        Some(p) => mock.and(query_param(
+            "query",
+            format!("metadata[\"astra_person\"]:\"{p}\""),
+        )),
+        None => mock,
+    };
+    mock.respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+        json!({"object": "search_result", "data": subs, "has_more": false, "next_page": null}),
+    ))
+    .mount_as_scoped(stripe)
+    .await
+}
+
+/// Stripe is the source of truth: someone who paid, or is on the free trial, syncs although no webhook ever
+/// reached the relay (a wrong signing secret, a lost delivery), and nobody is sold a second subscription.
+#[tokio::test]
+async fn memory_backend_someone_who_paid_syncs_without_the_webhook() {
+    paid_without_webhook_scenario(dev_config()).await;
+}
+
+#[tokio::test]
+async fn postgres_backend_someone_who_paid_syncs_without_the_webhook() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query("TRUNCATE subscriptions, ops, nodes, memberships, people, workspaces CASCADE")
+        .execute(&pool)
+        .await
+        .expect("truncate");
+    paid_without_webhook_scenario(ServerConfig {
+        database_url: Some(url),
+        ..dev_config()
+    })
+    .await;
+}
+
+async fn paid_without_webhook_scenario(base: ServerConfig) {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let stripe = MockServer::start().await;
+    let s = start(ServerConfig {
+        allowed_origins: Some(vec!["https://app.example.com".into()]),
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        ..base
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let now = chrono::Utc::now().timestamp();
+    let week = 7 * 86_400;
+    let checkout = |token: &str| {
+        http.post(format!("{}/v1/billing/checkout", s.http))
+            .bearer_auth(token)
+            .json(&json!({"returnUrl": "https://app.example.com/settings"}))
+            .send()
+    };
+    let sessions_started = || async {
+        let requests = stripe.received_requests().await.expect("requests");
+        requests
+            .iter()
+            .filter(|r| r.url.path() == "/v1/checkout/sessions")
+            .count()
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"}),
+            ),
+        )
+        .mount(&stripe)
+        .await;
+
+    // Mark is not a member: refused, and sent to Checkout when he asks.
+    let mark = dev_session(&s, "Mark").await["token"]
+        .as_str()
+        .expect("token")
+        .to_string();
+    let nothing = stripe_lists(&stripe, Some("p-dev-mark"), vec![]).await;
+    let (frame, code) = hello_outcome(&s, "ws-dev", &mark).await;
+    assert_eq!(frame["message"], "proRequired");
+    assert_eq!(code, Some(astra_server::ws::CLOSE_PRO_REQUIRED));
+    assert_eq!(checkout(&mark).await.expect("send").status(), 200);
+    assert_eq!(sessions_started().await, 1);
+    drop(nothing);
+
+    // He starts the free trial on Stripe's page. The webhook never arrives, but his app's next `hello` (it keeps
+    // retrying) finds the subscription at Stripe: he syncs, and his workspace gets the plan.
+    let trial = member_subscription("sub_trial", "p-dev-mark", "trialing", now + week);
+    let trialing = stripe_lists(&stripe, Some("p-dev-mark"), vec![trial.clone()]).await;
+    let (frame, _) = hello_outcome(&s, "ws-dev", &mark).await;
+    assert_eq!(frame["t"], "welcome", "{frame}");
+    let plan = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(plan.tier, PlanTier::Pro);
+    assert!(plan.renews_at.is_some());
+    let on_record = s
+        .state
+        .billing
+        .get("p-dev-mark")
+        .await
+        .expect("billing")
+        .expect("subscription");
+    assert_eq!(on_record.subscription_id.as_deref(), Some("sub_trial"));
+    // The customer is linked too, so the billing portal opens for him.
+    assert_eq!(on_record.customer_id.as_deref(), Some("cus_sub_trial"));
+    // A member is not sent to Checkout again.
+    let r = checkout(&mark).await.expect("send");
+    assert_eq!(r.status(), 409);
+    assert_eq!(sessions_started().await, 1);
+    drop(trialing);
+
+    // Lin paid (an `active` subscription) before the relay heard anything, and presses BECOME A MEMBER again:
+    // she is a member already, not charged twice, and syncs.
+    let lin = dev_session(&s, "Lin").await["token"]
+        .as_str()
+        .expect("token")
+        .to_string();
+    let paid = member_subscription("sub_paid", "p-dev-lin", "active", now + 4 * week);
+    let _lin = stripe_lists(&stripe, Some("p-dev-lin"), vec![paid]).await;
+    let r = checkout(&lin).await.expect("send");
+    assert_eq!(r.status(), 409);
+    let v: Value = r.json().await.expect("json");
+    assert_eq!(v["error"], "alreadyPro");
+    assert_eq!(sessions_started().await, 1);
+    let (frame, _) = hello_outcome(&s, "ws-dev", &lin).await;
+    assert_eq!(frame["t"], "welcome", "{frame}");
+
+    // Ada's membership ended at Stripe (her period is over, and no renewal or cancellation event came): the next
+    // `hello` finds out, and sync is for members again.
+    let webhook = |sub: &Value, created: i64| {
+        let body = json!({"id": format!("evt_{created}"), "type": "customer.subscription.updated",
+            "created": created, "data": {"object": sub}})
+        .to_string();
+        let sig = astra_server::billing::sign("whsec_test", body.as_bytes(), now);
+        http.post(format!("{}/v1/billing/webhook", s.http))
+            .header("stripe-signature", sig)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    let ada = dev_session(&s, "Ada").await["token"]
+        .as_str()
+        .expect("token")
+        .to_string();
+    let lapsed = member_subscription("sub_ada", "p-dev-ada", "active", now - week);
+    assert_eq!(webhook(&lapsed, 100).await.expect("send").status(), 200);
+    let ended = member_subscription("sub_ada", "p-dev-ada", "canceled", now - week);
+    let _ada = stripe_lists(&stripe, Some("p-dev-ada"), vec![ended]).await;
+    let (frame, code) = hello_outcome(&s, "ws-dev", &ada).await;
+    assert_eq!(frame["message"], "proRequired");
+    assert_eq!(code, Some(astra_server::ws::CLOSE_PRO_REQUIRED));
+
+    // Bea's period is over too, but Stripe's search doesn't list her subscription (it can lag): that is no
+    // reason to end a membership, and neither is Stripe not answering.
+    let bea = dev_session(&s, "Bea").await["token"]
+        .as_str()
+        .expect("token")
+        .to_string();
+    let lapsed = member_subscription("sub_bea", "p-dev-bea", "active", now - week);
+    assert_eq!(webhook(&lapsed, 100).await.expect("send").status(), 200);
+    let _bea = stripe_lists(&stripe, Some("p-dev-bea"), vec![]).await;
+    let (frame, _) = hello_outcome(&s, "ws-dev", &bea).await;
+    assert_eq!(frame["t"], "welcome", "{frame}");
+    let cy = dev_session(&s, "Cy").await["token"]
+        .as_str()
+        .expect("token")
+        .to_string();
+    let lapsed = member_subscription("sub_cy", "p-dev-cy", "active", now - week);
+    assert_eq!(webhook(&lapsed, 100).await.expect("send").status(), 200);
+    let (frame, _) = hello_outcome(&s, "ws-dev", &cy).await;
+    assert_eq!(frame["t"], "welcome", "{frame}");
+    let _ = s.shutdown.send(true);
+}
+
 /// A relay that doesn't sell Astra Member (no Stripe keys) syncs for anyone signed in.
 #[tokio::test]
 async fn a_relay_without_billing_syncs_for_everyone() {
@@ -1463,6 +1672,8 @@ async fn billing_scenario(base: ServerConfig) {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     let stripe = MockServer::start().await;
+    // Before Checkout the relay asks Stripe whether the person has a subscription it never heard of: none here.
+    let _none = stripe_lists(&stripe, None, vec![]).await;
     let s = start(ServerConfig {
         allowed_origins: Some(vec!["https://app.example.com".into()]),
         stripe: astra_server::billing::StripeConfig {
@@ -1720,6 +1931,18 @@ async fn billing_scenario(base: ServerConfig) {
     .expect("send");
     assert_eq!(r.status(), 200);
     assert_eq!(plans_in(&s, "ws-dev").await.len(), 1);
+    // Nor does the subscription's first, unpaid state when it comes after the paid one from the same second
+    // (Stripe sends `created` and `updated` in any order).
+    let r = webhook(
+        subscription("incomplete", 100, "customer.subscription.created"),
+        "whsec_test",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 200);
+    assert_eq!(plans_in(&s, "ws-dev").await.len(), 1);
+    let on_record = s.state.billing.get("p-dev-mark").await.expect("billing");
+    assert_eq!(on_record.map(|b| b.tier), Some(PlanTier::Pro));
 
     // A client can never write a plan through the relay, not even its own.
     let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))

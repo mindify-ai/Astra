@@ -305,8 +305,9 @@ socket is closed with code 4401. Clients then sign in again. A socket that hasn'
 socket is closed with code 4402. This applies to every person and to the runner nodes signed in as them, in
 their own workspace and in ones they joined. The session is still good: signing in, `/v1/me`, workspaces, invites
 and billing all answer, so the person can subscribe. Clients keep the session, report `relay: proRequired`
-(`astra://connectivity`), and retry (at most every 30 s), so syncing starts by itself once Stripe's webhook has
-turned the plan on. When a membership ends, the relay sends the same `error` frame on the person's open sync
+(`astra://connectivity`), and retry (at most every 30 s), so syncing starts by itself once the plan is on: when
+Stripe's webhook arrives, or when a retried `hello` makes the relay ask Stripe itself (see "Stripe is the source
+of truth" under "Billing"). When a membership ends, the relay sends the same `error` frame on the person's open sync
 connections and closes them. A relay without Stripe keys syncs for anyone signed in.
 
 ## Shared workspaces (relay HTTP API)
@@ -403,7 +404,25 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   account and are ignored) and `customer.subscription.created|updated|deleted|paused|resumed`. The person is
   `metadata.astra_person`, else the person linked to the customer. The tier is `pro` while the status is
   `active`, `trialing` or `past_due` and an item is the membership price; otherwise `free`. `renewsAt` is the current
-  period's end. State is kept per person, and an event older than the stored one changes nothing.
+  period's end. State is kept per person, and an event older than the stored one changes nothing. Event times
+  are whole seconds and events arrive in any order, so of two states from the same second a `pro` one stays: a
+  subscription paid at Checkout is `incomplete` and then `active` within a second, and its `created` event may
+  come last.
+- **Stripe is the source of truth.** A webhook can be late, lost, or refused (`badSignature`: the endpoint's
+  signing secret is not the relay's), so the relay does not depend on it alone. It reads the person's
+  subscriptions from Stripe (`GET /v1/subscriptions/search`, `metadata["astra_person"]:"<person>"`; the key needs
+  subscription read access) and stores the result as a webhook would have: a live membership if they have one
+  (one that isn't ending first), else the latest subscription. It does so
+  - on `checkout`, for someone who is not a member on record: a person whose payment the relay never heard of
+    gets `alreadyPro` instead of a second subscription;
+  - on a sync `hello` and a remote-access request from someone who is not a member on record: at once the first
+    time, every 10 seconds for half an hour after they were sent to Checkout, otherwise at doubling intervals
+    (1 minute up to 6 hours), so retrying apps don't become a stream of Stripe requests. Someone who paid, or
+    started the free trial, syncs within a retry or two (Stripe's search can lag a new subscription by up to a
+    minute);
+  - on a `hello` from a member whose period ended more than an hour ago with no renewal or cancellation event:
+    a subscription Stripe lists as ended ends the membership; one it doesn't list, or Stripe not answering
+    (5 seconds), changes nothing.
 - **Plans in the op log.** When a person's plan changes, the relay puts their `plan` entity (actor `server`) into
   every workspace they belong to, and puts it again into the workspace they sign in to. A pushed op that puts,
   patches or deletes a `plan` is refused like an op with the wrong actor (`error` frame, socket closed).
