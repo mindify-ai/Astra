@@ -1,0 +1,206 @@
+name: Deploy
+
+# Continuous deployment. Every push to main that changes what runs in production builds the relay image (it carries
+# the web app too) and rolls it out to Cloud Run; behind a load balancer the web app also goes to its bucket.
+#
+# The infrastructure itself is Terraform (infra/gcp). Its `github_actions_variables` output lists the repository
+# variables read here (Settings → Secrets and variables → Actions → Variables); none of them is a secret. Signing
+# in to Google Cloud is keyless (Workload Identity Federation), and Terraform lets only this repository's main
+# branch do it. Without the variables (a fork, say) nothing is deployed and the run says so.
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - apps/web/**
+      - packages/**
+      - fixtures/**
+      - Cargo.toml
+      - Cargo.lock
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+# Read-only token; only the jobs that sign in to Google Cloud also get an identity token.
+permissions:
+  contents: read
+
+# One rollout at a time, in order. A rollout is never cancelled half-way; of several waiting, the newest runs.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Deploy settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relay: ${{ steps.check.outputs.relay }}
+      web: ${{ steps.check.outputs.web }}
+    steps:
+      - name: Check the repository variables
+        id: check
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+          GCP_IMAGE_REPO: ${{ vars.GCP_IMAGE_REPO }}
+          GCP_RELAY: ${{ vars.GCP_RELAY }}
+          GCP_WEB_BUCKET: ${{ vars.GCP_WEB_BUCKET }}
+          GCP_URL_MAP: ${{ vars.GCP_URL_MAP }}
+          ASTRA_RELAY_URL: ${{ vars.ASTRA_RELAY_URL }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::warning::Nothing deployed: only main deploys, and this run is on $GITHUB_REF."
+            exit 0
+          fi
+          if [ -z "$GCP_PROJECT_ID" ]; then
+            echo "::warning::Nothing deployed: the repository variables from 'terraform output github_actions_variables' are not set (docs/DEPLOY-GCP.md, step 5)."
+            exit 0
+          fi
+          required="GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_IMAGE_REPO GCP_RELAY ASTRA_RELAY_URL"
+          # With a load balancer the web app has its own bucket, and its CDN needs the URL map.
+          if [ -n "$GCP_WEB_BUCKET" ]; then required="$required GCP_URL_MAP"; fi
+          missing=""
+          for name in $required; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Repository variables missing:$missing. Set them from 'terraform output github_actions_variables'."
+            exit 1
+          fi
+          echo "relay=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$GCP_WEB_BUCKET" ]; then echo "web=true" >> "$GITHUB_OUTPUT"; fi
+
+  relay:
+    name: Relay → Cloud Run
+    needs: config
+    if: needs.config.outputs.relay == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: production
+      url: ${{ vars.ASTRA_RELAY_URL }}
+    permissions:
+      contents: read
+      id-token: write # keyless sign-in to Google Cloud (Workload Identity Federation)
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      GCP_IMAGE_REPO: ${{ vars.GCP_IMAGE_REPO }}
+      GCP_RELAY: ${{ vars.GCP_RELAY }}
+      ASTRA_RELAY_URL: ${{ vars.ASTRA_RELAY_URL }}
+      IMAGE: ${{ vars.GCP_IMAGE_REPO }}/astra-server:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      # The web app inside the image is built for the same Clerk instance the relay runs with. Terraform sets that
+      # on the service, so read it from there unless a repository variable says otherwise (the key is public).
+      - name: Web app build values
+        id: web
+        env:
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          key="$CLERK_PUBLISHABLE_KEY"
+          if [ -z "$key" ]; then
+            key=$(gcloud run services describe "$GCP_RELAY" --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format json \
+              | jq -r '[.spec.template.spec.containers[0].env[]? | select(.name == "CLERK_PUBLISHABLE_KEY") | .value][0] // ""')
+          fi
+          echo "clerk=$key" >> "$GITHUB_OUTPUT"
+      - name: Sign Docker in to the image repository
+        run: gcloud auth configure-docker "${GCP_IMAGE_REPO%%/*}" --quiet
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: crates/astra-server/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}
+          # One plain image for Cloud Run, with no attestation manifests beside it.
+          provenance: false
+          build-args: |
+            VITE_ASTRA_RELAY_URL=${{ vars.ASTRA_RELAY_URL }}
+            VITE_CLERK_PUBLISHABLE_KEY=${{ steps.web.outputs.clerk }}
+            VITE_POSTHOG_KEY=${{ vars.POSTHOG_KEY }}
+            VITE_POSTHOG_HOST=${{ vars.POSTHOG_HOST }}
+          # Layers are cached in the image repository itself, which only this deploy identity can write: a change
+          # to the web app doesn't rebuild the relay, and the other way round. A failed cache upload is not a
+          # failed deploy.
+          cache-from: type=registry,ref=${{ vars.GCP_IMAGE_REPO }}/astra-server:buildcache
+          cache-to: type=registry,ref=${{ vars.GCP_IMAGE_REPO }}/astra-server:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+      # Cloud Run starts the new revision, waits for /readyz, and only then moves traffic to it. A revision that
+      # doesn't come up fails this step and the previous one keeps serving. Terraform owns every other setting.
+      - name: Roll out
+        run: gcloud run deploy "$GCP_RELAY" --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --quiet
+      - name: Check it is serving
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null "$ASTRA_RELAY_URL/readyz"
+          service=$(gcloud run services describe "$GCP_RELAY" --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format json)
+          revision=$(jq -r '.status.latestReadyRevisionName' <<<"$service")
+          share=$(jq -r --arg r "$revision" \
+            '[.status.traffic[]? | select(.revisionName == $r) | .percent // 0] | add // 0' <<<"$service")
+          echo "Revision \`$revision\` from commit \`${GITHUB_SHA::7}\` is ready and serves $share% of traffic at $ASTRA_RELAY_URL." >> "$GITHUB_STEP_SUMMARY"
+          # After a rollback, traffic stays pinned to the revision that was chosen (docs/DEPLOY-GCP.md, "Roll back").
+          if [ "$share" != 100 ]; then
+            echo "::warning::$revision is ready but serves $share% of traffic: traffic is pinned to another revision. Send it back with 'gcloud run services update-traffic $GCP_RELAY --region $GCP_REGION --to-latest'."
+          fi
+
+  web:
+    name: Web → Cloud Storage and CDN
+    # Only behind a load balancer. With a *.cloud.run custom URL the relay image above serves the web app.
+    needs: config
+    if: needs.config.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # keyless sign-in to Google Cloud (Workload Identity Federation)
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_WEB_BUCKET: ${{ vars.GCP_WEB_BUCKET }}
+      GCP_URL_MAP: ${{ vars.GCP_URL_MAP }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No dependency cache: what is published is built from the lockfile alone.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @astra/web build
+        env:
+          VITE_ASTRA_RELAY_URL: ${{ vars.ASTRA_RELAY_URL }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          VITE_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Upload
+        working-directory: apps/web/dist
+        run: |
+          set -euo pipefail
+          bucket="gs://$GCP_WEB_BUCKET"
+          # Hashed assets are immutable; the shell, service worker and manifest must always revalidate.
+          gcloud storage rsync . "$bucket" --recursive --delete-unmatched-destination-objects \
+            --cache-control="public, max-age=31536000, immutable"
+          for f in index.html sw.js manifest.webmanifest favicon.svg favicon.ico; do
+            gcloud storage objects update "$bucket/$f" --cache-control="no-cache"
+          done
+      - name: Invalidate the CDN
+        run: gcloud compute url-maps invalidate-cdn-cache "$GCP_URL_MAP" --path "/*" --async --project "$GCP_PROJECT_ID"

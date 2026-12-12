@@ -141,8 +141,10 @@ The first apply runs the relay with a placeholder image. The first deploy (step 
 
 **5. Deploy.**
 
-- `terraform output github_actions_variables` lists the values a deploy needs. None of them are secrets.
-- There is no deploy workflow; build and roll out the relay and the web app by hand, as in
+- `terraform output github_actions_variables` lists the values a deploy needs. None of them are secrets. Set them
+  as GitHub repository variables.
+- With those set, every push to `main` deploys (`.github/workflows/deploy.yml`): the relay image is built, pushed
+  and rolled out to Cloud Run, and behind a load balancer the web app goes to its bucket. A deploy by hand is in
   [`docs/DEPLOY-GCP.md`](../../docs/DEPLOY-GCP.md) step 6.
 
 ## Operating
