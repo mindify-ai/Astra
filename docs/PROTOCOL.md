@@ -385,6 +385,12 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   the Stripe Dashboard (Product catalog → Coupons, then a promotion code on the coupon) and can be limited to the
   membership price, first-time customers, a number of redemptions or an expiry date. A coupon's duration decides
   how many renewals it discounts (once, a number of months, or forever).
+- **Free trial.** Someone who has never had a subscription (no `subscription_id` on record, cancelled ones included)
+  gets a free trial: Checkout sends `subscription_data[trial_period_days]=<STRIPE_TRIAL_DAYS>` (default `7`; `0`
+  turns it off; at most 730) and shows "7 days free", then the price. Checkout always takes the card
+  (`payment_method_collection=always`), so the subscription is charged when the trial ends unless it is cancelled
+  first. A trial subscription is `trialing`, which is `pro`, and `renewsAt` is the trial's end. A promotion code
+  entered with a trial discounts the payments after it.
 - **Invoices.** Stripe makes an invoice for every subscription payment and, with the
   account's customer emails turned on (Dashboard → Settings → Customer emails: successful payments; Billing →
   Subscriptions and emails), emails it with the receipt. Members find past invoices in the billing portal, opened

@@ -192,6 +192,10 @@ run "astra_pro_billing" {
     error_message = "The relay gets the Astra Member price."
   }
   assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "STRIPE_TRIAL_DAYS" && e.value == "7"]) == 1
+    error_message = "First-time members get a 7-day free trial by default."
+  }
+  assert {
     condition     = length(google_secret_manager_secret_iam_member.relay_stripe) == 2
     error_message = "The relay's service account can read both Stripe secrets."
   }

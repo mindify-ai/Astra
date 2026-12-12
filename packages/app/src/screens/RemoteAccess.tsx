@@ -105,7 +105,7 @@ function UpgradeButton({ server, size }: { server: string | null; size: 'sm' | '
         setBusy(false)
         // The app stays on screen while Stripe's page is open in the browser: say where to look.
         if (billing.elsewhere)
-          setNote({ tone: 'idle', text: 'Stripe’s payment page is open in your browser.' })
+          setNote({ tone: 'idle', text: 'Stripe’s checkout page is open in your browser.' })
       },
       (e: unknown) => {
         setBusy(false)

@@ -86,6 +86,9 @@ struct Cli {
     /// Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off` from the environment.
     #[arg(long, env = "STRIPE_AUTOMATIC_TAX", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
     stripe_automatic_tax: bool,
+    /// The free trial, in days, that Checkout gives someone who has never subscribed. `0` turns it off.
+    #[arg(long, env = "STRIPE_TRIAL_DAYS", default_value_t = astra_server::billing::DEFAULT_TRIAL_DAYS)]
+    stripe_trial_days: u32,
     /// The billing portal settings for Astra Member (`bpc_…`). Unset: the Stripe account's default portal.
     #[arg(long, env = "STRIPE_PORTAL_CONFIGURATION_ID")]
     stripe_portal_configuration_id: Option<String>,
@@ -175,6 +178,7 @@ async fn main() -> anyhow::Result<()> {
             webhook_secret: cli.stripe_webhook_secret,
             pro_price_id: cli.stripe_pro_price_id,
             automatic_tax: cli.stripe_automatic_tax,
+            trial_days: cli.stripe_trial_days,
             portal_configuration: cli.stripe_portal_configuration_id,
             api_base: cli.stripe_api_base.trim_end_matches('/').into(),
         },

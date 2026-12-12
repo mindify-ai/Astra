@@ -12,12 +12,18 @@ export const ASTRA_MEMBER = {
   price: '$10',
   currency: 'USD',
   interval: 'month',
+  /** The free trial Stripe Checkout gives someone who has never subscribed (`STRIPE_TRIAL_DAYS` on the relay). */
+  trialDays: 7,
   includes: [
     'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
     'Remote access: open your computers’ workspaces from your phone or a browser, anywhere',
     'Monitoring: see which computers are online, and follow their missions, agents and approvals',
   ],
 } as const
+
+/** "7 days free, then $10 a month". */
+export const memberOffer = (): string =>
+  `${ASTRA_MEMBER.trialDays} days free, then ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
 
 export type BillingErrorCode =
   /** The sync server has no Stripe keys. */

@@ -40,6 +40,11 @@ now.
   - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
     registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
     Checkout fails if it is on before the tax settings are complete.
+  - **Free trial and promotion codes.** Checkout gives first-time members a 7-day free trial (the card is taken up
+    front and charged when it ends) and has an "Add promotion code" field. Change the trial with
+    `STRIPE_TRIAL_DAYS` (`0` turns it off; Terraform: `stripe_trial_days`). Make codes in the Stripe Dashboard under
+    **Product catalog → Coupons**, then add a promotion code to the coupon (limit it to the membership price,
+    first-time customers, a number of redemptions or an expiry date as you like).
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
   - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to
