@@ -55,18 +55,40 @@ minutes.
 terraform output load_balancer_ip
 ```
 
-**5. Deploy values.** The deploy below reads the project, region, image repository, relay service, web bucket, URL
-map and relay URL from this output (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_IMAGE_REPO`, `GCP_RELAY`, `GCP_WEB_BUCKET`,
-`GCP_URL_MAP`, `ASTRA_RELAY_URL`). None of them is a secret.
+**5. Deploy values.** Deploys read the project, region, image repository, relay service, web bucket, URL map, relay
+URL and the keyless deploy identity from this output (`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_IMAGE_REPO`, `GCP_RELAY`,
+`GCP_WEB_BUCKET`, `GCP_URL_MAP`, `ASTRA_RELAY_URL`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`). None of them is a secret.
+Set each one as a GitHub repository variable (**Settings → Secrets and variables → Actions → Variables**); leave out
+the ones that are empty.
 
 ```bash
 terraform output github_actions_variables
 ```
 
-**6. Deploy.** There is no deploy workflow in this repository; roll out from a machine signed in with `gcloud`, at the
-repository root, with the values above exported as shell variables. The relay image carries the web app as well, so
-it takes the web app's public build values (`terraform output image_build_args`). It builds on Cloud Build as its own
-account (`GCP_BUILD_SA`), so no local Docker or cross-compiling is needed:
+**6. Deploy.** Deploys are continuous: [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) runs on
+every push to `main` that changes the relay, the web app or their dependencies, and on demand (**Actions → Deploy →
+Run workflow**, on `main`).
+
+- It signs in to Google Cloud without keys (Workload Identity Federation, as the deployer account), builds the relay
+  image on the runner, pushes it to the image repository as `astra-server:<commit>` and rolls it out with
+  `gcloud run deploy`. Cloud Run moves traffic only once the new revision answers `/readyz`; if it never does, the
+  run fails and the previous revision keeps serving.
+- The image carries the web app, built for `ASTRA_RELAY_URL` and for the Clerk key the relay itself runs with (read
+  from the service, so it follows `clerk_publishable_key` in Terraform; a `CLERK_PUBLISHABLE_KEY` repository variable
+  overrides it). Optional `POSTHOG_KEY` and `POSTHOG_HOST` variables turn on analytics.
+- Behind a load balancer (`GCP_WEB_BUCKET` set) a second job uploads the web app to its bucket and invalidates the
+  CDN.
+- Each run's summary names the revision and how much traffic it serves, and the repository's **Deployments** list
+  (environment `production`) shows what is live. Without the variables from step 5 the run deploys nothing and says
+  so in a warning.
+- It is not gated on the CI workflow: a commit that doesn't build never ships, and one that doesn't start never
+  takes traffic, but a failing test doesn't stop a rollout. Require the CI checks on `main` (branch protection) for
+  that.
+
+To roll out by hand instead (a first deploy before the variables are set, or from a branch), use a machine signed in
+with `gcloud`, at the repository root, with the values above exported as shell variables. The relay image carries the
+web app as well, so it takes the web app's public build values (`terraform output image_build_args`). It builds on
+Cloud Build as its own account (`GCP_BUILD_SA`), so no local Docker or cross-compiling is needed:
 
 ```bash
 # Relay (and, with a *.cloud.run custom URL, the web app) → Cloud Run
@@ -89,9 +111,7 @@ done
 gcloud compute url-maps invalidate-cdn-cache "$GCP_URL_MAP" --path "/*" --async --project "$GCP_PROJECT_ID"
 ```
 
-Hashed assets are immutable; the shell, service worker and manifest must always revalidate. The Terraform still
-creates a Workload Identity Federation provider and deploy service account, so a CI deploy can be added back later
-without keys.
+Hashed assets are immutable; the shell, service worker and manifest must always revalidate.
 
 ## Optional: GitHub sign-in
 
@@ -139,7 +159,8 @@ gcloud run revisions list --service astra-relay --project YOUR_PROJECT --region 
 gcloud run services update-traffic astra-relay --project YOUR_PROJECT --region YOUR_REGION --to-revisions REVISION_NAME=100
 ```
 
-Traffic stays pinned to that revision, so later deploys won't receive any. Once the fix is on `main`, run
+Traffic stays pinned to that revision, so later deploys won't receive any (the deploy workflow warns when that is
+the case). Once the fix is on `main`, run
 `gcloud run services update-traffic astra-relay --project YOUR_PROJECT --region YOUR_REGION --to-latest`. (The service is `<name>-relay`;
 `terraform output relay_service` prints it.)
 

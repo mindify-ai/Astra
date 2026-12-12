@@ -58,6 +58,11 @@ captures every route at 1440×960 (`?platform=mac`) and the phone screens at 390
 
 Terraform (in `infra/gcp`): `terraform fmt -check -recursive && terraform init -backend=false && terraform validate && terraform test`.
 
+Deploys are continuous: a push to `main` that touches the relay, the web app or their dependencies runs
+`.github/workflows/deploy.yml`, which builds the relay image (with the web app inside) and rolls it out to Cloud Run.
+A change is live only once that run is green, so check it before telling anyone to look at production
+(`docs/DEPLOY-GCP.md`, step 6).
+
 ## Rules that are easy to break
 
 1. **The protocol has two implementations.** A change to entities, ops, commands or reducer rules touches

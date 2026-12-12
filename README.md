@@ -205,17 +205,17 @@ its findings and their status are in [docs/SECURITY-REVIEW.md](docs/SECURITY-REV
 
 ## Documentation
 
-| Guide                                            | What it covers                                                  |
-| ------------------------------------------------ | --------------------------------------------------------------- |
-| [Getting started](docs/GETTING-STARTED.md)       | First launch to first merge                                     |
-| [Architecture](docs/ARCHITECTURE.md)             | System design, runtime, data and sync, security model           |
-| [Protocol](docs/PROTOCOL.md)                     | The sync contract: entities, ops, commands, relay endpoints     |
-| [Deploy on Google Cloud](docs/DEPLOY-GCP.md)     | Hosting the relay and web app with Terraform                    |
-| [Configuration](docs/CONFIGURATION.md)           | Sign-in (GitHub, Clerk), Astra Member billing (Stripe), PostHog |
-| [Simulations](docs/SIMULATION.md)                | Reaction-network models and the `simulate` tool                 |
-| [Thermal design](docs/THERMAL.md)                | The fluid and heat solver                                       |
-| [Roadmap](docs/ROADMAP.md)                       | What's next                                                     |
-| [Security review](docs/SECURITY-REVIEW.md)       | Findings, their status, and what was checked                    |
+| Guide                                        | What it covers                                                  |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| [Getting started](docs/GETTING-STARTED.md)   | First launch to first merge                                     |
+| [Architecture](docs/ARCHITECTURE.md)         | System design, runtime, data and sync, security model           |
+| [Protocol](docs/PROTOCOL.md)                 | The sync contract: entities, ops, commands, relay endpoints     |
+| [Deploy on Google Cloud](docs/DEPLOY-GCP.md) | Hosting the relay and web app with Terraform                    |
+| [Configuration](docs/CONFIGURATION.md)       | Sign-in (GitHub, Clerk), Astra Member billing (Stripe), PostHog |
+| [Simulations](docs/SIMULATION.md)            | Reaction-network models and the `simulate` tool                 |
+| [Thermal design](docs/THERMAL.md)            | The fluid and heat solver                                       |
+| [Roadmap](docs/ROADMAP.md)                   | What's next                                                     |
+| [Security review](docs/SECURITY-REVIEW.md)   | Findings, their status, and what was checked                    |
 
 ## Troubleshooting
 
