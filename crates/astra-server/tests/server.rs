@@ -1470,6 +1470,7 @@ async fn billing_scenario(base: ServerConfig) {
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
             automatic_tax: true,
+            trial_days: astra_server::billing::DEFAULT_TRIAL_DAYS,
             portal_configuration: Some("bpc_astra".into()),
             api_base: stripe.uri(),
         },
@@ -1522,6 +1523,11 @@ async fn billing_scenario(base: ServerConfig) {
             "phone_number_collection%5Benabled%5D=true",
         ))
         .and(body_string_contains("allow_promotion_codes=true"))
+        .and(body_string_contains("payment_method_collection=always"))
+        // Never subscribed: a 7-day free trial.
+        .and(body_string_contains(
+            "subscription_data%5Btrial_period_days%5D=7",
+        ))
         .and(body_string_contains("automatic_tax%5Benabled%5D=true"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
@@ -1757,10 +1763,15 @@ async fn billing_scenario(base: ServerConfig) {
     assert_eq!(last.tier, PlanTier::Free);
     assert_eq!(last.renews_at, None);
 
-    // Coming back: checkout reuses their Stripe customer and saves the billing details on it for invoices.
+    // Coming back: checkout reuses their Stripe customer and saves the billing details on it for invoices. They
+    // have had their trial, so this one is paid from the first day; promotion codes still apply.
     Mock::given(method("POST"))
         .and(path("/v1/checkout/sessions"))
         .and(body_string_contains("customer=cus_1"))
+        .and(body_string_contains("allow_promotion_codes=true"))
+        .and(|req: &wiremock::Request| {
+            !String::from_utf8_lossy(&req.body).contains("trial_period_days")
+        })
         .and(body_string_contains("customer_update%5Baddress%5D=auto"))
         .and(body_string_contains("customer_update%5Bname%5D=auto"))
         .respond_with(

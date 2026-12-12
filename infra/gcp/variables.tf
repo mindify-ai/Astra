@@ -204,6 +204,17 @@ variable "stripe_portal_configuration_id" {
 }
 
 
+variable "stripe_trial_days" {
+  description = "The free trial, in days, that Stripe Checkout gives someone who has never subscribed to Astra Member. The card is taken up front and charged when the trial ends. 0 turns the trial off."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.stripe_trial_days >= 0 && var.stripe_trial_days <= 730 && floor(var.stripe_trial_days) == var.stripe_trial_days
+    error_message = "A trial is a whole number of days from 0 (off) to 730, Stripe's limit."
+  }
+}
+
 variable "stripe_automatic_tax" {
   description = "Stripe Tax on Astra Member (Checkout and renewals). Turn on only once the Stripe account's tax settings are complete."
   type        = bool

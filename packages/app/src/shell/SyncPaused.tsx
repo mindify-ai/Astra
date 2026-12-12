@@ -1,4 +1,4 @@
-import { ASTRA_MEMBER, explainBillingError } from '@astra/client'
+import { ASTRA_MEMBER, explainBillingError, memberOffer } from '@astra/client'
 import { Button, buttonClass, Status } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -45,10 +45,10 @@ export function SyncPaused() {
       {paid ? <Status tone="working">Turning sync on</Status> : <Status tone="needsYou">Sync paused</Status>}
       <span className="min-w-0 grow basis-60 text-[13px] text-ink-muted">
         {paid
-          ? 'Thanks! Sync starts by itself as soon as Stripe confirms the payment, usually within a minute.'
+          ? 'Thanks! Sync starts by itself as soon as Stripe confirms your membership, usually within a minute.'
           : opened
-            ? 'Stripe’s payment page is open in your browser. Sync starts by itself as soon as Stripe confirms the payment.'
-            : `Syncing through the sync server is part of ${ASTRA_MEMBER.name} (${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}). Your work stays on this device until then.`}
+            ? 'Stripe’s checkout page is open in your browser. Sync starts by itself as soon as Stripe confirms your membership.'
+            : `Syncing through the sync server is part of ${ASTRA_MEMBER.name} (${memberOffer()}). Your work stays on this device until then.`}
       </span>
       {error ? <Status tone="danger">{error}</Status> : null}
       {paid ? null : billing ? (

@@ -2,7 +2,8 @@
 //!
 //! - `POST /v1/billing/checkout` starts a Stripe Checkout session for the signed-in person (subscription mode,
 //!   the membership price; it asks for their billing name, address and phone, an optional tax ID, and takes a
-//!   promotion code), and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
+//!   promotion code); a first-time subscriber starts with a free trial, `STRIPE_TRIAL_DAYS` long (7 by default),
+//!   and `POST /v1/billing/portal` opens Stripe's billing portal for someone who has subscribed.
 //! - `POST /v1/billing/webhook` receives Stripe's events. Each one is checked against `STRIPE_WEBHOOK_SECRET`
 //!   (the `Stripe-Signature` HMAC, within five minutes), and the subscription's state is kept per person. Only
 //!   an event newer than the stored state changes it.
@@ -34,6 +35,12 @@ pub const SIGNATURE_TOLERANCE_SECS: i64 = 300;
 /// Subscription statuses that keep Astra Member on. `past_due` keeps it while Stripe retries the payment.
 const PRO_STATUSES: [&str; 3] = ["active", "trialing", "past_due"];
 
+/// The free trial a first-time member gets unless `STRIPE_TRIAL_DAYS` says otherwise.
+pub const DEFAULT_TRIAL_DAYS: u32 = 7;
+
+/// The longest trial Stripe accepts (`subscription_data[trial_period_days]`).
+pub const MAX_TRIAL_DAYS: u32 = 730;
+
 /// Stripe settings, from the environment.
 #[derive(Clone)]
 pub struct StripeConfig {
@@ -46,6 +53,9 @@ pub struct StripeConfig {
     /// `STRIPE_AUTOMATIC_TAX`: Stripe Tax calculates tax in Checkout and on every renewal invoice. Turn it on only
     /// once the account's tax settings are complete (head office and registrations), or Checkout fails.
     pub automatic_tax: bool,
+    /// `STRIPE_TRIAL_DAYS`: the free trial Checkout gives someone who has never subscribed (7 by default). Stripe
+    /// takes the card up front and charges it when the trial ends; `0` turns the trial off.
+    pub trial_days: u32,
     /// `STRIPE_PORTAL_CONFIGURATION_ID` (`bpc_…`): the billing portal settings for Astra Member. Unset: Stripe's
     /// default portal, which on an account that sells other products may offer their plans too.
     pub portal_configuration: Option<String>,
@@ -60,6 +70,7 @@ impl Default for StripeConfig {
             webhook_secret: None,
             pro_price_id: None,
             automatic_tax: false,
+            trial_days: DEFAULT_TRIAL_DAYS,
             portal_configuration: None,
             api_base: "https://api.stripe.com".into(),
         }
@@ -74,6 +85,7 @@ impl std::fmt::Debug for StripeConfig {
             .field("webhook_secret", &redacted(&self.webhook_secret))
             .field("pro_price_id", &self.pro_price_id)
             .field("automatic_tax", &self.automatic_tax)
+            .field("trial_days", &self.trial_days)
             .field("portal_configuration", &self.portal_configuration)
             .field("api_base", &self.api_base)
             .finish()
@@ -96,6 +108,10 @@ impl StripeConfig {
     }
     fn portal_configuration(&self) -> Option<&str> {
         set(&self.portal_configuration)
+    }
+    /// The trial to offer, within what Stripe accepts; `None` when it is off.
+    fn trial(&self) -> Option<u32> {
+        (self.trial_days > 0).then(|| self.trial_days.min(MAX_TRIAL_DAYS))
     }
     /// True when people can subscribe (a secret key and the Pro price).
     pub fn checkout_ready(&self) -> bool {
@@ -495,7 +511,16 @@ pub async fn checkout(
         // An "Add promotion code" field: people type a code made under Product catalog → Coupons (each coupon's
         // promotion codes), and Stripe checks it and takes the discount off. No code, no change to the price.
         ("allow_promotion_codes", "true".into()),
+        // The card is taken up front, also during a free trial or with a promotion code, so the membership
+        // carries on by itself when the trial ends.
+        ("payment_method_collection", "always".into()),
     ];
+    // A free trial for someone who has never subscribed: Checkout shows "N days free", then the price. Someone
+    // who has had a subscription (even a cancelled one) pays from the first day, so a trial is once per person.
+    let first_time = current.as_ref().is_none_or(|c| c.subscription_id.is_none());
+    if let Some(days) = stripe.trial().filter(|_| first_time) {
+        form.push(("subscription_data[trial_period_days]", days.to_string()));
+    }
     if stripe.automatic_tax {
         // Tax from the billing address; the subscription keeps it on for renewals.
         form.push(("automatic_tax[enabled]", "true".into()));
@@ -602,7 +627,7 @@ pub async fn done(Query(q): Query<DoneQuery>) -> Response {
     let (title, text) = match q.result.as_deref() {
         Some("success") => (
             "Thank you",
-            "Your Astra membership turns on as soon as Stripe confirms the payment, usually within a minute. \
+            "Your Astra membership turns on as soon as Stripe confirms it, usually within a minute. \
              Go back to Astra: sync starts by itself. You can close this tab.",
         ),
         Some("cancelled") => (
@@ -935,5 +960,24 @@ mod tests {
         let mut cancelling = sub.clone();
         cancelling["cancel_at_period_end"] = json!(true);
         assert!(subscription_state("p-1", &cancelling, Some("price_pro"), 5).cancel_at_period_end);
+        // On the free trial: a member already, until the trial ends and the first payment is taken.
+        let mut trialing = sub.clone();
+        trialing["status"] = json!("trialing");
+        assert_eq!(
+            subscription_state("p-1", &trialing, Some("price_pro"), 5).tier,
+            PlanTier::Pro
+        );
+    }
+
+    #[test]
+    fn the_trial_is_seven_days_unless_set_and_stays_within_stripes_limit() {
+        let mut c = StripeConfig::default();
+        assert_eq!(c.trial(), Some(7));
+        c.trial_days = 14;
+        assert_eq!(c.trial(), Some(14));
+        c.trial_days = 10_000;
+        assert_eq!(c.trial(), Some(MAX_TRIAL_DAYS));
+        c.trial_days = 0;
+        assert_eq!(c.trial(), None);
     }
 }
