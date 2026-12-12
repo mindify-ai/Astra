@@ -99,8 +99,9 @@ security impact or no action needed.
 - **The latest release (`0.1.2-alpha`) has only the Apple-silicon `.dmg`;** the README says so.
 - **Private vulnerability reporting is off,** so `SECURITY.md`'s link won't work until it's on: _Settings → Code
   security → Private vulnerability reporting_.
-- **Deploy identity is unused.** WIF and the deployer service account have no workflow since `deploy-gcp.yml` was
-  removed. They're still scoped to this repository and `main`; remove them or keep them on purpose.
+- **Deploy identity is in use again.** `.github/workflows/deploy.yml` deploys every push to `main` with WIF and the
+  deployer service account, which stay scoped to this repository and `main`. It holds no secrets, pins every action
+  and gives an identity token only to the two jobs that sign in to Google Cloud.
 
 ## Status of earlier findings
 
