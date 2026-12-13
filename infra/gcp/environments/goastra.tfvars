@@ -10,8 +10,10 @@ domain = "goastra.cloud.run"
 # the relay runs as the service that holds it.
 relay_service_name = "astra-cloud-service"
 
-# Astra Member in Stripe (Mindify AI Inc., live mode). The webhook endpoint (we_1UjBcmJhtf8ntAD88LK86N8b) already
-# sends its six events to https://goastra.cloud.run/v1/billing/webhook; its signing secret is the whsec_ above.
+# Astra Member in Stripe (Mindify AI Inc., live mode). The webhook endpoint (we_1UjEzuJhtf8ntAD8aztgMQv7) sends its
+# six events to https://goastra.cloud.run/v1/billing/webhook; its signing secret is the whsec_ above. An older
+# endpoint on the same address (we_1UjBcmJhtf8ntAD88LK86N8b) is disabled: the relay never held its secret, so every
+# delivery from it failed as badSignature. Keep one endpoint per address.
 stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC" # Astra Member, US$10 a month
 stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"   # returns to https://goastra.cloud.run/settings
 
