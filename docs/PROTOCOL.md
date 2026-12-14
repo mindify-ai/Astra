@@ -515,8 +515,14 @@ configured) the person must be on `pro`, and a relay without Stripe lets everyon
 | `POST /v1/agent/run` (bearer session, `{task}`) | The agent's reply, as it came (`POST {address}/run` with `{"task"}` and the relay's key). `400 {error: "badRequest"}` (no task, or over 256 KiB); `401`, `403`, `503` as above; `429 {error: "rateLimited" \| "tooMany" \| "dailyLimit"}`; `502 {error: "upstream", status, detail}` (the agent's error, the key masked) or `{error: "unreachable"}`; `504 {error: "timeout"}` (15 minutes) |
 
 - **Who sends.** The runner node, for an agent whose adapter is `{type:"astraAgent"}`, with the session of the
-  person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `output`, `result`,
-  `response`, `text`, `message` or `content`), else those fields of the body, else the body.
+  person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `final_output`,
+  `output`, `result`, `response`, `text`, `message` or `content`), else those fields of the body, else the body.
+- **Run events.** A reply that is a run's event stream (two or more JSON objects, each with a string `kind`,
+  with whitespace or nothing between them) is read as events: the last non-blank `final_output` is the message
+  body ("The run ended without an answer." when there is none), and the message's log gets `call <tool>` for a
+  `task.tool_call`, `failed <tool>: <reason>` for a `task.tool_result` with `ok: false`, and `memory <names>` for a
+  `memory.loaded`. A tool named `server__tool` reads `tool (server)`. Clients read a stored body that still holds
+  the stream the same way, for display only. `fixtures/agent-reply-conformance.json` pins both readers.
 - **Limits.** One person may have 2 runs going and start 10 a minute. `ASTRA_AGENT_DAILY_RUNS` caps the runs all
   people together start in a UTC day. The counters live in the relay process, one more reason it runs as one
   instance. Tasks and replies pass through and are never logged or stored.

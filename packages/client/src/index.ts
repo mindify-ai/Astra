@@ -1,4 +1,5 @@
 export * from './actions'
+export * from './agentReply'
 export * from './agentSecrets'
 export * from './auth'
 export { fromBase64, toBase64 } from './base64'

@@ -1,6 +1,7 @@
 //! Viorant adapter: one `POST {endpoint}/run` with `{"task": <prompt>}` per turn, authorized with the run key
 //! kept on this runner node (secret `viorant_run_key`, issued by `vio run-key <agent id>`). The reply becomes
-//! message text.
+//! message text; when it is the run's event stream ([`run_events`]), its final output is the text and its tool
+//! calls are log lines.
 //!
 //! The run key is read per turn and only ever goes into the `Authorization` header: never into an op, a log
 //! line or an error.
@@ -112,7 +113,15 @@ pub fn http_client(
 const ERROR_BODY_CHARS: usize = 300;
 
 /// Fields that commonly hold an agent's answer, in order of preference.
-const TEXT_FIELDS: [&str; 6] = ["output", "result", "response", "text", "message", "content"];
+const TEXT_FIELDS: [&str; 7] = [
+    "final_output",
+    "output",
+    "result",
+    "response",
+    "text",
+    "message",
+    "content",
+];
 
 /// The first string answer field of a JSON object.
 fn answer_field(v: &Value) -> Option<String> {
@@ -138,6 +147,100 @@ pub fn reply_text(body: &str) -> String {
     }
 }
 
+/// What a `/run` reply says: the answer, and what the agent did on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    pub log: Vec<LogLine>,
+}
+
+/// What a run's event stream says when it has no final output.
+pub const NO_ANSWER: &str = "The run ended without an answer.";
+
+/// A tool as people read it: `server__tool` is `tool (server)`.
+fn tool_label(name: &str) -> String {
+    match name.split_once("__") {
+        Some((server, tool)) if !server.is_empty() && !tool.is_empty() => {
+            format!("{tool} ({server})")
+        }
+        _ => name.to_string(),
+    }
+}
+
+/// The log line an event stands for, if any.
+fn event_line(event: &Value) -> Option<LogLine> {
+    let line = |verb: &str, target: String| {
+        Some(LogLine {
+            verb: verb.into(),
+            target,
+        })
+    };
+    let tool = || event["tool_name"].as_str().filter(|t| !t.is_empty());
+    match event["kind"].as_str()? {
+        "task.tool_call" => line("call", tool_label(tool()?)),
+        "task.tool_result" if event["ok"] == Value::Bool(false) => {
+            let label = tool_label(tool()?);
+            line(
+                "failed",
+                match event["reason"].as_str().filter(|r| !r.is_empty()) {
+                    Some(reason) => format!("{label}: {reason}"),
+                    None => label,
+                },
+            )
+        }
+        "memory.loaded" => {
+            let names: Vec<&str> = event["docs"]
+                .as_array()?
+                .iter()
+                .filter_map(|d| d["name"].as_str().filter(|n| !n.is_empty()))
+                .collect();
+            if names.is_empty() {
+                return None;
+            }
+            line("memory", names.join(", "))
+        }
+        _ => None,
+    }
+}
+
+/// A reply that is a run's event stream: two or more JSON objects, each with a string `kind`, with only
+/// whitespace (or nothing) between them. The text is the last non-blank `final_output` (else [`NO_ANSWER`]);
+/// tool calls, failed tool results and loaded memory become log lines. `None` for any other body.
+///
+/// The clients read stored messages the same way (`packages/client/src/agentReply.ts`);
+/// `fixtures/agent-reply-conformance.json` pins both.
+pub fn run_events(body: &str) -> Option<Reply> {
+    let mut events = Vec::new();
+    for value in serde_json::Deserializer::from_str(body).into_iter::<Value>() {
+        let value = value.ok()?;
+        if !value.is_object() || !value["kind"].is_string() {
+            return None;
+        }
+        events.push(value);
+    }
+    if events.len() < 2 {
+        return None;
+    }
+    let text = events
+        .iter()
+        .rev()
+        .find_map(|e| e["final_output"].as_str().filter(|t| !t.trim().is_empty()))
+        .unwrap_or(NO_ANSWER)
+        .to_string();
+    Some(Reply {
+        text,
+        log: events.iter().filter_map(event_line).collect(),
+    })
+}
+
+/// What a `/run` reply says: a run's event stream ([`run_events`]), or one document ([`reply_text`]).
+pub fn reply(body: &str) -> Reply {
+    run_events(body).unwrap_or_else(|| Reply {
+        text: reply_text(body),
+        log: Vec::new(),
+    })
+}
+
 /// The endpoint's host, for log lines (never the path or query).
 fn host_of(endpoint: &str) -> String {
     reqwest::Url::parse(endpoint)
@@ -154,7 +257,17 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// Runs one task. `Ok(Some(text))` when it finished, `Ok(None)` when cancelled.
+/// Sends a finished run's log lines and text as agent events.
+pub(super) fn send_reply(events: &mpsc::UnboundedSender<AgentEvent>, reply: Reply) {
+    for line in reply.log {
+        let _ = events.send(AgentEvent::Log(line));
+    }
+    if !reply.text.is_empty() {
+        let _ = events.send(AgentEvent::Text(reply.text));
+    }
+}
+
+/// Runs one task. `Ok(Some(reply))` when it finished, `Ok(None)` when cancelled.
 async fn run_task(
     http: &reqwest::Client,
     url: &str,
@@ -162,7 +275,7 @@ async fn run_task(
     task: &str,
     ctl: &mut mpsc::UnboundedReceiver<AgentControl>,
     queued: &mut Vec<String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Reply>, String> {
     let call = async {
         let resp = http
             .post(url)
@@ -184,7 +297,7 @@ async fn run_task(
                 format!("Viorant run failed: HTTP {status}: {detail}")
             });
         }
-        Ok(reply_text(&body))
+        Ok(reply(&body))
     };
     tokio::pin!(call);
     loop {
@@ -228,14 +341,12 @@ impl AgentAdapter for ViorantAdapter {
                         .filter(|k| !k.trim().is_empty())
                         .ok_or("No Viorant run key on this runner node")?;
                     ctx.logs.push(format!("viorant run {host}"));
-                    let Some(text) =
+                    let Some(reply) =
                         run_task(&http, &url, key.trim(), &task, &mut ctl_rx, &mut queued).await?
                     else {
                         return Ok(());
                     };
-                    if !text.is_empty() {
-                        let _ = ev_tx.send(AgentEvent::Text(text));
-                    }
+                    send_reply(&ev_tx, reply);
                     let _ = ev_tx.send(AgentEvent::TurnDone);
                     if !queued.is_empty() {
                         prompt = Some(std::mem::take(&mut queued).join("\n\n"));
@@ -276,6 +387,54 @@ mod tests {
         );
         // `outputs` with no answer field falls back to the body's own fields.
         assert_eq!(reply_text(r#"{"outputs":{"n":3},"message":"m"}"#), "m");
+    }
+
+    #[test]
+    fn a_lone_run_event_gives_its_final_output() {
+        assert_eq!(
+            reply_text(r#"{"kind":"run.completed","final_output":"done","output":"no"}"#),
+            "done"
+        );
+    }
+
+    #[test]
+    fn run_events_conformance_fixture() {
+        let raw = include_str!("../../../../fixtures/agent-reply-conformance.json");
+        let doc: Value = serde_json::from_str(raw).expect("json");
+        let cases = doc["cases"].as_array().expect("cases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let body = case["body"].as_str().expect("body");
+            let got = run_events(body).map(|r| json!({"text": r.text, "log": r.log}));
+            assert_eq!(
+                got.unwrap_or(Value::Null),
+                case["reply"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn reply_reads_a_stream_or_a_document() {
+        let stream = "{\"kind\":\"task.tool_call\",\"tool_name\":\"s__t\"}\n\
+                      {\"kind\":\"run.completed\",\"final_output\":\"done\"}";
+        let r = reply(stream);
+        assert_eq!(r.text, "done");
+        assert_eq!(
+            r.log,
+            vec![LogLine {
+                verb: "call".into(),
+                target: "t (s)".into()
+            }]
+        );
+        assert_eq!(
+            reply(r#"{"outputs":"done"}"#),
+            Reply {
+                text: "done".into(),
+                log: vec![]
+            }
+        );
     }
 
     #[test]

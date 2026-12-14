@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use astra_protocol::{Adapter, AgentStatus, Command, CommandPolicy, Role, State};
+use astra_protocol::{Adapter, AgentStatus, Command, CommandPolicy, LogLine, Role, State};
 use astra_runtime::adapters::astra_agent::AstraAgentAdapter;
 use astra_runtime::adapters::{
     AgentAdapter, AgentContext, AgentEvent, AgentSession, Approver, PermissionRequest,
@@ -79,6 +79,42 @@ async fn a_turn_sends_only_the_task_to_the_relay() {
     assert_eq!(
         next(&mut s).await,
         AgentEvent::Text("Routing is 12% faster.".into())
+    );
+    assert_eq!(next(&mut s).await, AgentEvent::TurnDone);
+}
+
+/// The hosted agent answers with its run events: the final output is the message, the tool calls are the log.
+#[tokio::test]
+async fn a_run_event_stream_becomes_an_answer_and_a_log() {
+    let relay = MockServer::start().await;
+    let events = [
+        json!({"kind": "run.started", "ts": 1, "agent_id": "a-1"}),
+        json!({"kind": "task.tool_call", "ts": 2, "tool_name": "huggingface-co__hf_fs", "arg_shape": "{}"}),
+        json!({"kind": "task.tool_result", "ts": 3, "tool_name": "huggingface-co__hf_fs", "ok": false, "reason": "ToolError"}),
+        json!({"kind": "run.completed", "ts": 4, "final_output": "### Plan\n\n1. Ship it", "total_duration_ms": 3}),
+    ]
+    .map(|e| e.to_string())
+    .join("\n");
+    Mock::given(method("POST"))
+        .and(path("/v1/agent/run"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(events))
+        .mount(&relay)
+        .await;
+    let mut s = start(Some(relay_gateway(&relay.uri())), "Plan the SEO work");
+    let line = |verb: &str, target: &str| {
+        AgentEvent::Log(LogLine {
+            verb: verb.into(),
+            target: target.into(),
+        })
+    };
+    assert_eq!(next(&mut s).await, line("call", "hf_fs (huggingface-co)"));
+    assert_eq!(
+        next(&mut s).await,
+        line("failed", "hf_fs (huggingface-co): ToolError")
+    );
+    assert_eq!(
+        next(&mut s).await,
+        AgentEvent::Text("### Plan\n\n1. Ship it".into())
     );
     assert_eq!(next(&mut s).await, AgentEvent::TurnDone);
 }

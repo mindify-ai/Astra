@@ -3,6 +3,7 @@ import {
   type Message,
   parseSimulation,
   type RaceResult,
+  replyText,
   type State,
   sendMessage,
 } from '@astra/client'
@@ -611,7 +612,7 @@ function ReviewBody({ missionId, result }: { missionId: string; result: RaceResu
                   {verdict.agent?.name} · {hhmm(verdict.message.at)}
                 </Spec>
               </div>
-              <Markdown className="max-w-[760px]">{verdict.message.body}</Markdown>
+              <Markdown className="max-w-[760px]">{replyText(verdict.message.body)}</Markdown>
             </div>
           </div>
         ) : null}

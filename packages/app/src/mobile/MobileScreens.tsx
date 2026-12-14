@@ -5,6 +5,7 @@ import {
   disconnectAgent,
   type MissionMode,
   missionsUsingAgent,
+  replyText,
   runnerNodes,
   sendMessage,
   splitSimulations,
@@ -328,7 +329,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
               {verdict.agent?.name} · {hhmm(verdict.message.at)}
             </Spec>
           </div>
-          <Markdown>{verdict.message.body}</Markdown>
+          <Markdown>{replyText(verdict.message.body)}</Markdown>
         </section>
       ) : null}
       {current ? (
