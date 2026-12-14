@@ -31,7 +31,7 @@ describe("a mission's agents", () => {
     const s = client.getState()
     const mission = Object.values(s.missions).find((m) => m.goal === 'Harden the login endpoint.')
     const team = Object.values(s.missionAgents).filter((m) => m.missionId === mission?.id)
-    // The Astra agent is not connected in the demo, so it is not on the team.
+    // Astra Code is not connected in the demo, so it is not on the team.
     expect(team.map((m) => m.role).sort()).toEqual(['builder', 'reviewer', 'reviewer', 'tester'])
     expect(team.find((m) => m.agentId === 'a-astra')).toBeUndefined()
     const onCodex = team.filter((m) => m.agentId === 'a-codex')

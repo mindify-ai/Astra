@@ -1,6 +1,7 @@
 //! The Astra SaaS backend: identity, shared workspaces (invites), sync relay (per-workspace op log, replay, fan-out, command routing),
 //! presence relay and node registry, and the Claude gateway that Astra credit pays through ([`llm`]). It never
-//! stores or runs agents and never sees a person's own provider keys; the one provider key it holds is Astra's.
+//! stores or runs agents and never sees a person's own provider keys; the provider keys it holds are Astra's own
+//! (Anthropic for Astra credit, Viorant for Astra Agent on Astra Cloud, [`agent`]).
 //!
 //! Runtime contract (env): `PORT` (default 8080) or `ASTRA_BIND`; `DATABASE_URL` (unset → in-memory);
 //! `ASTRA_DB_MAX_CONNECTIONS` (10); `ASTRA_JWT_SECRET` (required unless `ASTRA_DEV_AUTH=1`; at least
@@ -10,9 +11,11 @@
 //! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_TRIAL_DAYS`, `STRIPE_PORTAL_CONFIGURATION_ID`,
 //! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ANTHROPIC_API_KEY`, `ASTRA_CREDIT_GRANT_USD`,
 //! `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_DAILY_BUDGET_USD`, `ASTRA_ANTHROPIC_API_BASE` (Astra credit);
+//! `ASTRA_VIORANT_RUN_KEY`, `ASTRA_AGENT_DAILY_RUNS` (Astra Agent on Astra Cloud);
 //! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
+pub mod agent;
 pub mod auth;
 pub mod billing;
 pub mod clerk;
@@ -64,6 +67,8 @@ pub struct ServerConfig {
     pub stripe: billing::StripeConfig,
     /// Astra credit and the Claude gateway (`/v1/credit`, `/v1/llm/*`).
     pub llm: llm::LlmConfig,
+    /// Astra Agent on Astra Cloud (`/v1/agent/*`).
+    pub agent: agent::AgentConfig,
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
@@ -94,6 +99,7 @@ impl Default for ServerConfig {
             clerk: clerk::ClerkConfig::default(),
             stripe: billing::StripeConfig::default(),
             llm: llm::LlmConfig::default(),
+            agent: agent::AgentConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
             proxy_hops: 1,
@@ -197,6 +203,8 @@ pub struct AppState {
     pub credit: Arc<llm::CreditStore>,
     /// The Claude gateway: its client, and the requests that are running.
     pub llm: Arc<llm::Gateway>,
+    /// Astra Agent runs that are going, and the limits on them.
+    pub agent: Arc<agent::AgentRuns>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -265,6 +273,13 @@ pub async fn build_state(
             "Astra credit is on"
         );
     }
+    let agent_runs = agent::AgentRuns::new().map_err(StartupError::Http)?;
+    if config.agent.ready() {
+        tracing::info!(
+            daily_runs = ?config.agent.daily_runs,
+            "Astra Agent on Astra Cloud is on"
+        );
+    }
     Ok(AppState {
         config: Arc::new(config),
         hub,
@@ -282,6 +297,7 @@ pub async fn build_state(
         remote: Arc::new(remote::RemoteRegistry::default()),
         credit: Arc::new(credit),
         llm: Arc::new(gateway),
+        agent: Arc::new(agent_runs),
     })
 }
 
@@ -358,6 +374,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/llm/anthropic/v1/messages",
             post(llm::messages).layer(DefaultBodyLimit::max(llm::MAX_BODY_BYTES)),
+        )
+        .route("/v1/agent", get(agent::hosted))
+        .route(
+            "/v1/agent/run",
+            post(agent::run).layer(DefaultBodyLimit::max(agent::MAX_TASK_BYTES + 16 * 1024)),
         )
         .route("/v1/remote/hosts", get(remote::hosts))
         .route("/v1/remote/listen", get(remote::listen))

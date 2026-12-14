@@ -82,7 +82,10 @@ async fn posts_task_with_bearer_and_reads_json_output() {
         .and(header("authorization", format!("Bearer {KEY}").as_str()))
         .and(header("content-type", "application/json"))
         .and(body_json(json!({"task": "Fix the build"})))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "Build fixed."})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"runId": "r-1", "outputs": {"result": "Build fixed."}})),
+        )
         .expect(1)
         .mount(&server)
         .await;

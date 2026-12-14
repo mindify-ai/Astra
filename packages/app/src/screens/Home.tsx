@@ -86,7 +86,7 @@ function NoAgent() {
     void builtin.connect().then((o) => {
       setBusy(false)
       if (o === null) setError('This machine did not answer. Is Astra running here?')
-      else if (!o.ok) setError(o.error ?? 'Could not connect the Astra agent.')
+      else if (!o.ok) setError(o.error ?? 'Could not connect Astra Code.')
     })
   }
   return (
@@ -95,7 +95,7 @@ function NoAgent() {
       className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface-alt px-4 py-3"
     >
       {settingUp ? (
-        <Status tone="working">Connecting the Astra agent</Status>
+        <Status tone="working">Connecting Astra Code</Status>
       ) : (
         <Status tone="needsYou">No agent is connected</Status>
       )}
@@ -103,15 +103,15 @@ function NoAgent() {
         {settingUp
           ? 'You can write the goal meanwhile.'
           : builtin.canRun
-            ? 'A mission needs an agent. The built-in Astra agent is ready on this machine.'
+            ? 'A mission needs an agent. Astra Code, the built-in coding agent, is ready on this machine.'
             : builtin.here
-              ? 'A mission needs an agent. The built-in Astra agent runs on Astra credit or your own Anthropic key.'
+              ? 'A mission needs an agent. Astra Code, the built-in coding agent, runs on Astra credit or your own Anthropic key.'
               : 'A mission needs an agent to work on it.'}
       </span>
       {error ? <Status tone="danger">{error}</Status> : null}
       {settingUp ? null : builtin.canRun ? (
         <Button variant="outline" size="sm" onClick={use}>
-          Use the Astra agent
+          Use Astra Code
         </Button>
       ) : (
         <>
@@ -388,7 +388,7 @@ export function Home() {
               ))}
             </ul>
             {builtin.connected && ownKey ? (
-              <Spec>Astra agent · paid by your Anthropic key</Spec>
+              <Spec>Astra Code · paid by your Anthropic key</Spec>
             ) : builtin.connected && balance ? (
               <CreditMeter balance={balance} className="py-1" />
             ) : null}

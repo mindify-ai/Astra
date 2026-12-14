@@ -432,8 +432,8 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       />
       {balance ? (
         <Spec as="p" className="m-0 max-w-[640px]">
-          Astra credit pays for Claude in the built-in Astra agent, at Anthropic’s list price. With your own
-          Anthropic key saved in Connect, none is used.
+          Astra credit pays for Claude in Astra Code, the built-in coding agent, at Anthropic’s list price.
+          With your own Anthropic key saved in Connect, none is used.
         </Spec>
       ) : null}
       <div className="flex flex-wrap gap-3">

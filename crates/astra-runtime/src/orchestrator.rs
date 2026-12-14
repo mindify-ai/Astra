@@ -1220,6 +1220,11 @@ impl Orchestrator {
                     }
                 }
             }
+            // Astra Agent runs on the relay: ask it, without starting a run.
+            Some(Adapter::AstraAgent) => match self.inner.config.llm_gateway.as_deref() {
+                Some(gateway) => gateway.agent_check().await,
+                None => Err(crate::gateway::AGENT_SIGN_IN.to_string()),
+            },
             Some(Adapter::Builtin { provider, model }) => {
                 let b = adapters::builtin::BuiltinAdapter {
                     policy: *provider,

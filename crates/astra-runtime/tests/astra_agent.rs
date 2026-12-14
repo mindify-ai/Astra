@@ -1,0 +1,153 @@
+//! Astra Agent on Astra Cloud: the runner sends only the task to the relay it is signed in to (a mock here).
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use astra_protocol::{Adapter, AgentStatus, Command, CommandPolicy, Role, State};
+use astra_runtime::adapters::astra_agent::AstraAgentAdapter;
+use astra_runtime::adapters::{
+    AgentAdapter, AgentContext, AgentEvent, AgentSession, Approver, PermissionRequest,
+};
+use astra_runtime::gateway::{AGENT_MEMBERS, AGENT_SIGN_IN};
+use astra_runtime::process::LogRing;
+use astra_runtime::{LlmGateway, MemorySecrets, Orchestrator, OrchestratorConfig, RelayGateway};
+use common::{TestHost, agent, result_in, wait_for};
+use serde_json::json;
+use wiremock::matchers::{body_json, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+struct No;
+#[async_trait::async_trait]
+impl Approver for No {
+    async fn request(&self, _req: PermissionRequest) -> bool {
+        false
+    }
+}
+
+fn relay_gateway(base: &str) -> Arc<dyn LlmGateway> {
+    let base = base.to_string();
+    Arc::new(RelayGateway::new(Arc::new(move || {
+        Some((base.clone(), "session-1".into()))
+    })))
+}
+
+fn start(gateway: Option<Arc<dyn LlmGateway>>, prompt: &str) -> AgentSession {
+    AstraAgentAdapter
+        .start(AgentContext {
+            mission_agent_id: "ma".into(),
+            role: Role::Builder,
+            prompt: prompt.into(),
+            worktree: std::env::temp_dir(),
+            command_policy: CommandPolicy::AskMe,
+            approver: Arc::new(No),
+            secrets: Arc::new(MemorySecrets::new()),
+            logs: LogRing::new(10),
+            mcp_servers: vec![],
+            llm_gateway: gateway,
+            opencode_bin: None,
+            data_dir: std::env::temp_dir(),
+        })
+        .expect("start")
+}
+
+async fn next(session: &mut AgentSession) -> AgentEvent {
+    tokio::time::timeout(Duration::from_secs(5), session.events.recv())
+        .await
+        .expect("event in time")
+        .expect("channel open")
+}
+
+#[tokio::test]
+async fn a_turn_sends_only_the_task_to_the_relay() {
+    let relay = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/agent/run"))
+        .and(header("authorization", "Bearer session-1"))
+        .and(body_json(json!({"task": "Benchmark dynamic routing"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"runId": "r-1", "outputs": {"result": "Routing is 12% faster."}}),
+        ))
+        .expect(1)
+        .mount(&relay)
+        .await;
+    let mut s = start(
+        Some(relay_gateway(&relay.uri())),
+        "Benchmark dynamic routing",
+    );
+    assert_eq!(
+        next(&mut s).await,
+        AgentEvent::Text("Routing is 12% faster.".into())
+    );
+    assert_eq!(next(&mut s).await, AgentEvent::TurnDone);
+}
+
+#[tokio::test]
+async fn without_a_relay_it_asks_to_sign_in() {
+    let mut s = start(None, "go");
+    assert_eq!(next(&mut s).await, AgentEvent::Error(AGENT_SIGN_IN.into()));
+    assert_eq!(next(&mut s).await, AgentEvent::Exited);
+}
+
+#[tokio::test]
+async fn a_person_without_membership_is_told_how_to_get_it() {
+    let relay = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/agent/run"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error": "proRequired"})))
+        .mount(&relay)
+        .await;
+    let mut s = start(Some(relay_gateway(&relay.uri())), "go");
+    assert_eq!(next(&mut s).await, AgentEvent::Error(AGENT_MEMBERS.into()));
+    assert_eq!(next(&mut s).await, AgentEvent::Exited);
+}
+
+/// The connection check asks the relay and never starts a run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_check_asks_the_relay_without_running() {
+    let check = |status: u16, body: serde_json::Value| async move {
+        let relay = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&relay)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/agent"))
+            .and(header("authorization", "Bearer session-1"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .mount(&relay)
+            .await;
+        let tmp = tempfile::tempdir().expect("tmp");
+        let mut state = State::new("ws", "p-owner");
+        state.insert(agent(
+            "a-astra-agent",
+            Adapter::AstraAgent,
+            CommandPolicy::AskMe,
+        ));
+        let host = TestHost::new(state);
+        let mut config = OrchestratorConfig::new(tmp.path(), Arc::new(MemorySecrets::new()));
+        config.llm_gateway = Some(relay_gateway(&relay.uri()));
+        let orch = Orchestrator::start(host.clone(), config);
+        let c = host.command(
+            &orch,
+            "p-owner",
+            Command::TestAgent {
+                agent_id: "a-astra-agent".into(),
+            },
+        );
+        wait_for(&host, "result", |_, ops| result_in(ops, &c)).await;
+        let result = host.result_of(&c).expect("result");
+        (result, host.state().agents["a-astra-agent"].status)
+    };
+
+    let ((ok, err), status) = check(200, json!({"enabled": true})).await;
+    assert!(ok, "{err:?}");
+    assert_eq!(status, AgentStatus::Connected);
+
+    let ((ok, err), status) = check(403, json!({"error": "proRequired"})).await;
+    assert!(!ok);
+    assert_eq!(err.as_deref(), Some(AGENT_MEMBERS));
+    assert_eq!(status, AgentStatus::NotConnected);
+}

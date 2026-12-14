@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use astra_server::ServerConfig;
+use astra_server::agent::AgentConfig;
 use astra_server::auth::Providers;
 use astra_server::billing::StripeConfig;
 use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
@@ -119,6 +120,13 @@ struct Cli {
     /// allowance pays, until the next day. `0` stops grants being spent at all. Unset: no limit.
     #[arg(long, env = "ASTRA_CREDIT_DAILY_BUDGET_USD")]
     credit_daily_budget_usd: Option<f64>,
+    /// Astra Agent on Astra Cloud: Astra's own Viorant run key (server-side only), for the hosted agent at the
+    /// fixed `agent::ENDPOINT`. Unset: `/v1/agent/*` answer `notConfigured`.
+    #[arg(long, env = "ASTRA_VIORANT_RUN_KEY", hide_env_values = true)]
+    viorant_run_key: Option<String>,
+    /// The most Astra Agent runs all people together may start in a day (UTC). Unset: no cap.
+    #[arg(long, env = "ASTRA_AGENT_DAILY_RUNS")]
+    agent_daily_runs: Option<u32>,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -209,6 +217,11 @@ async fn main() -> anyhow::Result<()> {
             grant_micros: llm::usd_to_micros(cli.credit_grant_usd),
             member_monthly_micros: llm::usd_to_micros(cli.credit_member_monthly_usd),
             daily_budget_micros: cli.credit_daily_budget_usd.map(llm::usd_to_micros),
+        },
+        agent: AgentConfig {
+            run_key: cli.viorant_run_key,
+            daily_runs: cli.agent_daily_runs,
+            ..AgentConfig::default()
         },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')

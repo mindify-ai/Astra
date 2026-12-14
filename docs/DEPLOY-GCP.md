@@ -148,10 +148,10 @@ All three settings go together: a plan with only some of them fails.
 
 ## Optional: Astra credit
 
-Astra credit lets the built-in Astra agent work before a person has an API key: the relay sends their Claude
-requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is off unless you
-set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and the Claude
-gateway".
+Astra credit lets Astra Code, the built-in coding agent, work before a person has an API key: the relay sends
+their Claude requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is
+off unless you set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and
+the Claude gateway".
 
 1. Create an Anthropic API key for the relay. It is Astra's own key, never a person's.
 2. Pass it through the environment, not the file, then apply:
@@ -181,6 +181,27 @@ allowance needs Astra Member (above), since that is how the relay knows who is a
   balance.
 
 To check, `curl -fsS https://<domain>/v1/credit/offer` answers with `"enabled":true` and the amounts.
+
+## Optional: Astra Agent on Astra Cloud
+
+Astra Agent is Astra's own agent, hosted by Mindify AI. The relay runs it with Astra's own Viorant run key for Astra
+Members, the free trial included, so nobody sets up an address or a key. The address is fixed in the relay's code;
+only the key is configured. The endpoints and limits are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Astra Agent on Astra
+Cloud".
+
+1. Issue a run key for the hosted agent with `vio run-key <agent id>`.
+2. Pass it through the environment, not the file, together with every other secret the deployment uses, then
+   plan and apply:
+
+```bash
+export TF_VAR_viorant_run_key='…'
+terraform apply
+```
+
+3. Optionally cap the runs all people together may start in a UTC day with `agent_daily_runs` in
+   `terraform.tfvars`.
+
+The key goes to Secret Manager and only the relay reads it. A plan with `agent_daily_runs` but no key fails.
 
 ## Check it works
 
@@ -216,6 +237,7 @@ the case). Once the fix is on `main`, run
 - [ ] Leave `relay_max_instances = 1`. Fan-out is in-process; more instances would split workspaces. Astra
       credit's reservations for running requests are in-process too.
 - [ ] With Astra credit on, set `credit_daily_budget_usd`, and pass the key only as `TF_VAR_anthropic_api_key`.
+- [ ] With Astra Agent on, set `agent_daily_runs`, and pass the run key only as `TF_VAR_viorant_run_key`.
 - [ ] Keep `github_deploy_ref = "refs/heads/main"`, so only `main` can deploy.
 - [ ] Rotate the JWT secret when needed: `terraform apply -replace=random_password.jwt`, then rerun the deploy
       workflow so a new relay revision reads it. Everyone signs in again.

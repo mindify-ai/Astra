@@ -156,7 +156,7 @@ describe('first launch', () => {
   it('without credit or a key, a folder leads to Connect with the built-in agent open', async () => {
     const { client, user } = mount()
     await user.click(await screen.findByRole('button', { name: 'Open a local folder' }))
-    expect(await screen.findByRole('heading', { name: 'Astra agent' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Astra Code' })).toBeTruthy()
     expect(builtin(client)?.status ?? 'notConnected').toBe('notConnected')
     // The two ways to pay for it are in front of you.
     expect(screen.getByRole('link', { name: 'Sign in with an Astra account' })).toBeTruthy()
@@ -168,7 +168,7 @@ describe('first launch', () => {
     await user.click(await screen.findByRole('button', { name: 'Open a local folder' }))
     await screen.findByRole('textbox', { name: 'Goal' })
     await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
-    expect(await screen.findByText('Astra agent · paid by your Anthropic key')).toBeTruthy()
+    expect(await screen.findByText('Astra Code · paid by your Anthropic key')).toBeTruthy()
   })
 
   it('choosing a repository from the list goes on the same way', async () => {
@@ -208,7 +208,7 @@ describe('Home with no agent connected', () => {
     await user.keyboard('{Control>}{Enter}{/Control}')
     expect(Object.keys(client.getState().missions)).toHaveLength(0)
 
-    await user.click(await screen.findByRole('button', { name: 'Use the Astra agent' }))
+    await user.click(await screen.findByRole('button', { name: 'Use Astra Code' }))
     await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
     await waitFor(() => expect(start.disabled).toBe(false))
     expect(screen.queryByText('No agent is connected')).toBeNull()
@@ -226,7 +226,7 @@ describe('Home with no agent connected', () => {
     expect(within(notice).getByRole('link', { name: 'Connect an agent →' }).getAttribute('href')).toMatch(
       /\/setup\/agents$/,
     )
-    expect(screen.queryByRole('button', { name: 'Use the Astra agent' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use Astra Code' })).toBeNull()
   })
 
   it('offers goals to try until there is a mission', async () => {
@@ -259,7 +259,7 @@ describe('the built-in agent on Connect', () => {
       path: '/setup/agents',
       balance: { balanceMicros: 4_120_000, usedMicros: 880_000 },
     })
-    expect(await screen.findByRole('heading', { name: 'Astra agent' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Astra Code' })).toBeTruthy()
     const model = screen.getByLabelText('Model') as HTMLSelectElement
     expect([...model.options].map((o) => o.textContent)).toEqual(DEFAULT_CREDIT_MODELS.map((m) => m.name))
     expect(model.value).toBe(DEFAULT_CREDIT_MODELS.find((m) => m.default)?.id)
@@ -271,7 +271,7 @@ describe('the built-in agent on Connect', () => {
 
   it('saves the model you choose and your own key, which never goes into an op', async () => {
     const { client, agentSecrets, user } = mount({ seed: repoOnlySeed, path: '/setup/agents' })
-    await screen.findByRole('heading', { name: 'Astra agent' })
+    await screen.findByRole('heading', { name: 'Astra Code' })
     await user.selectOptions(screen.getByLabelText('Model'), 'claude-opus-5-5')
     await user.type(screen.getByLabelText('Your Anthropic API key (optional)'), 'sk-ant-secret-value')
     await user.click(screen.getByRole('button', { name: 'Connect agent' }))
@@ -322,7 +322,7 @@ describe('when the credit runs out', () => {
     first.unmount()
 
     mount({ signedIn: true, seed: connectedSeed, balance: spent, keys: { anthropic_api_key: 'sk-ant-test' } })
-    await screen.findByText('Astra agent · paid by your Anthropic key')
+    await screen.findByText('Astra Code · paid by your Anthropic key')
     expect(screen.queryByText('Astra credit used up')).toBeNull()
   })
 

@@ -1,7 +1,8 @@
 import type { AgentConnection, MissionMode, Role, State } from '@astra/client'
 
 const preferred: Record<string, Role> = {
-  'Astra agent': 'builder',
+  'Astra Code': 'builder',
+  'Astra Agent': 'planner',
   'Claude Code': 'planner',
   Codex: 'builder',
   LangGraph: 'tester',

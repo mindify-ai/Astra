@@ -31,8 +31,8 @@ function mount(seed: Seed, path = '/', billing?: HostBilling, host: HostCapabili
 beforeEach(() => localStorage.clear())
 afterEach(() => localStorage.clear())
 
-describe('Astra Member no longer turns the Astra agent on', () => {
-  it('leaves the Astra agent alone for a member', async () => {
+describe('Astra Member no longer turns the local Astra agent on', () => {
+  it('leaves the local Astra agent alone for a member', async () => {
     const { client } = mount(withPlan('pro'))
     await screen.findAllByRole('heading')
     await new Promise((r) => setTimeout(r, 20))
@@ -58,7 +58,7 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getByText(/Have a promotion code\? Add it on Stripe’s checkout page/)).toBeTruthy()
     expect(within(section).getByText(/^Remote access:/)).toBeTruthy()
     expect(within(section).getByText(/^Monitoring:/)).toBeTruthy()
-    expect(within(section).queryByText(/Astra agent/)).toBeNull()
+    expect(within(section).queryByText(/Astra Code/)).toBeNull()
     expect(within(section).queryByRole('button', { name: 'Manage billing' })).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Become a member' }))
     expect(b.upgrade).toHaveBeenCalledOnce()

@@ -190,7 +190,7 @@ async fn connect_astra_agent(
     let node = Node::open_with_secrets(cfg, secrets).await.expect("open");
     let agent = Agent {
         id: "a-astra-code".into(),
-        name: "Astra agent".into(),
+        name: "Astra Code".into(),
         vendor: "MINDIFY AI".into(),
         category: AgentCategory::CodingAgent,
         transport: "Built in · runs on OpenCode".into(),

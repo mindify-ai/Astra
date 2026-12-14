@@ -1,4 +1,4 @@
-// The built-in Astra agent in the UI: whether it can run here, and the shortest way from nothing to a first
+// Astra Code, the built-in coding agent, in the UI: whether it can run here, and the shortest way from nothing to a first
 // mission (a folder, the agent connected by itself, Home).
 
 import {
