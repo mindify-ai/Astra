@@ -4,9 +4,9 @@
   "version": "0.2.0",
   "identifier": "ai.mindify.astra",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm opencode:fetch && pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm opencode:fetch && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

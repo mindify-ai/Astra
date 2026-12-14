@@ -159,6 +159,8 @@ describe('MCP servers', () => {
     expect(takesMcpServers(agents['a-claude-code'] ?? { adapter: null })).toBe(true)
     expect(takesMcpServers(agents['a-langgraph'] ?? { adapter: null })).toBe(false)
     expect(takesMcpServers({ adapter: { type: 'command', command: 'opencode', args: ['acp'] } })).toBe(true)
+    expect(takesMcpServers(agents['a-astra-code'] ?? { adapter: null })).toBe(true)
+    expect(takesMcpServers({ adapter: { type: 'opencode', model: null } })).toBe(true)
     expect(takesMcpServers({ adapter: { type: 'builtin', provider: 'auto', model: null } })).toBe(false)
   })
 })

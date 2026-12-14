@@ -83,6 +83,10 @@ run "secure_defaults" {
     error_message = "No Stripe settings unless they are given (no Astra Member billing)."
   }
   assert {
+    condition     = length(google_secret_manager_secret.anthropic_api_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_ANTHROPIC_") || startswith(e.name, "ASTRA_CREDIT_")]) == 0
+    error_message = "No Anthropic key or credit settings unless they are given (no Astra credit)."
+  }
+  assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
     error_message = "The relay must know its public URL for the GitHub callback."
   }
@@ -199,6 +203,67 @@ run "astra_pro_billing" {
     condition     = length(google_secret_manager_secret_iam_member.relay_stripe) == 2
     error_message = "The relay's service account can read both Stripe secrets."
   }
+}
+
+run "astra_credit" {
+  command = plan
+
+  variables {
+    anthropic_api_key         = "sk-ant-test"
+    credit_grant_usd          = 5
+    credit_member_monthly_usd = 7.5
+    credit_daily_budget_usd   = 200
+  }
+
+  assert {
+    condition     = google_secret_manager_secret.anthropic_api_key[0].secret_id == "astra-anthropic-api-key"
+    error_message = "Astra's Anthropic API key is kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_ANTHROPIC_API_KEY"]) == 1 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_ANTHROPIC_API_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the Anthropic API key from Secret Manager, never from plain env values."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_anthropic) == 1
+    error_message = "The relay's service account can read the Anthropic API key."
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_CREDIT_") } == { ASTRA_CREDIT_GRANT_USD = "5", ASTRA_CREDIT_MEMBER_MONTHLY_USD = "7.5", ASTRA_CREDIT_DAILY_BUDGET_USD = "200" }
+    error_message = "The relay gets the credit amounts as plain values, in US dollars."
+  }
+}
+
+# The key alone turns Astra credit on: the relay keeps its own default amounts, and there is no daily cap.
+run "astra_credit_with_the_relays_defaults" {
+  command = plan
+
+  variables {
+    anthropic_api_key = "sk-ant-test"
+  }
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_ANTHROPIC_API_KEY"]) == 1 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_CREDIT_")]) == 0
+    error_message = "An unset credit amount is not sent, so the relay uses its default."
+  }
+}
+
+run "astra_credit_amounts_need_the_key" {
+  command = plan
+
+  variables {
+    credit_daily_budget_usd = 200
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+run "rejects_a_negative_credit_amount" {
+  command = plan
+  variables {
+    anthropic_api_key = "sk-ant-test"
+    credit_grant_usd  = -1
+  }
+  expect_failures = [var.credit_grant_usd]
 }
 
 run "dns_and_scale_out" {

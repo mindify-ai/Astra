@@ -8,6 +8,7 @@ use astra_server::ServerConfig;
 use astra_server::auth::Providers;
 use astra_server::billing::StripeConfig;
 use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
+use astra_server::llm::{self, LlmConfig};
 use clap::{ArgAction, Parser};
 use tracing_subscriber::EnvFilter;
 
@@ -98,6 +99,26 @@ struct Cli {
         default_value = "https://api.stripe.com"
     )]
     stripe_api_base: String,
+    /// Astra credit: Astra's own Anthropic API key (server-side only), which pays for the built-in agent's
+    /// requests. Unset: `/v1/credit` and `/v1/llm/*` answer `notConfigured`.
+    #[arg(long, env = "ASTRA_ANTHROPIC_API_KEY", hide_env_values = true)]
+    anthropic_api_key: Option<String>,
+    #[arg(
+        long,
+        env = "ASTRA_ANTHROPIC_API_BASE",
+        default_value = "https://api.anthropic.com"
+    )]
+    anthropic_api_base: String,
+    /// US dollars of credit a new account gets, once. `0` gives none.
+    #[arg(long, env = "ASTRA_CREDIT_GRANT_USD", default_value_t = llm::DEFAULT_GRANT_USD)]
+    credit_grant_usd: f64,
+    /// US dollars of credit an Astra Member gets each calendar month (UTC). `0` gives none.
+    #[arg(long, env = "ASTRA_CREDIT_MEMBER_MONTHLY_USD", default_value_t = llm::DEFAULT_MEMBER_MONTHLY_USD)]
+    credit_member_monthly_usd: f64,
+    /// The most all one-time grants together may spend in a day (UTC), in US dollars. Past it only a member's
+    /// allowance pays, until the next day. `0` stops grants being spent at all. Unset: no limit.
+    #[arg(long, env = "ASTRA_CREDIT_DAILY_BUDGET_USD")]
+    credit_daily_budget_usd: Option<f64>,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -181,6 +202,13 @@ async fn main() -> anyhow::Result<()> {
             trial_days: cli.stripe_trial_days,
             portal_configuration: cli.stripe_portal_configuration_id,
             api_base: cli.stripe_api_base.trim_end_matches('/').into(),
+        },
+        llm: LlmConfig {
+            api_key: cli.anthropic_api_key,
+            api_base: cli.anthropic_api_base.trim_end_matches('/').into(),
+            grant_micros: llm::usd_to_micros(cli.credit_grant_usd),
+            member_monthly_micros: llm::usd_to_micros(cli.credit_member_monthly_usd),
+            daily_budget_micros: cli.credit_daily_budget_usd.map(llm::usd_to_micros),
         },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')

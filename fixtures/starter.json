@@ -11,6 +11,23 @@
     },
     {
       "kind": "agent",
+      "id": "a-astra-code",
+      "name": "Astra agent",
+      "vendor": "MINDIFY AI",
+      "category": "codingAgent",
+      "transport": "Built in · runs on OpenCode",
+      "adapter": {
+        "type": "opencode",
+        "model": null
+      },
+      "runsOn": "local",
+      "nodeId": null,
+      "commandPolicy": "askMe",
+      "status": "notConnected",
+      "requiresNetwork": true
+    },
+    {
+      "kind": "agent",
       "id": "a-claude-code",
       "name": "Claude Code",
       "vendor": "ANTHROPIC",
@@ -217,7 +234,7 @@
     {
       "kind": "agent",
       "id": "a-astra",
-      "name": "Astra agent",
+      "name": "Astra local",
       "vendor": "MINDIFY AI",
       "category": "local",
       "transport": "Claude online, local model offline",

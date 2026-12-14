@@ -4,6 +4,7 @@ export {
   type HostAccount,
   type HostBilling,
   type HostCapabilities,
+  type HostCredit,
   type Platform,
   useAstraState,
   useClient,

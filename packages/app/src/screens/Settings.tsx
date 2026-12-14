@@ -1,8 +1,13 @@
 import {
   ASTRA_MEMBER,
+  creditSpendable,
+  creditSummary,
   explainBillingError,
+  explainCreditError,
   explainWorkspaceError,
+  formatCredit,
   isMember,
+  memberCreditLeft,
   type WorkspaceSummary,
 } from '@astra/client'
 import { themeVariants } from '@astra/tokens'
@@ -36,6 +41,7 @@ import {
   useTelemetryEnabled,
   useUi,
 } from '../context'
+import { useCredit } from '../credit'
 import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
 import {
   defaultPreferences,
@@ -357,6 +363,18 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
     go(action)
   }, [])
   const price = `${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
+  // Astra credit, where this sync server gives any: the balance, and what membership adds to it each month.
+  const credit = useCredit()
+  const balance = credit.balance
+  const monthlyMicros = balance?.member?.grantedMicros ?? credit.offer?.memberMonthlyMicros ?? 0
+  const includes = [
+    ...ASTRA_MEMBER.includes,
+    ...(monthlyMicros > 0
+      ? [
+          `Astra credit: ${formatCredit(monthlyMicros, { whole: true })} of Claude credit for the built-in agent each month`,
+        ]
+      : []),
+  ]
 
   return (
     <Section id="membership" title={ASTRA_MEMBER.name}>
@@ -366,7 +384,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
           : `Sync your workspace across devices and teammates, and reach and monitor your computers from anywhere, for ${price}, billed in US dollars through Stripe. New members start with a ${ASTRA_MEMBER.trialDays}-day free trial: nothing is charged until it ends, and you can cancel any time before. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
       </p>
       <ul className="m-0 flex max-w-[640px] list-disc flex-col gap-1 pl-5 text-ink-muted">
-        {ASTRA_MEMBER.includes.map((line) => (
+        {includes.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
@@ -386,8 +404,38 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
           ...(member && plan?.renewsAt
             ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]
             : []),
+          ...(balance
+            ? [
+                {
+                  k: 'Astra credit',
+                  v: (
+                    <Status tone={creditSpendable(balance) ? 'success' : 'idle'}>
+                      {creditSummary(balance)} left
+                    </Status>
+                  ),
+                },
+                ...(balance.member
+                  ? [
+                      {
+                        k: 'This month',
+                        v: `${formatCredit(memberCreditLeft(balance))} of ${formatCredit(balance.member.grantedMicros)} allowance${
+                          balance.member.resetsAt ? `, renews ${day(balance.member.resetsAt)}` : ''
+                        }`,
+                      },
+                    ]
+                  : []),
+              ]
+            : credit.error && credit.error.code !== 'notConfigured'
+              ? [{ k: 'Astra credit', v: <Status tone="idle">{explainCreditError(credit.error)}</Status> }]
+              : []),
         ]}
       />
+      {balance ? (
+        <Spec as="p" className="m-0 max-w-[640px]">
+          Astra credit pays for Claude in the built-in Astra agent, at Anthropic’s list price. With your own
+          Anthropic key saved in Connect, none is used.
+        </Spec>
+      ) : null}
       <div className="flex flex-wrap gap-3">
         {billing && !member ? (
           <Button size={size} disabled={busy} onClick={() => go('upgrade')}>

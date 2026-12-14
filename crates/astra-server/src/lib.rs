@@ -1,5 +1,6 @@
 //! The Astra SaaS backend: identity, shared workspaces (invites), sync relay (per-workspace op log, replay, fan-out, command routing),
-//! presence relay and node registry. It never stores or runs agents and never sees agent keys.
+//! presence relay and node registry, and the Claude gateway that Astra credit pays through ([`llm`]). It never
+//! stores or runs agents and never sees a person's own provider keys; the one provider key it holds is Astra's.
 //!
 //! Runtime contract (env): `PORT` (default 8080) or `ASTRA_BIND`; `DATABASE_URL` (unset → in-memory);
 //! `ASTRA_DB_MAX_CONNECTIONS` (10); `ASTRA_JWT_SECRET` (required unless `ASTRA_DEV_AUTH=1`; at least
@@ -7,12 +8,15 @@
 //! `GITHUB_CLIENT_ID` / `GITLAB_CLIENT_ID`; `ASTRA_GITHUB_OAUTH_BASE` / `ASTRA_GITHUB_API_BASE` /
 //! `ASTRA_GITLAB_BASE`; `ASTRA_CLERK_ISSUER` or `CLERK_PUBLISHABLE_KEY` (Clerk sign-in), `CLERK_SECRET_KEY`
 //! (optional: names and GitHub linking), `ASTRA_CLERK_API_BASE`, `ASTRA_WEB_URL`; `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_AUTOMATIC_TAX`, `STRIPE_TRIAL_DAYS`, `STRIPE_PORTAL_CONFIGURATION_ID`,
-//! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
+//! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ANTHROPIC_API_KEY`, `ASTRA_CREDIT_GRANT_USD`,
+//! `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_DAILY_BUDGET_USD`, `ASTRA_ANTHROPIC_API_BASE` (Astra credit);
+//! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
 pub mod auth;
 pub mod billing;
 pub mod clerk;
+pub mod llm;
 pub mod pg;
 pub mod ratelimit;
 pub mod remote;
@@ -28,7 +32,7 @@ use std::time::Duration;
 use astra_protocol::HlcClock;
 use astra_sync::{Hub, MemoryOpLog, OpLog};
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -58,6 +62,8 @@ pub struct ServerConfig {
     pub clerk: clerk::ClerkConfig,
     /// Astra Member through Stripe (`/v1/billing/*`).
     pub stripe: billing::StripeConfig,
+    /// Astra credit and the Claude gateway (`/v1/credit`, `/v1/llm/*`).
+    pub llm: llm::LlmConfig,
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
@@ -87,6 +93,7 @@ impl Default for ServerConfig {
             providers: Providers::default(),
             clerk: clerk::ClerkConfig::default(),
             stripe: billing::StripeConfig::default(),
+            llm: llm::LlmConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
             proxy_hops: 1,
@@ -186,6 +193,10 @@ pub struct AppState {
     pub reconciler: Arc<billing::Reconciler>,
     /// Computers offering remote access, and phones dialing them (in process).
     pub remote: Arc<remote::RemoteRegistry>,
+    /// What each person has left of their Astra credit.
+    pub credit: Arc<llm::CreditStore>,
+    /// The Claude gateway: its client, and the requests that are running.
+    pub llm: Arc<llm::Gateway>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -195,11 +206,12 @@ pub async fn build_state(
 ) -> Result<AppState, StartupError> {
     let secret = jwt_secret(config.jwt_secret.as_deref(), config.dev_auth)?;
     let jwt = Jwt::new(secret.as_bytes())?;
-    let (log, db, directory, billing): (
+    let (log, db, directory, billing, credit): (
         Arc<dyn OpLog>,
         Option<sqlx::PgPool>,
         Directory,
         billing::BillingStore,
+        llm::CreditStore,
     ) = match &config.database_url {
         Some(url) if !url.is_empty() => {
             let pool = sqlx::postgres::PgPoolOptions::new()
@@ -213,7 +225,8 @@ pub async fn build_state(
                 Arc::new(pg::PgOpLog::new(pool.clone())),
                 Some(pool.clone()),
                 Directory::Postgres(pool.clone()),
-                billing::BillingStore::Postgres(pool),
+                billing::BillingStore::Postgres(pool.clone()),
+                llm::CreditStore::Postgres(pool),
             )
         }
         _ => {
@@ -225,6 +238,7 @@ pub async fn build_state(
                 None,
                 Directory::Memory(Mutex::new(auth::MemoryDirectory::default())),
                 billing::BillingStore::Memory(Mutex::new(Default::default())),
+                llm::CreditStore::Memory(Mutex::new(Default::default())),
             )
         }
     };
@@ -242,6 +256,15 @@ pub async fn build_state(
         .build()
         .map_err(|e| StartupError::Http(e.to_string()))?;
     let limiter = Arc::new(ratelimit::Limiter::new(config.rate_limit_per_min));
+    let gateway = llm::Gateway::new(secret.as_bytes()).map_err(StartupError::Http)?;
+    if config.llm.ready() {
+        tracing::info!(
+            grant_micros = config.llm.grant_micros,
+            member_monthly_micros = config.llm.member_monthly_micros,
+            daily_budget_micros = ?config.llm.daily_budget_micros,
+            "Astra credit is on"
+        );
+    }
     Ok(AppState {
         config: Arc::new(config),
         hub,
@@ -257,6 +280,8 @@ pub async fn build_state(
         billing,
         reconciler: Arc::new(billing::Reconciler::default()),
         remote: Arc::new(remote::RemoteRegistry::default()),
+        credit: Arc::new(credit),
+        llm: Arc::new(gateway),
     })
 }
 
@@ -327,6 +352,13 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/billing/begin", get(billing::begin))
         .route("/v1/billing/done", get(billing::done))
         .route("/v1/billing/webhook", post(billing::webhook))
+        .route("/v1/credit", get(llm::credit))
+        .route("/v1/credit/offer", get(llm::offer))
+        .route("/v1/llm/token", post(llm::token))
+        .route(
+            "/v1/llm/anthropic/v1/messages",
+            post(llm::messages).layer(DefaultBodyLimit::max(llm::MAX_BODY_BYTES)),
+        )
         .route("/v1/remote/hosts", get(remote::hosts))
         .route("/v1/remote/listen", get(remote::listen))
         .route("/v1/remote/dial", get(remote::dial))

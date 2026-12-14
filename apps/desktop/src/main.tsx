@@ -1,16 +1,19 @@
 import { AstraApp, type HostAccount, type Platform } from '@astra/app'
 import {
+  creditOffer,
   DEFAULT_SYNC_SERVER,
   isTauri,
   MockClient,
   noTelemetry,
   PostHogTelemetry,
   RelayAuth,
+  serverBaseUrl,
   starterSeed,
   TauriClient,
   type Telemetry,
   tauriAgentSecrets,
   tauriBilling,
+  tauriCredit,
   tauriFiles,
   tauriGit,
   tauriGithub,
@@ -148,6 +151,14 @@ function startNode() {
               // Astra Member: the shell opens Stripe's pages in the default browser, asked of the sync server
               // with this app's own session (signed in to a sync server), so there is no second sign-in on the way.
               billing: signedIn ? { ...tauriBilling(), elsewhere: true } : undefined,
+              // Astra credit for the built-in agent: the balance through the shell with this app's session, and
+              // what the sync server gives a new account, asked before anyone has signed in.
+              credit: {
+                balance: signedIn ? () => tauriCredit().balance() : undefined,
+                offer: desktop
+                  ? () => creditOffer(serverBaseUrl(account.server) ?? account.server)
+                  : undefined,
+              },
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).

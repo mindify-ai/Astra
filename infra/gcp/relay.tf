@@ -36,6 +36,13 @@ resource "google_secret_manager_secret_iam_member" "relay_stripe" {
   member    = google_service_account.relay.member
 }
 
+resource "google_secret_manager_secret_iam_member" "relay_anthropic" {
+  count     = local.astra_credit ? 1 : 0
+  secret_id = google_secret_manager_secret.anthropic_api_key[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.relay.member
+}
+
 resource "google_project_iam_member" "relay" {
   for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent"])
   project  = var.project_id
@@ -148,6 +155,20 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
+      # Astra credit: Astra's own Anthropic API key, from Secret Manager.
+      dynamic "env" {
+        for_each = local.astra_credit ? ["ASTRA_ANTHROPIC_API_KEY"] : []
+        content {
+          name = env.value
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.anthropic_api_key[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
       dynamic "env" {
         for_each = local.github_redirect_flow ? ["GITHUB_CLIENT_SECRET"] : []
         content {
@@ -181,6 +202,10 @@ resource "google_cloud_run_v2_service" "relay" {
           STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
           # First-time members' free trial, only with Astra Member on (no Stripe settings at all otherwise).
           STRIPE_TRIAL_DAYS = var.stripe_pro_price_id != "" ? tostring(var.stripe_trial_days) : ""
+          # Astra credit amounts, in US dollars. Unset: the relay's own defaults (and no daily cap).
+          ASTRA_CREDIT_GRANT_USD          = var.credit_grant_usd == null ? "" : tostring(var.credit_grant_usd)
+          ASTRA_CREDIT_MEMBER_MONTHLY_USD = var.credit_member_monthly_usd == null ? "" : tostring(var.credit_member_monthly_usd)
+          ASTRA_CREDIT_DAILY_BUDGET_USD   = var.credit_daily_budget_usd == null ? "" : tostring(var.credit_daily_budget_usd)
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }
@@ -219,6 +244,12 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra Member: set stripe_secret_key, stripe_webhook_secret and stripe_pro_price_id together, or none of them."
     }
 
+    # Astra credit is off without the key, so an amount set without it would quietly do nothing.
+    precondition {
+      condition     = local.astra_credit || var.credit_grant_usd == null && var.credit_member_monthly_usd == null && var.credit_daily_budget_usd == null
+      error_message = "Astra credit: credit_grant_usd, credit_member_monthly_usd and credit_daily_budget_usd need anthropic_api_key. Set the key, or leave the amounts unset."
+    }
+
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.
     ignore_changes = [
       template[0].containers[0].image,
@@ -233,9 +264,11 @@ resource "google_cloud_run_v2_service" "relay" {
     google_secret_manager_secret_iam_member.relay_github,
     google_secret_manager_secret_iam_member.relay_clerk,
     google_secret_manager_secret_iam_member.relay_stripe,
+    google_secret_manager_secret_iam_member.relay_anthropic,
     google_secret_manager_secret_version.this,
     google_secret_manager_secret_version.github_client_secret,
     google_secret_manager_secret_version.clerk_secret_key,
     google_secret_manager_secret_version.stripe,
+    google_secret_manager_secret_version.anthropic_api_key,
   ]
 }

@@ -33,3 +33,6 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
+
+# The OpenCode binary the desktop app ships with (apps/desktop/scripts/fetch-opencode.mjs)
+apps/desktop/src-tauri/binaries/

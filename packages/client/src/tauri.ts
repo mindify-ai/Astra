@@ -1,6 +1,7 @@
 import type { RedirectDriver, Session } from './auth'
 import { toBase64 } from './base64'
 import { BillingError, type BillingErrorCode } from './billing'
+import { type Credit, creditErrorFrom, parseCreditBalance } from './credit'
 import type { FileEntry, FilesHost } from './files'
 import { type GitHost, gitError } from './git'
 import { HlcClock } from './hlc'
@@ -270,6 +271,23 @@ export const tauriGit: GitHost = {
   checkMerge: (root, branch, into) => gitInvoke('git_check_merge', { root, branch, into }),
   pullRequests: (root) => gitInvoke('git_pull_requests', { root }),
   createPullRequest: (root, draft) => gitInvoke('git_create_pull_request', { root, draft }),
+}
+
+/**
+ * Astra credit from the desktop and phone apps. The shell reads the balance from the sync server with the session
+ * token it keeps (`credit_get`), so the webview never holds that token. Rejects with a `CreditError`.
+ */
+export function tauriCredit(): Credit {
+  return {
+    async balance() {
+      const { invoke } = await import('@tauri-apps/api/core')
+      try {
+        return parseCreditBalance(await invoke('credit_get'))
+      } catch (e) {
+        throw creditErrorFrom(String(e))
+      }
+    },
+  }
 }
 
 /**

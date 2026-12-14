@@ -8,6 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json",
     "tauri": "tauri",
+    "opencode:fetch": "node scripts/fetch-opencode.mjs",
     "app:dev": "tauri dev",
     "app:build": "tauri build",
     "ios:init": "tauri ios init",

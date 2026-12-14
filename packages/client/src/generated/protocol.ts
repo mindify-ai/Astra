@@ -32,6 +32,7 @@ export type Adapter =
   | { type: 'viorant'; endpoint: string }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: ProviderPolicy; model: string | null }
+  | { type: 'opencode'; model: string | null }
 
 export type Author = { type: 'person'; personId: string } | { type: 'agent'; missionAgentId: string }
 

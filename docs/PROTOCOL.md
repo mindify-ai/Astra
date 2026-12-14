@@ -34,7 +34,10 @@ Value types:
   `{type:"langgraph", endpoint, graph}` |
   `{type:"viorant", endpoint}` (the run key stays on the runner node as secret `viorant_run_key`) |
   `{type:"command", command, args: string[]}` |
-  `{type:"builtin", provider: auto|cloud|local, model: string|null}`
+  `{type:"builtin", provider: auto|cloud|local, model: string|null}` |
+  `{type:"opencode", model: string|null}` (the Astra agent: the runner node runs the OpenCode CLI itself, as an
+  ACP agent, on Astra credit through the relay or on the node's own Anthropic key; `model: null` is the default
+  model)
 - `McpTransport` =
   `{type:"stdio", command, args: string[], env: McpValue[]}` |
   `{type:"http", url, headers: McpValue[]}`
@@ -167,8 +170,9 @@ When to use: <description>        (left out when the description is empty)
 
 ## MCP servers
 
-An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (`acp` adapters, and
-`command` adapters that start an ACP server). LangGraph, Viorant, plain commands and the built-in agent get none.
+An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (`acp` and `opencode`
+adapters, and `command` adapters that start an ACP server). LangGraph, Viorant, plain commands and the built-in
+agent get none.
 When a session starts, the node sends Astra's own server (`astra-thermal`, when the host serves it) and then the
 workspace's enabled servers, by name, as the `mcpServers` of ACP `session/new`:
 
@@ -426,8 +430,73 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
 - **Plans in the op log.** When a person's plan changes, the relay puts their `plan` entity (actor `server`) into
   every workspace they belong to, and puts it again into the workspace they sign in to. A pushed op that puts,
   patches or deletes a `plan` is refused like an op with the wrong actor (`error` frame, socket closed).
-- **The Astra agent is not part of the plan.** Clients no longer connect `a-astra` because of a plan; people
-  connect it on the Connect screen like any other agent.
+- **No agent is part of the plan.** Clients no longer connect `a-astra` (now named "Astra local") because of a
+  plan; people connect it on the Connect screen like any other agent. The built-in "Astra agent" is another row,
+  `a-astra-code`, and a plan does not connect it either: what a member gets for it is a monthly credit allowance
+  (see "Credit and the Claude gateway").
+
+## Credit and the Claude gateway (relay HTTP API)
+
+Astra credit lets the built-in agent work before anyone has an API key. Every Astra account gets US$5 once, and an
+Astra Member gets US$5 each calendar month (UTC), spent before the one-time grant and not carried over. The relay
+holds one provider key, Astra's own (`ASTRA_ANTHROPIC_API_KEY`), and pays Anthropic with it; a person's own keys
+stay on their runner node and never come here. Amounts are micro-USD (a millionth of a US dollar). Without the
+key the feature is off.
+
+| Request                                                             | Response                                                                                                                                                                          |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/credit/offer` (no sign-in)                                 | `200 {enabled, grantMicros, memberMonthlyMicros, models}`; with the feature off, `enabled: false`, zeros and no models                                                            |
+| `GET /v1/credit` (bearer token)                                     | `200 {enabled: true, balanceMicros, grantedMicros, usedMicros, member, paused, models}`; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`; `500 {error: "internal"}` |
+| `POST /v1/llm/token` (bearer token)                                 | `200 {token, expiresAt}`: a gateway token, good for 24 hours; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`                                                       |
+| `POST /v1/llm/anthropic/v1/messages` (gateway token, Messages body) | The provider's reply, streamed or whole; errors in Anthropic's shape, `{type: "error", error: {type, message}}`: `400`, `401`, `402`, `429`, `502`, `503`                         |
+
+- **Balance.** `balanceMicros` is what can be spent now: what is left of the grant plus what is left of this
+  month's allowance. `grantedMicros` and `usedMicros` are the one-time grant. `member` is
+  `{period: "YYYY-MM", grantedMicros, usedMicros, resetsAt}` for an Astra Member and `null` otherwise. `models`
+  lists what the credit covers, `{id, name, default}`, the default first. The account is made on the first read.
+- **The gateway token.** A session never reaches an agent process. The runner trades it for a gateway token (a
+  JWT with `aud: "astra-llm"`) and gives the agent only that. It is accepted by the gateway alone: every endpoint
+  that takes a session refuses it, and the gateway refuses a session. All it can do is spend that person's
+  balance.
+- **Using the gateway.** It is Anthropic's Messages API under another base URL, `<relay>/v1/llm/anthropic/v1`,
+  with the gateway token where the API key goes (`x-api-key`, or `Authorization: Bearer`). `anthropic-version`
+  is passed on, and so are the `anthropic-beta` flags that change how a reply is shaped and not what it costs
+  (interleaved thinking, fine-grained tool streaming, thinking block binding, thinking updates); any other flag
+  is left out. The caller's credentials are not passed on, and the relay follows no redirect with its key. The
+  request body is at most 10 MB.
+- **What it covers.** The models below, at Anthropic's list price, and these request fields only: `model`,
+  `messages`, `system`, `max_tokens`, `stream`, `tools`, `tool_choice`, `thinking`, `metadata`, `stop_sequences`,
+  `temperature`, `top_p`, `top_k`, `output_config`, `cache_control`, `service_tier` (`auto` or `standard_only`)
+  and `inference_geo` (`global`). Tools must run on the caller's side: no `type`, `custom`, or a `bash_`,
+  `text_editor_` or `memory_` type. Anything else is `400 invalid_request_error` naming the field or tool, because
+  a field the meter does not know may change what a request costs (a faster mode, another region, tools that run
+  at the provider). The relay replaces `metadata` with an id that is the same for all of one person's requests
+  and means nothing outside the relay.
+
+  | Model               | Input | Cache write, 5 min | Cache write, 1 h | Cache read | Output |
+  | ------------------- | ----- | ------------------ | ---------------- | ---------- | ------ |
+  | `claude-sonnet-5-5` | $2    | $2.50              | $4               | $0.10      | $10    |
+  | `claude-opus-5-5`   | $4    | $5                 | $8               | $0.20      | $20    |
+  | `claude-haiku-5-5`  | $0.10 | $0.125             | $0.20            | $0.01      | $0.50  |
+
+  US dollars per million tokens. A `claude-haiku-5-5` request whose whole prompt is over 100,000 tokens is five
+  times these prices. A request's cost is rounded up to a micro-USD.
+
+- **Charging.** A request is charged from the token counts in its reply (`usage`): the allowance first, then the
+  grant. A streamed reply passes through byte for byte and is charged at its end, whether or not the caller is
+  still listening. One that stops before its final counts is charged for its prompt and for what had streamed
+  (three bytes to a token), and recorded as estimated. A provider error is passed back as it came and costs
+  nothing. The relay keeps the token counts and the cost of each request, never the prompt or the reply.
+- **Limits.** While a request runs, the relay sets aside what it could cost (its prompt, taken as three bytes to a
+  token, and its `max_tokens` of output), so parallel requests cannot spend the same balance twice. `max_tokens`
+  is cut to 32,000 and to what the balance can pay for; a person can end at most about one reply below zero.
+  When the balance cannot pay for the prompt and 1,024 tokens of output, the answer is `402 billing_error`,
+  "Astra credit is used up. Add your own Anthropic key in Connect, or become an Astra Member." One person may
+  have 8 requests running and start 120 a minute (`429 rate_limit_error`). The money set aside lives in the relay
+  process, which is one more reason it runs as one instance.
+- **The daily budget.** `ASTRA_CREDIT_DAILY_BUDGET_USD` caps what all one-time grants together spend in a UTC day.
+  Past it, a request that would draw on a grant gets `402` ("Astra's free credit is paused until tomorrow (UTC).
+  …"), `paused` is true in `GET /v1/credit`, and a member's allowance still pays.
 
 ## Remote access and monitoring (Astra Member, relay)
 

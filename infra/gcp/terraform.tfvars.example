@@ -29,3 +29,10 @@ domain = "goastra.cloud.run"
 # stripe_trial_days              = 7         # free trial for first-time members; 0 turns it off
 # stripe_portal_configuration_id = "bpc_…"   # when the account's default portal serves other products
 # db_high_availability   = true
+#
+# Astra credit (optional): the relay sends Claude requests with Astra's own Anthropic API key and counts their cost
+# against each account's credit. Pass the key as TF_VAR_anthropic_api_key, never in this file. The amounts are in
+# US dollars and need the key; leave one out for the relay's default.
+# credit_grant_usd          = 5     # once, for each new account
+# credit_member_monthly_usd = 5     # each month, for Astra Members
+# credit_daily_budget_usd   = 200   # most free credit all accounts may spend in one UTC day; leave out for no cap

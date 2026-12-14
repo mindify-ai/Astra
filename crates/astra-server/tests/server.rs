@@ -2484,3 +2484,640 @@ async fn invites_can_be_turned_off() {
     assert_eq!(accepted, (403, disabled));
     let _ = off.shutdown.send(true);
 }
+
+// ------------------------------------------------------------------------- credit and the Claude gateway
+
+const RELAY_KEY: &str = "sk-ant-the-relays-own-key";
+
+fn credit_config(anthropic: &str) -> ServerConfig {
+    ServerConfig {
+        llm: astra_server::llm::LlmConfig {
+            api_key: Some(RELAY_KEY.into()),
+            api_base: anthropic.into(),
+            ..Default::default()
+        },
+        ..dev_config()
+    }
+}
+
+fn sse_events(events: &[Value]) -> String {
+    events
+        .iter()
+        .map(|e| {
+            format!(
+                "event: {}\ndata: {e}\n\n",
+                e["type"].as_str().expect("type")
+            )
+        })
+        .collect()
+}
+
+/// A whole streamed reply: 300 prompt tokens, 200 of output.
+fn streamed_reply() -> String {
+    sse_events(&[
+        json!({"type": "message_start", "message": {"id": "msg_1", "role": "assistant",
+            "usage": {"input_tokens": 300, "output_tokens": 1}}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Done."}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 200}}),
+        json!({"type": "message_stop"}),
+    ])
+}
+
+/// What had streamed of a reply that never finished, as one text.
+const CUT_TEXT: &str = "This reply stops before the provider reports its final token counts.";
+
+fn cut_reply() -> String {
+    sse_events(&[
+        json!({"type": "message_start", "message": {"id": "msg_2", "role": "assistant",
+            "usage": {"input_tokens": 300, "output_tokens": 1}}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": CUT_TEXT}}),
+    ])
+}
+
+fn plain_reply() -> Value {
+    json!({
+        "id": "msg_0", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
+        "content": [{"type": "text", "text": "Hello."}], "stop_reason": "end_turn",
+        "usage": {
+            "input_tokens": 1000, "output_tokens": 500,
+            "cache_read_input_tokens": 2000, "cache_creation_input_tokens": 400,
+            "cache_creation": {"ephemeral_5m_input_tokens": 400, "ephemeral_1h_input_tokens": 0},
+        },
+    })
+}
+
+/// 1000 × $2 + 500 × $10 + 2000 × $0.10 + 400 × $2.50, per million tokens.
+const PLAIN_COST: i64 = 2_000 + 5_000 + 200 + 1_000;
+/// 300 × $2 + 200 × $10, per million tokens.
+const STREAMED_COST: i64 = 600 + 2_000;
+
+/// A stand-in for Anthropic. The default model answers (plainly, or as a stream when asked to), the large one
+/// stops mid-stream, and the small one is overloaded.
+async fn fake_anthropic() -> wiremock::MockServer {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("claude-sonnet-5-5"))
+        .and(body_string_contains("\"stream\":true"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("request-id", "req_stream")
+                .set_body_raw(streamed_reply(), "text/event-stream"),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("claude-sonnet-5-5"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("request-id", "req_plain")
+                .insert_header("anthropic-ratelimit-requests-remaining", "49")
+                .set_body_json(plain_reply()),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("claude-opus-5-5"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(cut_reply(), "text/event-stream"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("claude-haiku-5-5"))
+        .respond_with(
+            ResponseTemplate::new(529)
+                .insert_header("retry-after", "7")
+                .set_body_json(
+                    json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}),
+                ),
+        )
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn credit_of(s: &Server, token: &str) -> (u16, Value) {
+    let r = reqwest::Client::new()
+        .get(format!("{}/v1/credit", s.http))
+        .bearer_auth(token)
+        .send()
+        .await
+        .expect("send");
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+async fn gateway_token(s: &Server, session: &str) -> String {
+    let (status, body) = post(s, "/v1/llm/token", Some(session), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["expiresAt"].as_str().is_some_and(|t| t.ends_with('Z')));
+    body["token"].as_str().expect("token").to_string()
+}
+
+fn ask(model: &str, stream: bool) -> Value {
+    json!({
+        "model": model, "max_tokens": 128_000, "stream": stream,
+        "system": "You are a coding agent.",
+        "messages": [{"role": "user", "content": "Add a health check."}],
+        "tools": [{"name": "read", "description": "Read a file.", "input_schema": {"type": "object"}}],
+        "thinking": {"type": "adaptive"},
+        "metadata": {"user_id": "set-by-the-caller"},
+    })
+}
+
+/// One request to the gateway, with the token where an Anthropic key goes.
+async fn call(s: &Server, token: &str, body: &Value) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{}/v1/llm/anthropic/v1/messages?beta=true", s.http))
+        .header("x-api-key", token)
+        .header("anthropic-version", "2023-06-01")
+        .header("anthropic-beta", "interleaved-thinking-2025-05-14")
+        .json(body)
+        .send()
+        .await
+        .expect("send")
+}
+
+/// Waits for the balance to become `micros`: a streamed reply is charged just after its last byte.
+async fn balance_becomes(s: &Server, session: &str, micros: i64) -> Value {
+    let mut last = Value::Null;
+    for _ in 0..400 {
+        last = credit_of(s, session).await.1;
+        if last["balanceMicros"] == json!(micros) {
+            return last;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    panic!("the balance never became {micros}: {last}");
+}
+
+fn member_of(person: &str) -> astra_server::billing::Subscription {
+    astra_server::billing::Subscription {
+        person_id: person.into(),
+        customer_id: None,
+        subscription_id: Some("sub_1".into()),
+        tier: PlanTier::Pro,
+        renews_at: None,
+        cancel_at_period_end: false,
+        event_at: 1,
+    }
+}
+
+fn charge_of(person: &str, micros: i64) -> astra_server::llm::UsageRecord {
+    astra_server::llm::UsageRecord {
+        id: format!("test-{person}-{micros}"),
+        person_id: person.into(),
+        model: "claude-sonnet-5-5".into(),
+        usage: Default::default(),
+        cost_micros: micros,
+        member_micros: 0,
+        estimated: false,
+    }
+}
+
+#[tokio::test]
+async fn memory_backend_credit_pays_for_the_gateway() {
+    let anthropic = fake_anthropic().await;
+    credit_scenario(credit_config(&anthropic.uri()), &anthropic).await;
+}
+
+#[tokio::test]
+async fn postgres_backend_credit_pays_for_the_gateway() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query(
+        "TRUNCATE credit_accounts, credit_usage, credit_days, subscriptions, ops, nodes, memberships, people,
+             workspaces CASCADE",
+    )
+    .execute(&pool)
+    .await
+    .expect("truncate");
+    let anthropic = fake_anthropic().await;
+    credit_scenario(
+        ServerConfig {
+            database_url: Some(url),
+            ..credit_config(&anthropic.uri())
+        },
+        &anthropic,
+    )
+    .await;
+    let rows: Vec<(String, i64, i64, bool)> = sqlx::query_as(
+        "SELECT model, cost_micros, member_micros, estimated FROM credit_usage
+         WHERE person_id = 'p-dev-mark' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("rows");
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], ("claude-sonnet-5-5".into(), PLAIN_COST, 0, false));
+    assert!(rows[2].3, "the cut-off reply is marked as estimated");
+    assert_eq!(
+        rows[3].2, PLAIN_COST,
+        "a member's request is paid from the allowance"
+    );
+    let (day_total,): (i64,) =
+        sqlx::query_as("SELECT COALESCE(SUM(grant_micros), 0)::BIGINT FROM credit_days")
+            .fetch_one(&pool)
+            .await
+            .expect("days");
+    assert_eq!(day_total, rows[0].1 + rows[1].1 + rows[2].1 + 4_999_900);
+}
+
+async fn credit_scenario(config: ServerConfig, anthropic: &wiremock::MockServer) {
+    use astra_server::llm;
+    let s = start(config).await;
+    let http = reqwest::Client::new();
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let grant = 5_000_000;
+
+    // Anyone can ask what the relay offers; a balance needs a session.
+    let offer: Value = http
+        .get(format!("{}/v1/credit/offer", s.http))
+        .send()
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["enabled"], true);
+    assert_eq!(offer["grantMicros"], grant);
+    assert_eq!(offer["memberMonthlyMicros"], grant);
+    let r = http
+        .get(format!("{}/v1/credit", s.http))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 401);
+    let (status, credit) = credit_of(&s, session).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        credit,
+        json!({
+            "enabled": true, "balanceMicros": grant, "grantedMicros": grant, "usedMicros": 0,
+            "member": null, "paused": false,
+            "models": [
+                {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "default": true},
+                {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "default": false},
+                {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "default": false},
+            ],
+        })
+    );
+
+    // The gateway token is not a session, and a session is not a gateway token.
+    let (status, _) = post(&s, "/v1/llm/token", None, json!({})).await;
+    assert_eq!(status, 401);
+    let token = gateway_token(&s, session).await;
+    let r = http
+        .get(format!("{}/v1/me", s.http))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 401);
+    assert_eq!(credit_of(&s, &token).await.0, 401);
+    assert_eq!(
+        post(&s, "/v1/llm/token", Some(&token), json!({})).await.0,
+        401
+    );
+    assert!(hello_refused(&s, "ws-dev", &token).await);
+    for bad in [session, "not-a-token", ""] {
+        let r = call(&s, bad, &ask("claude-sonnet-5-5", false)).await;
+        assert_eq!(r.status(), 401);
+        let body: Value = r.json().await.expect("json");
+        assert_eq!(body["type"], "error");
+        assert_eq!(body["error"]["type"], "authentication_error");
+    }
+    assert_eq!(
+        anthropic.received_requests().await.expect("requests").len(),
+        0
+    );
+
+    // A plain request: the reply comes back as it was, and costs what the provider charges for it.
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["request-id"], "req_plain");
+    assert!(
+        r.headers()
+            .get("anthropic-ratelimit-requests-remaining")
+            .is_none()
+    );
+    assert_eq!(r.json::<Value>().await.expect("json"), plain_reply());
+    let credit = balance_becomes(&s, session, grant - PLAIN_COST).await;
+    assert_eq!(credit["usedMicros"], PLAIN_COST);
+
+    // What went upstream: the relay's key and never the caller's token, the caller's version and feature flags,
+    // an output limit the relay chose, and an id that says nothing about the person.
+    let sent = anthropic.received_requests().await.expect("requests");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].headers["x-api-key"], RELAY_KEY);
+    assert!(sent[0].headers.get("authorization").is_none());
+    assert_eq!(sent[0].headers["anthropic-version"], "2023-06-01");
+    assert_eq!(
+        sent[0].headers["anthropic-beta"],
+        "interleaved-thinking-2025-05-14"
+    );
+    assert_eq!(sent[0].url.query(), Some("beta=true"));
+    assert!(!String::from_utf8_lossy(&sent[0].body).contains(&token));
+    let upstream: Value = serde_json::from_slice(&sent[0].body).expect("json");
+    assert_eq!(upstream["max_tokens"], llm::MAX_OUTPUT_TOKENS);
+    let user_id = upstream["metadata"]["user_id"].as_str().expect("user id");
+    assert!(
+        user_id.starts_with("astra_") && !user_id.contains("mark"),
+        "{user_id}"
+    );
+    assert_eq!(upstream["tools"], ask("claude-sonnet-5-5", false)["tools"]);
+    assert_eq!(upstream["thinking"], json!({"type": "adaptive"}));
+
+    // A streamed request, with the token as a bearer: every byte is passed on, and the counts at its end are charged.
+    let r = http
+        .post(format!("{}/v1/llm/anthropic/v1/messages", s.http))
+        .bearer_auth(&token)
+        .json(&ask("claude-sonnet-5-5", true))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "text/event-stream");
+    assert_eq!(r.text().await.expect("text"), streamed_reply());
+    balance_becomes(&s, session, grant - PLAIN_COST - STREAMED_COST).await;
+    let sent = anthropic.received_requests().await.expect("requests");
+    assert_eq!(
+        sent[1].headers["anthropic-version"],
+        llm::DEFAULT_ANTHROPIC_VERSION
+    );
+    assert_eq!(sent[1].url.query(), None);
+
+    // A reply that stops before its final counts is charged for its prompt and what had streamed.
+    let r = call(&s, &token, &ask("claude-opus-5-5", true)).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.text().await.expect("text"), cut_reply());
+    let cut_cost = (300 * 4_000 + CUT_TEXT.len().div_ceil(3) as i64 * 20_000) / 1_000;
+    let spent = PLAIN_COST + STREAMED_COST + cut_cost;
+    balance_becomes(&s, session, grant - spent).await;
+
+    // The provider's own errors come back as they are and cost nothing.
+    let r = call(&s, &token, &ask("claude-haiku-5-5", false)).await;
+    assert_eq!(r.status(), 529);
+    assert_eq!(r.headers()["retry-after"], "7");
+    let body: Value = r.json().await.expect("json");
+    assert_eq!(body["error"]["type"], "overloaded_error");
+    // Requests the meter can't price never leave the relay.
+    let mut fast = ask("claude-sonnet-5-5", false);
+    fast["speed"] = json!("fast");
+    let mut searching = ask("claude-sonnet-5-5", false);
+    searching["tools"] = json!([{"type": "web_search_20260318", "name": "web_search"}]);
+    for refused in [ask("claude-fable-5-2", false), fast, searching] {
+        let r = call(&s, &token, &refused).await;
+        assert_eq!(r.status(), 400);
+        let body: Value = r.json().await.expect("json");
+        assert_eq!(body["error"]["type"], "invalid_request_error");
+    }
+    let r = http
+        .post(format!("{}/v1/llm/anthropic/v1/messages", s.http))
+        .header("x-api-key", &token)
+        .body("not json")
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 400);
+    assert_eq!(
+        anthropic.received_requests().await.expect("requests").len(),
+        4
+    );
+    assert_eq!(
+        credit_of(&s, session).await.1["balanceMicros"],
+        grant - spent
+    );
+    // Nothing is left set aside once the requests are over.
+    assert_eq!(s.state.llm.inflight.of("p-dev-mark"), (0, 0));
+
+    let usage = s.state.credit.usage("p-dev-mark").await.expect("usage");
+    assert_eq!(
+        usage
+            .iter()
+            .map(|u| (u.model.as_str(), u.cost_micros, u.estimated))
+            .collect::<Vec<_>>(),
+        [
+            ("claude-sonnet-5-5", PLAIN_COST, false),
+            ("claude-sonnet-5-5", STREAMED_COST, false),
+            ("claude-opus-5-5", cut_cost, true),
+        ]
+    );
+
+    // An Astra Member has an allowance for the month, spent before the grant.
+    assert!(
+        s.state
+            .billing
+            .record(&member_of("p-dev-mark"))
+            .await
+            .expect("record")
+    );
+    let now = chrono::Utc::now();
+    let period = llm::period_of(now);
+    let (_, credit) = credit_of(&s, session).await;
+    assert_eq!(credit["balanceMicros"], grant - spent + grant);
+    assert_eq!(
+        credit["member"],
+        json!({
+            "period": period, "grantedMicros": grant, "usedMicros": 0,
+            "resetsAt": llm::next_period_start(now).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        })
+    );
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 200);
+    let credit = balance_becomes(&s, session, grant - spent + grant - PLAIN_COST).await;
+    assert_eq!(credit["member"]["usedMicros"], PLAIN_COST);
+    assert_eq!(credit["usedMicros"], spent);
+    // What was left of an earlier month is not carried over: a new month starts whole.
+    s.state
+        .credit
+        .open_member_period("p-dev-mark", "2000-01", 7)
+        .await
+        .expect("open");
+    let (_, credit) = credit_of(&s, session).await;
+    assert_eq!(credit["member"]["period"], period);
+    assert_eq!(credit["member"]["grantedMicros"], grant);
+    assert_eq!(credit["member"]["usedMicros"], 0);
+
+    // Someone with almost nothing left is told so, in the provider's error shape, before anything is sent.
+    let lin = dev_session(&s, "Lin").await;
+    let lin_session = lin["token"].as_str().expect("token");
+    assert_eq!(credit_of(&s, lin_session).await.1["balanceMicros"], grant);
+    s.state
+        .credit
+        .debit(
+            &charge_of("p-dev-lin", grant - 100),
+            None,
+            &llm::day_of(now),
+        )
+        .await
+        .expect("debit");
+    assert_eq!(credit_of(&s, lin_session).await.1["balanceMicros"], 100);
+    let lin_token = gateway_token(&s, lin_session).await;
+    let before = anthropic.received_requests().await.expect("requests").len();
+    let r = call(&s, &lin_token, &ask("claude-sonnet-5-5", true)).await;
+    assert_eq!(r.status(), 402);
+    assert_eq!(
+        r.json::<Value>().await.expect("json"),
+        json!({"type": "error", "error": {"type": "billing_error", "message": llm::USED_UP}})
+    );
+    assert_eq!(
+        anthropic.received_requests().await.expect("requests").len(),
+        before
+    );
+    // Mark's balance is his own.
+    assert_eq!(
+        credit_of(&s, session).await.1["balanceMicros"],
+        grant - spent + grant
+    );
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn the_output_limit_follows_the_balance() {
+    let anthropic = fake_anthropic().await;
+    let s = start(credit_config(&anthropic.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let token = gateway_token(&s, session).await;
+    let grant = 5_000_000;
+    credit_of(&s, session).await;
+    // Twenty cents left: the prompt is set aside first, and the rest buys output at $10 a million tokens.
+    s.state
+        .credit
+        .debit(
+            &charge_of("p-dev-mark", grant - 200_000),
+            None,
+            &astra_server::llm::day_of(chrono::Utc::now()),
+        )
+        .await
+        .expect("debit");
+    let body = ask("claude-sonnet-5-5", false);
+    let r = call(&s, &token, &body).await;
+    assert_eq!(r.status(), 200);
+    let sent = anthropic.received_requests().await.expect("requests");
+    let upstream: Value = serde_json::from_slice(&sent[0].body).expect("json");
+    let prompt_tokens = serde_json::to_vec(&body).expect("json").len() as i64 / 3;
+    assert_eq!(
+        upstream["max_tokens"],
+        (200_000_000 - prompt_tokens * 2_000) / 10_000
+    );
+    assert!(upstream["max_tokens"].as_i64().expect("n") < astra_server::llm::MAX_OUTPUT_TOKENS);
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn the_daily_budget_pauses_grants_but_not_allowances() {
+    let anthropic = fake_anthropic().await;
+    let mut config = credit_config(&anthropic.uri());
+    config.llm.daily_budget_micros = Some(PLAIN_COST);
+    let s = start(config).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let token = gateway_token(&s, session).await;
+    let grant = 5_000_000;
+
+    // The first request of the day fits the budget; with it the budget is spent.
+    assert_eq!(credit_of(&s, session).await.1["paused"], false);
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 200);
+    let credit = balance_becomes(&s, session, grant - PLAIN_COST).await;
+    assert_eq!(credit["paused"], true);
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 402);
+    let body: Value = r.json().await.expect("json");
+    assert_eq!(body["error"]["message"], astra_server::llm::PAUSED);
+    assert_eq!(
+        anthropic.received_requests().await.expect("requests").len(),
+        1
+    );
+
+    // A member's allowance is paid for, so it still works, and the grant is left alone.
+    assert!(
+        s.state
+            .billing
+            .record(&member_of("p-dev-mark"))
+            .await
+            .expect("record")
+    );
+    let (_, credit) = credit_of(&s, session).await;
+    assert_eq!(credit["paused"], false);
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 200);
+    let credit = balance_becomes(&s, session, grant - PLAIN_COST + grant - PLAIN_COST).await;
+    assert_eq!(credit["usedMicros"], PLAIN_COST);
+    assert_eq!(credit["member"]["usedMicros"], PLAIN_COST);
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn credit_without_a_provider_key_is_not_configured() {
+    let s = start(dev_config()).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let offer: Value = reqwest::Client::new()
+        .get(format!("{}/v1/credit/offer", s.http))
+        .send()
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(
+        offer,
+        json!({"enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": []})
+    );
+    assert_eq!(
+        credit_of(&s, session).await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    assert_eq!(
+        post(&s, "/v1/llm/token", Some(session), json!({})).await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    let r = call(&s, session, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 503);
+    let body: Value = r.json().await.expect("json");
+    assert_eq!(body["error"]["type"], "api_error");
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn a_refused_relay_key_is_not_shown_to_the_caller() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let anthropic = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(
+            json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}),
+        ))
+        .mount(&anthropic)
+        .await;
+    let s = start(credit_config(&anthropic.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let token = gateway_token(&s, session).await;
+    let r = call(&s, &token, &ask("claude-sonnet-5-5", false)).await;
+    assert_eq!(r.status(), 502);
+    let text = r.text().await.expect("text");
+    assert!(
+        text.contains("api_error") && !text.contains("x-api-key"),
+        "{text}"
+    );
+    assert_eq!(credit_of(&s, session).await.1["balanceMicros"], 5_000_000);
+    assert_eq!(s.state.llm.inflight.of("p-dev-mark"), (0, 0));
+    let _ = s.shutdown.send(true);
+}

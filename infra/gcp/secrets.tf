@@ -113,3 +113,27 @@ resource "google_secret_manager_secret_version" "stripe" {
   secret      = google_secret_manager_secret.stripe[each.key].id
   secret_data = local.stripe_values[each.key]
 }
+
+# Astra credit, only when Astra's own Anthropic API key is given: the relay sends Claude requests with it and counts
+# their cost against each account's credit. People's own agent keys never come here.
+locals {
+  astra_credit = nonsensitive(var.anthropic_api_key != "")
+}
+
+resource "google_secret_manager_secret" "anthropic_api_key" {
+  count     = local.astra_credit ? 1 : 0
+  secret_id = "${var.name}-anthropic-api-key"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+resource "google_secret_manager_secret_version" "anthropic_api_key" {
+  count       = local.astra_credit ? 1 : 0
+  secret      = google_secret_manager_secret.anthropic_api_key[0].id
+  secret_data = var.anthropic_api_key
+}

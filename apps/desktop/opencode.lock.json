@@ -1,0 +1,32 @@
+{
+  "name": "OpenCode",
+  "version": "2.5.1",
+  "license": "MIT",
+  "registry": "https://registry.npmjs.org",
+  "targets": {
+    "aarch64-apple-darwin": {
+      "package": "@opencode/cli-darwin-arm64",
+      "integrity": "sha512-MrYv7MmRl4WB5o2Vo/B4JrfRMR1pvb7ModuSb0uWBngZ8nS0ZxNKMsrTgKv/mcZEtIwAOXzNq6amQILneAsxVQ=="
+    },
+    "x86_64-apple-darwin": {
+      "package": "@opencode/cli-darwin-x64",
+      "integrity": "sha512-bZXX3uIV/1FHUwdE4nyiqDvD8d5o7CqGIKylB3TU5SxFA4C0dC1BnqBEP+N3t37Fv9T9ttv/oFI+gEQI1rrLGg=="
+    },
+    "x86_64-unknown-linux-gnu": {
+      "package": "@opencode/cli-linux-x64",
+      "integrity": "sha512-U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg=="
+    },
+    "aarch64-unknown-linux-gnu": {
+      "package": "@opencode/cli-linux-arm64",
+      "integrity": "sha512-2CZ0V0Fd5be4B1K+eh9B8UISg+LxifXlwsiOMGCCgZswYeqVrPLu7XbXA0+WYk/sAAC6sydUer8YJxoEJJwMpA=="
+    },
+    "x86_64-pc-windows-msvc": {
+      "package": "@opencode/cli-windows-x64",
+      "integrity": "sha512-aug/JmAGpDIJHBx/eItDY7rlgP6ZVmxMJV+W0pn7Y7Ham6sHThJWrcLnpKD1D9U6dKt/XeEsQ+eHeGe46QLz+Q=="
+    },
+    "aarch64-pc-windows-msvc": {
+      "package": "@opencode/cli-windows-arm64",
+      "integrity": "sha512-jZDxsyRhuBMXEt6j3jkeiVBeqErd/DQoYCh2qDrkb7qfmSdUbnRB6YCyoCjAyzsoPYDoeCxLsXTsCjakEXi8eA=="
+    }
+  }
+}

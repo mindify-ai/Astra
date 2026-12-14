@@ -221,6 +221,46 @@ variable "stripe_automatic_tax" {
   default     = false
 }
 
+variable "anthropic_api_key" {
+  description = "Astra's own Anthropic API key (sk-ant-…): turns on Astra credit, where the relay sends Claude requests with this key and counts their cost against each account's credit. Never a person's own agent key: those stay on their machines. Empty: no Astra credit. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "credit_grant_usd" {
+  description = "Astra credit each new account gets once, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.credit_grant_usd == null ? true : var.credit_grant_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
+variable "credit_member_monthly_usd" {
+  description = "Astra credit an Astra Member gets each month, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.credit_member_monthly_usd == null ? true : var.credit_member_monthly_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
+variable "credit_daily_budget_usd" {
+  description = "The most free Astra credit all accounts together may spend in one UTC day, in US dollars. Unset: no cap. Needs anthropic_api_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.credit_daily_budget_usd == null ? true : var.credit_daily_budget_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
 variable "gitlab_oauth_client_id" {
   description = "GitLab OAuth app client id for device-flow sign-in (empty disables GitLab sign-in)."
   type        = string

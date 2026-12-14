@@ -94,6 +94,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile && pnpm --filter @astra/desktop build
+      # The shell bundles OpenCode (tauri.linux.conf.json `externalBin`), and tauri-build refuses to compile
+      # without the file. Linting needs it to exist, not to run: an empty stand-in saves a 130 MB download.
+      - run: node apps/desktop/scripts/fetch-opencode.mjs --placeholder
       - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 
   infra:
@@ -128,4 +131,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm add -w -D "playwright@$PLAYWRIGHT_VERSION" && pnpm exec playwright install --with-deps chromium
       - run: git config --global user.name ci && git config --global user.email ci@example.com
+      # The credit test (scripts/e2e-credit.mjs) runs the agent the desktop app ships: the pinned OpenCode
+      # binary, checked against opencode.lock.json. Without it that test would skip itself.
+      - run: node apps/desktop/scripts/fetch-opencode.mjs
       - run: pnpm e2e
+        env: { ASTRA_E2E_REQUIRE_OPENCODE: "1" }

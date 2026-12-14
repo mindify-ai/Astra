@@ -16,6 +16,7 @@ use crate::adapters::{
     self, AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver,
     PermissionRequest,
 };
+use crate::gateway::LlmGateway;
 use crate::git;
 use crate::policy::{may_decide, may_manage, may_steer};
 use crate::process::LogRing;
@@ -83,6 +84,12 @@ pub struct OrchestratorConfig {
     /// Which endpoints the Viorant agent check may call. Tests that swap in a Viorant adapter for a mock
     /// server set this too.
     pub viorant_hosts: adapters::viorant::ViorantHosts,
+    /// Astra credit for the Astra agent (see `crate::gateway`). `None`: this node offers none, and the agent
+    /// needs the person's own Anthropic key.
+    pub llm_gateway: Option<Arc<dyn LlmGateway>>,
+    /// The OpenCode binary to run the Astra agent with. `None`: the one on `PATH`, else where OpenCode's install
+    /// script puts it.
+    pub opencode_bin: Option<PathBuf>,
 }
 
 impl OrchestratorConfig {
@@ -95,6 +102,8 @@ impl OrchestratorConfig {
             side_provider: default_side_provider(),
             side_timeout: SIDE_TIMEOUT,
             viorant_hosts: adapters::viorant::ViorantHosts::Viorant,
+            llm_gateway: None,
+            opencode_bin: None,
         }
     }
 }
@@ -829,6 +838,9 @@ impl Orchestrator {
             logs: LogRing::new(100),
             // A side question is answered read-only: no tools beyond the agent's own.
             mcp_servers: vec![],
+            llm_gateway: config.llm_gateway.clone(),
+            opencode_bin: config.opencode_bin.clone(),
+            data_dir: config.data_dir.clone(),
         };
         let AgentSession {
             control,
@@ -1220,6 +1232,15 @@ impl Orchestrator {
                     .map(|_| ())
                     .map_err(|e| e.to_string())
             }
+            Some(Adapter::Opencode { .. }) => {
+                let config = &self.inner.config;
+                adapters::opencode::check(
+                    config.opencode_bin.as_deref(),
+                    config.secrets.as_ref(),
+                    config.llm_gateway.as_deref(),
+                )
+                .await
+            }
         };
         let status = if check.is_ok() {
             "connected"
@@ -1420,7 +1441,7 @@ impl Orchestrator {
         let logs = self.logs_for(&ma.id);
         // The workspace's MCP servers go to agents that take them: the ones spoken to over ACP.
         let takes_mcp = match &adapter {
-            Adapter::Acp { .. } => true,
+            Adapter::Acp { .. } | Adapter::Opencode { .. } => true,
             Adapter::Command { command, args } => crate::process::speaks_acp(command, args),
             _ => false,
         };
@@ -1445,6 +1466,9 @@ impl Orchestrator {
             secrets: self.inner.config.secrets.clone(),
             logs,
             mcp_servers,
+            llm_gateway: self.inner.config.llm_gateway.clone(),
+            opencode_bin: self.inner.config.opencode_bin.clone(),
+            data_dir: self.inner.config.data_dir.clone(),
         };
         let session = (self.inner.config.adapters)(&adapter)
             .start(ctx)

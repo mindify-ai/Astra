@@ -1,6 +1,6 @@
 # Configuring sign-in and billing
 
-How to configure accounts, sign-in and Astra Member billing on a relay you host. For the deployment itself, see
+How to configure accounts, sign-in, Astra Member billing and Astra credit on a relay you host. For the deployment itself, see
 [DEPLOY-GCP.md](DEPLOY-GCP.md) and [`infra/gcp/README.md`](../infra/gcp/README.md). Back to the [README](../README.md).
 
 ## Web sign-in
@@ -56,7 +56,8 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (Welcome, Settings, the app menu): your Astra account, on a sync server, by default
+  - **Sign in to sync** (Welcome, Settings, the app menu; Welcome calls it **Start free** on a sync server that
+    gives new accounts Astra credit): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
     _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
     back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not
@@ -67,6 +68,41 @@ now.
     secret, and none can ship in an app, so this route uses a code: GitHub opens with the code already copied, and
     Astra comes back to the front once you approve. Then the Repo screen lists your GitHub repositories and clones
     one into `~/Astra` in one click.
+
+## Astra credit
+
+Astra credit pays for the built-in Astra agent's Claude requests when a person has no Anthropic key of their own:
+every Astra account gets an amount once, and Astra Members get an amount each calendar month. The relay sends the
+requests with Astra's own Anthropic key and counts their cost at Anthropic's list price. It is optional and off
+by default. The endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the Claude gateway".
+
+| Variable (relay)                  | Effect                                                                                                                                                                                                                                                                |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_ANTHROPIC_API_KEY`         | Astra's own Anthropic API key. A secret: it stays on the relay (Terraform: `anthropic_api_key`, kept in Secret Manager). Unset: no Astra credit. `GET /v1/credit` and `POST /v1/llm/token` answer `503 notConfigured`, and the apps do not offer credit.              |
+| `ASTRA_CREDIT_GRANT_USD`          | US dollars each new account gets, once. Default `5`; `0` gives none. Terraform: `credit_grant_usd`.                                                                                                                                                                   |
+| `ASTRA_CREDIT_MEMBER_MONTHLY_USD` | US dollars an Astra Member gets each calendar month (UTC). It is spent before the one-time grant and does not carry over. Default `5`; `0` gives none. Terraform: `credit_member_monthly_usd`.                                                                        |
+| `ASTRA_CREDIT_DAILY_BUDGET_USD`   | The most all one-time grants together may spend in one UTC day. Past it, requests that would draw on a grant are refused until the next day; members' allowances are not capped by it. Unset: no cap. `0` stops grant spending. Terraform: `credit_daily_budget_usd`. |
+| `ASTRA_ANTHROPIC_API_BASE`        | Where the gateway sends requests. Default `https://api.anthropic.com`. For tests only.                                                                                                                                                                                |
+
+- An account's grant is set when its credit is first read. Changing `ASTRA_CREDIT_GRANT_USD` later changes what
+  new accounts get, not what existing ones have.
+- A member is whoever Astra Member billing (above) says is one, so the monthly allowance needs Stripe set up.
+- Set a daily budget on a relay anyone can sign up to. It bounds what accounts made only to collect free credit
+  can cost in a day.
+- The money set aside for running requests is kept in the relay process, so run one relay instance
+  (`relay_max_instances = 1` in Terraform).
+
+On a runner node, the Astra agent needs the OpenCode binary and a way to pay for Claude. Which way is decided on
+that machine each time the agent starts: the person's own Anthropic key if one is saved there, else Astra credit
+from the relay the node is signed in to.
+
+| Setting (runner node)                              | Effect                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--opencode <path>` or `ASTRA_OPENCODE` (`astrad`) | The OpenCode binary the Astra agent runs. Unset: `opencode` on `PATH`, else `~/.opencode/bin/opencode`. `astrad` does not download OpenCode. The desktop app ships its own copy, pinned in `apps/desktop/opencode.lock.json`.                                                 |
+| `ASTRA_SECRET_ANTHROPIC_API_KEY` (`astrad`)        | The person's own Anthropic API key on that machine. With it, OpenCode talks straight to Anthropic and Astra credit is not used. In the desktop app, type it instead: Connect → Astra agent → "Your Anthropic API key". It is saved in the OS keychain as `anthropic_api_key`. |
+
+A key saved in the keychain comes first, then `ASTRA_SECRET_ANTHROPIC_API_KEY`, then `ANTHROPIC_API_KEY` if the
+node's environment has one. The key never leaves the runner node.
 
 ## Workspace invites
 

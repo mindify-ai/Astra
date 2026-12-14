@@ -1,8 +1,10 @@
 import {
   AstraApp,
   explainSignInError,
+  type HostAccount,
   type HostBilling,
   type HostCapabilities,
+  type HostCredit,
   type Platform,
   SignIn,
   type WorkspacesHost,
@@ -13,6 +15,8 @@ import {
   browserRedirect,
   clearPendingBilling,
   clearSession,
+  creditOffer,
+  DEFAULT_CREDIT_MODELS,
   demoSeed,
   explainWorkspaceError,
   type GpuHost,
@@ -20,8 +24,10 @@ import {
   type KnownComputer,
   loadSession,
   loadViewing,
+  MockAgentSecrets,
   MockAuth,
   MockClient,
+  MockCredit,
   MockGpuHost,
   MockRemoteAccess,
   MockSshHost,
@@ -30,14 +36,17 @@ import {
   pendingBilling,
   RelayAuth,
   RelayBilling,
+  RelayCredit,
   RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
+  type SeedFile,
   type Session,
   type SshHost,
   savePendingBilling,
   savePendingInvite,
   saveSession,
+  starterSeed,
   type Telemetry,
   takePendingInvite,
   WebRemoteAccess,
@@ -139,6 +148,7 @@ function Workspace({
   syncServer,
   membership,
   billing,
+  credit,
   workspaces,
 }: {
   client: AstraClient
@@ -155,6 +165,8 @@ function Workspace({
   membership?: HostCapabilities['membership']
   /** Astra Pro through the relay's Stripe billing. */
   billing?: HostBilling
+  /** Astra credit kept by the relay: the balance, shown in Settings (the demo's is a mock). */
+  credit?: HostCredit
   /** Shared workspaces on the relay: invite links, joining, switching. */
   workspaces?: WorkspacesHost
 }) {
@@ -168,10 +180,11 @@ function Workspace({
       syncServer,
       membership,
       billing,
+      credit,
       workspaces,
       appVersion: __ASTRA_VERSION__,
     }),
-    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, workspaces],
+    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -319,6 +332,11 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       returned: billingReturned,
     }
   }, [session, relay])
+  const credit = useMemo<HostCredit | undefined>(() => {
+    if (!session) return undefined
+    const relayCredit = new RelayCredit(relay, session.token)
+    return { balance: () => relayCredit.balance(), offer: () => creditOffer(relay) }
+  }, [session, relay])
   const workspaces = useMemo<WorkspacesHost | undefined>(
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
     [session, viewing, relay, open],
@@ -369,6 +387,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       syncServer={relay}
       membership={hostMembership}
       billing={billing}
+      credit={credit}
       workspaces={workspaces}
       onSignOut={() => {
         client.close()
@@ -406,6 +425,11 @@ function Demo() {
   const gpu = useMemo(() => new MockGpuHost(['lambda', 'glows']), [])
   // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
+  // Demo credit: some of the grant spent, so the meter has something to show.
+  const credit = useMemo<HostCredit>(() => {
+    const mock = new MockCredit()
+    return { balance: () => mock.balance(), offer: async () => DEMO_OFFER }
+  }, [])
   if (!signedIn)
     return (
       <SignIn
@@ -422,9 +446,63 @@ function Demo() {
       client={client}
       ssh={ssh}
       remoteAccess={remoteAccess}
+      credit={credit}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
     />
   )
+}
+
+const DEMO_OFFER = {
+  enabled: true,
+  grantMicros: 5_000_000,
+  memberMonthlyMicros: 5_000_000,
+  models: DEFAULT_CREDIT_MODELS,
+}
+
+/** A new workspace on a machine that runs agents: the catalog, no repository, and this browser as its runner. */
+const firstRunSeed: SeedFile = {
+  ...starterSeed,
+  entities: [
+    ...starterSeed.entities,
+    {
+      kind: 'node',
+      id: 'n-browser',
+      name: 'This computer',
+      ownerId: starterSeed.me,
+      platform: 'macos',
+      startedAt: new Date().toISOString(),
+    },
+  ],
+}
+
+/**
+ * `?firstrun`: the desktop app's first launch, in the browser, to try and to screenshot the way in. Nothing is
+ * real: signing in is a click, the folder picker answers with a made-up path, and the credit is a mock.
+ * `?firstrun=in` starts signed in.
+ */
+function FirstRun() {
+  const [signedIn, setSignedIn] = useState(params.get('firstrun') === 'in')
+  const client = useMemo(
+    () => new MockClient({ seed: firstRunSeed, latency: params.has('instant') ? 0 : 600 }),
+    [],
+  )
+  const host = useMemo<HostCapabilities>(() => {
+    const mock = new MockCredit({ balanceMicros: 5_000_000, usedMicros: 0 })
+    const account: HostAccount = {
+      server: 'goastra.cloud.run',
+      person: signedIn ? { kind: 'person', id: starterSeed.me, name: 'You', initials: 'ME' } : null,
+      auth: () => new MockAuth(),
+      signIn: async () => setSignedIn(true),
+    }
+    return {
+      account,
+      pickFolder: async () => '/Users/you/code/gateway',
+      agentSecrets: new MockAgentSecrets(),
+      credit: { balance: signedIn ? () => mock.balance() : undefined, offer: async () => DEMO_OFFER },
+      appVersion: __ASTRA_VERSION__,
+    }
+  }, [signedIn])
+  return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -441,6 +519,8 @@ createRoot(document.getElementById('root')!).render(
       </WithMembership>
     ) : relayUrl ? (
       <Hosted relay={relayUrl} />
+    ) : params.has('firstrun') ? (
+      <FirstRun />
     ) : (
       <Demo />
     )}

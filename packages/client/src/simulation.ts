@@ -4,7 +4,7 @@ import type { AgentType, DiffFile } from './types'
  * Simulation output in a mission's result. The contract is a file name, not a protocol entity: a run writes its
  * time series to `<name>.sim.csv` (a `time` column, then one column per species), the agent commits it, and
  * every client charts the file from the result's diff. The runner node's engine (`crates/astra-biosim`: the
- * built-in agent's `simulate` tool, or `astrad simulate`) writes this file, and so can any other tool.
+ * Astra local's `simulate` tool, or `astrad simulate`) writes this file, and so can any other tool.
  */
 export const SIMULATION_OUTPUT_SUFFIX = '.sim.csv'
 

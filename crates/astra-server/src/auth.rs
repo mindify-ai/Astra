@@ -22,13 +22,16 @@ use crate::AppState;
 /// Session lifetime.
 pub const SESSION_DAYS: i64 = 30;
 
-/// JWT claims: `{sub: personId, ws: workspaceId, exp, iat}`.
+/// JWT claims: `{sub: personId, ws: workspaceId, exp, iat}`, and `aud` on a token that is good for one thing
+/// only (see [`Jwt::issue_scoped`]). A session has no `aud`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: String,
     pub ws: String,
     pub exp: i64,
     pub iat: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aud: Option<String>,
 }
 
 /// HS256 signer/verifier.
@@ -59,17 +62,61 @@ impl Jwt {
             ws: workspace.into(),
             iat: now,
             exp: now + SESSION_DAYS * 86_400,
+            aud: None,
         };
         let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.enc)?;
         Ok((token, claims))
     }
 
-    /// Verify signature and expiry.
+    /// Issue a token for `person` that only the part of the relay named by `audience` accepts, for `ttl_secs`.
+    /// It is not a session: [`Jwt::verify`] refuses it, so it can't sync, read the account or mint anything.
+    pub fn issue_scoped(
+        &self,
+        person: &str,
+        workspace: &str,
+        audience: &str,
+        ttl_secs: i64,
+    ) -> Result<(String, Claims), jsonwebtoken::errors::Error> {
+        let now = chrono::Utc::now().timestamp();
+        let claims = Claims {
+            sub: person.into(),
+            ws: workspace.into(),
+            iat: now,
+            exp: now + ttl_secs,
+            aud: Some(audience.into()),
+        };
+        let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.enc)?;
+        Ok((token, claims))
+    }
+
+    /// Verify a session token: signature and expiry, and no audience (a scoped token is not a session).
     pub fn verify(&self, token: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
         let mut v = Validation::new(Algorithm::HS256);
         v.leeway = 30;
+        v.validate_aud = false;
         v.set_required_spec_claims(&["exp", "sub"]);
-        Ok(jsonwebtoken::decode::<Claims>(token, &self.dec, &v)?.claims)
+        let claims = jsonwebtoken::decode::<Claims>(token, &self.dec, &v)?.claims;
+        if claims.aud.is_some() {
+            return Err(jsonwebtoken::errors::ErrorKind::InvalidAudience.into());
+        }
+        Ok(claims)
+    }
+
+    /// Verify a token from [`Jwt::issue_scoped`] for exactly `audience`. A session token is refused.
+    pub fn verify_scoped(
+        &self,
+        token: &str,
+        audience: &str,
+    ) -> Result<Claims, jsonwebtoken::errors::Error> {
+        let mut v = Validation::new(Algorithm::HS256);
+        v.leeway = 30;
+        v.set_audience(&[audience]);
+        v.set_required_spec_claims(&["exp", "sub", "aud"]);
+        let claims = jsonwebtoken::decode::<Claims>(token, &self.dec, &v)?.claims;
+        if claims.aud.as_deref() != Some(audience) {
+            return Err(jsonwebtoken::errors::ErrorKind::InvalidAudience.into());
+        }
+        Ok(claims)
     }
 }
 
@@ -1223,6 +1270,7 @@ mod tests {
             ws: "w".into(),
             iat: 0,
             exp: 1000,
+            aud: None,
         };
         let old = jsonwebtoken::encode(
             &Header::new(Algorithm::HS256),
@@ -1231,6 +1279,30 @@ mod tests {
         )
         .expect("enc");
         assert!(jwt.verify(&old).is_err());
+    }
+
+    #[test]
+    fn a_scoped_token_is_not_a_session_and_a_session_is_not_a_scoped_token() {
+        let jwt = Jwt::new(b"secret").expect("jwt");
+        let (session, _) = jwt.issue("p-1", "ws-1").expect("issue");
+        let (scoped, claims) = jwt
+            .issue_scoped("p-1", "ws-1", "astra-llm", 60)
+            .expect("issue");
+        assert_eq!(claims.aud.as_deref(), Some("astra-llm"));
+        assert_eq!(jwt.verify_scoped(&scoped, "astra-llm").expect("ok"), claims);
+        assert!(jwt.verify(&scoped).is_err());
+        assert!(jwt.verify_scoped(&session, "astra-llm").is_err());
+        assert!(jwt.verify_scoped(&scoped, "something-else").is_err());
+        assert!(
+            Jwt::new(b"other")
+                .expect("jwt")
+                .verify_scoped(&scoped, "astra-llm")
+                .is_err()
+        );
+        let (expired, _) = jwt
+            .issue_scoped("p-1", "ws-1", "astra-llm", -120)
+            .expect("issue");
+        assert!(jwt.verify_scoped(&expired, "astra-llm").is_err());
     }
 
     #[test]

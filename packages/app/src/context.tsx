@@ -4,6 +4,8 @@ import {
   type Auth,
   type BillingReturn,
   type Connectivity,
+  type CreditBalance,
+  type CreditOffer,
   type FilesHost,
   type GitHost,
   type GithubHost,
@@ -31,6 +33,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { CreditProvider } from './credit'
 import {
   type Preferences,
   readLayout,
@@ -173,6 +176,8 @@ export interface HostCapabilities {
   }
   /** Astra Member through the sync server's Stripe billing (signed in to a sync server). */
   billing?: HostBilling
+  /** Astra credit for the built-in agent, kept by the sync server. */
+  credit?: HostCredit
   /**
    * Remote access and monitoring (Astra Member): offer this computer's workspace to your phone, or open one of
    * your computers from a phone, through the sync server (the desktop and mobile apps).
@@ -194,6 +199,14 @@ export interface WorkspacesHost {
   invite: (missionId: string | null, access: 'steer' | 'watch' | null) => Promise<string>
   /** Joins with a pasted invite link or code, then reopens the app on that workspace. */
   join: (linkOrCode: string) => Promise<void>
+}
+
+/** Astra credit: what the built-in agent spends on Claude before you have a key of your own. */
+export interface HostCredit {
+  /** The signed-in person's balance; absent until signed in. Rejects with a `CreditError`. */
+  balance?: () => Promise<CreditBalance>
+  /** What the sync server gives a new account, to say so before signing in. Never rejects. */
+  offer?: () => Promise<CreditOffer>
 }
 
 /** Becoming an Astra Member and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
@@ -521,9 +534,11 @@ export function AstraProvider({
         <HostContext.Provider value={host}>
           <TelemetryContext.Provider value={telemetry}>
             <UiContext.Provider value={ui}>
-              <SshProvider ssh={host.ssh}>
-                <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
-              </SshProvider>
+              <CreditProvider credit={host.credit} secrets={host.agentSecrets} client={client}>
+                <SshProvider ssh={host.ssh}>
+                  <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
+                </SshProvider>
+              </CreditProvider>
             </UiContext.Provider>
           </TelemetryContext.Provider>
         </HostContext.Provider>

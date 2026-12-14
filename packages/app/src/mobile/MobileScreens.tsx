@@ -1,5 +1,6 @@
 import {
   type AgentConnection,
+  BUILTIN_AGENT_ID,
   createMission,
   disconnectAgent,
   type MissionMode,
@@ -29,6 +30,7 @@ import {
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
+import { CreditMeter, useCredit } from '../credit'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
@@ -70,7 +72,11 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const agents = connectedAgents(s)
   const me = s.people[s.me]
 
+  const team = defaultTeam(s, mode)
+
   const start = async () => {
+    // A mission with no agent would start and do nothing.
+    if (team.length === 0) return
     const repo = s.repositories[ui.repoId]
     if (!goal.trim() || !repo) {
       document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Goal"]')?.focus()
@@ -81,7 +87,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
       mode,
       repoId: repo.id,
       baseBranch: repo.defaultBranch,
-      agents: defaultTeam(s, mode).map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
+      agents: team.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
     })
     ui.setLastMissionId(id)
     router.history.push(`/missions/${id}`)
@@ -135,10 +141,18 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
             <option value="race">Race</option>
           </select>
           <div className="grow" />
-          <Button type="submit" size="touchSm">
+          <Button type="submit" size="touchSm" disabled={team.length === 0}>
             Start →
           </Button>
         </div>
+        {team.length === 0 ? (
+          <div role="status" className="flex flex-col gap-1 border-t border-line bg-surface-alt p-3">
+            <Status tone="needsYou">No agent is connected</Status>
+            <span className="text-[13px] text-ink-muted">
+              A mission needs an agent. Connect one in the desktop app, where agents run.
+            </span>
+          </div>
+        ) : null}
       </form>
       <section className="flex flex-col gap-3">
         <SectionHeading tone={needs.length ? 'needsYou' : 'idle'}>Needs you · {needs.length}</SectionHeading>
@@ -410,6 +424,7 @@ function MobileAgentRow({ agent }: { agent: AgentConnection }) {
 
 export function MobileAgents() {
   const s = useAstraState()
+  const { balance } = useCredit()
   const ui = useUi()
   const render = useLinkRenderer()
   const skillList = skills(s)
@@ -426,6 +441,9 @@ export function MobileAgents() {
           <MobileAgentRow key={a.id} agent={a} />
         ))}
       </ul>
+      {balance && Object.values(s.agents).some((a) => a.id === BUILTIN_AGENT_ID) ? (
+        <CreditMeter balance={balance} />
+      ) : null}
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
       {skillList.length > 0 ? (
         <section aria-labelledby="m-skills" className="flex flex-col gap-1">

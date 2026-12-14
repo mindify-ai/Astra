@@ -6,6 +6,7 @@ import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../
 import { features } from '../features'
 import { currentMissionId } from '../select'
 import { PaletteButton } from './CommandPalette'
+import { CreditStrip } from './CreditStrip'
 import { BrowserButton } from './MiniBrowser'
 import { RemoteIndicator } from './RemoteIndicator'
 import { SyncPaused } from './SyncPaused'
@@ -18,7 +19,7 @@ export interface AppHeaderProps {
   repoSelect?: boolean
   /** THREAD / MAP / BOARD links; pass the active one, or null for none active. */
   nav?: View | null
-  /** Replace nav with a setup step label ("SET UP · STEP 1 OF 2"). */
+  /** Replace nav with a setup step label ("SET UP · REPOSITORY"). */
   step?: string
   /** Right-aligned label instead of people (Welcome: "BY MINDIFY AI"). */
   byline?: string
@@ -365,6 +366,7 @@ export function Page({
     <div className={cx('flex min-h-dvh flex-col bg-surface text-ink', className)}>
       {header}
       <SyncPaused />
+      <CreditStrip />
       {children}
     </div>
   )

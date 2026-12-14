@@ -184,6 +184,15 @@ async fn billing_open(
         .map_err(|_| "notOpened".to_string())
 }
 
+/// The signed-in person's Astra credit, as the sync server answers `GET /v1/credit` (docs/PROTOCOL.md "Credit
+/// and the Claude gateway"). Errors are `unauthorized` (not signed in, or the session ended), `notConfigured`
+/// (this sync server offers no credit), `network` or `server`.
+#[tauri::command]
+async fn credit_get(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let (server, token) = relay_session(&state)?;
+    workspaces::call(&server, &token, reqwest::Method::GET, "/v1/credit", None).await
+}
+
 /// The workspaces you belong to on the sync server: `{workspaces: [{id, name, role}], current}`.
 #[tauri::command]
 async fn workspaces_list(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -688,6 +697,19 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
         (Some(url), Some(token)) => Some(RelayConfig { url, token }),
         _ => None,
     };
+    // Astra credit for the Astra agent comes from the sync server this app is signed in to. Read from the
+    // settings each time an agent starts, so a session that was replaced is the one used. A relay set by hand
+    // (no account) is found by the node from `relay`.
+    let llm_session = settings.account.is_some().then(|| {
+        let root = root.clone();
+        Arc::new(move || {
+            let settings = read_settings(&root);
+            match (settings.account, settings.relay_token) {
+                (Some(account), Some(token)) if !token.is_empty() => Some((account.server, token)),
+                _ => None,
+            }
+        }) as astra_node::RelaySession
+    });
     let node = Node::open(NodeConfig {
         data_dir: data_dir.clone(),
         node_id: node_id.clone(),
@@ -697,6 +719,8 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
         relay,
         seed_if_empty: Some(starter_path),
         name: None,
+        opencode_bin: bundled_opencode(),
+        llm_session,
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -711,6 +735,21 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
             viewing: None,
         },
     ))
+}
+
+/// The OpenCode binary that ships inside the app, which the Astra agent runs on. Tauri puts a bundled program
+/// (`externalBin`, see `tauri.<platform>.conf.json`) beside the app's own executable, under its name without the
+/// target triple. `None` on phones, or if it is missing: the runner then looks on `PATH`.
+fn bundled_opencode() -> Option<PathBuf> {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return None;
+    }
+    let name = format!("astra-opencode{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().ok()?.parent()?.join(name);
+    // A placeholder from `fetch-opencode.mjs --placeholder` is an empty file, not a program.
+    std::fs::metadata(&path)
+        .is_ok_and(|m| m.is_file() && m.len() > 0)
+        .then_some(path)
 }
 
 /// Forwards node events to the webview.
@@ -878,6 +917,7 @@ pub fn run() {
             sign_in,
             sign_out,
             billing_open,
+            credit_get,
             workspaces_list,
             workspaces_invite,
             workspaces_switch,

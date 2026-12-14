@@ -57,6 +57,11 @@ pub struct RelayConfig {
     pub token: String,
 }
 
+/// The relay session of this node right now: its HTTP base (`https://astra.example.com`, no trailing slash) and
+/// the session token, or `None` when nobody is signed in. The same type as `astra_runtime::RelaySession`,
+/// named here too so a build without the runtime can still fill [`NodeConfig`].
+pub type RelaySession = Arc<dyn Fn() -> Option<(String, String)> + Send + Sync>;
+
 /// Node configuration.
 #[derive(Clone)]
 pub struct NodeConfig {
@@ -72,6 +77,13 @@ pub struct NodeConfig {
     pub seed_if_empty: Option<PathBuf>,
     /// The name a runner node shows under in the workspace (default: this machine's host name).
     pub name: Option<String>,
+    /// The OpenCode binary the Astra agent runs on (the desktop app ships one). `None`: the one on `PATH`,
+    /// else where OpenCode's install script puts it.
+    pub opencode_bin: Option<PathBuf>,
+    /// Who to ask for Astra credit: the relay this person is signed in to, asked each time an Astra agent
+    /// starts, so signing in or out needs no new node. `None`: `relay`, when set, is used; a node with
+    /// neither offers no Astra credit, and the Astra agent needs the person's own Anthropic key.
+    pub llm_session: Option<RelaySession>,
 }
 
 impl NodeConfig {
@@ -91,8 +103,35 @@ impl NodeConfig {
             relay: None,
             seed_if_empty: None,
             name: None,
+            opencode_bin: None,
+            llm_session: None,
         }
     }
+}
+
+/// The relay's HTTP base for the address a node was given: `wss://host/v1/sync` → `https://host`, `ws://` →
+/// `http://`, and the `http(s)://host` form `astrad --relay-url` also takes stays as it is. `None` for anything
+/// else, and for an address without a host.
+#[cfg_attr(not(feature = "runtime"), allow(dead_code))]
+fn http_base(sync_url: &str) -> Option<String> {
+    let url = sync_url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "wss" | "https" => "https",
+        "ws" | "http" => "http",
+        _ => return None,
+    };
+    // No query or fragment, and not the sync path: what is left is where the relay's HTTP API starts.
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let rest = rest.trim_end_matches('/');
+    let rest = rest.strip_suffix("/v1/sync").unwrap_or(rest);
+    let rest = rest.trim_end_matches('/');
+    let host = rest.split('/').next().unwrap_or_default();
+    // User info in the address would end up in front of every request.
+    if host.is_empty() || host.contains('@') {
+        return None;
+    }
+    Some(format!("{scheme}://{rest}"))
 }
 
 /// This machine's host name without its domain (`build-01.example.com` → `build-01`).
@@ -355,10 +394,21 @@ impl Node {
         let host: Arc<dyn astra_runtime::NodeHost> = Arc::new(RuntimeHost {
             node: Arc::downgrade(&self.inner),
         });
-        let orch = astra_runtime::Orchestrator::start(
-            host,
-            astra_runtime::OrchestratorConfig::new(self.inner.config.data_dir.clone(), secrets),
-        );
+        let config = &self.inner.config;
+        let mut runtime = astra_runtime::OrchestratorConfig::new(config.data_dir.clone(), secrets);
+        runtime.opencode_bin = config.opencode_bin.clone();
+        // Astra credit comes from the relay the node was told about, else the one it syncs with.
+        let session = config.llm_session.clone().or_else(|| {
+            let relay = config.relay.as_ref()?;
+            let base = http_base(&relay.url)?;
+            let token = relay.token.clone();
+            Some(Arc::new(move || Some((base.clone(), token.clone()))) as RelaySession)
+        });
+        runtime.llm_gateway = session.map(|session| {
+            Arc::new(astra_runtime::RelayGateway::new(session))
+                as Arc<dyn astra_runtime::LlmGateway>
+        });
+        let orch = astra_runtime::Orchestrator::start(host, runtime);
         // Recover commands that arrived but were never executed (e.g. the node stopped mid-way).
         for op in lock(&self.inner.store).unexecuted_commands(&self.inner.config.node_id)? {
             orch.submit(&op);
@@ -679,5 +729,64 @@ impl astra_runtime::NodeHost for RuntimeHost {
                 .has_command_result(command_op)
                 .unwrap_or(false)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::http_base;
+
+    #[test]
+    fn the_relays_http_base_comes_from_its_sync_url() {
+        for (sync, base) in [
+            (
+                "wss://astra.example.com/v1/sync",
+                "https://astra.example.com",
+            ),
+            ("ws://127.0.0.1:8080/v1/sync", "http://127.0.0.1:8080"),
+            (
+                "wss://astra.example.com/v1/sync/",
+                "https://astra.example.com",
+            ),
+            (
+                "wss://astra.example.com/v1/sync?format=json",
+                "https://astra.example.com",
+            ),
+            (
+                "WSS://astra.example.com/v1/sync",
+                "https://astra.example.com",
+            ),
+            ("wss://astra.example.com", "https://astra.example.com"),
+            ("wss://astra.example.com/", "https://astra.example.com"),
+            ("ws://[::1]:7420/v1/sync", "http://[::1]:7420"),
+            // A relay served under a path keeps it.
+            (
+                "wss://example.com/astra/v1/sync",
+                "https://example.com/astra",
+            ),
+            // The plain web address a node may be started with.
+            ("https://astra.example.com", "https://astra.example.com"),
+            ("http://127.0.0.1:8787", "http://127.0.0.1:8787"),
+            (
+                "https://astra.example.com/v1/sync",
+                "https://astra.example.com",
+            ),
+        ] {
+            assert_eq!(http_base(sync).as_deref(), Some(base), "{sync}");
+        }
+    }
+
+    #[test]
+    fn only_relay_addresses_with_a_host_have_one() {
+        for sync in [
+            "",
+            "astra.example.com/v1/sync",
+            "ftp://astra.example.com/v1/sync",
+            "wss:///v1/sync",
+            "wss://",
+            "wss://someone:secret@astra.example.com/v1/sync",
+        ] {
+            assert_eq!(http_base(sync), None, "{sync}");
+        }
     }
 }

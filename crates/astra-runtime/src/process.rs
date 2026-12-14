@@ -127,11 +127,22 @@ pub struct Supervised {
 impl Supervised {
     /// Spawn `program args` in `cwd` with piped stdio, in a new process group.
     pub fn spawn(program: &str, args: &[String], cwd: &Path) -> std::io::Result<Supervised> {
+        Supervised::spawn_with_env(program, args, cwd, &[])
+    }
+
+    /// Like [`Supervised::spawn`], with `env` added to the environment the child inherits.
+    pub fn spawn_with_env(
+        program: &str,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+    ) -> std::io::Result<Supervised> {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(cwd)
+            .envs(env.iter().map(|(k, v)| (k, v)))
             // astrad's relay session: a person-wide token that agents (and anything a repo or prompt talks them
-            // into running) must never see.
+            // into running) must never see. Removed last, so `env` cannot put it back.
             .env_remove("ASTRA_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -192,6 +203,44 @@ impl Drop for Supervised {
         if matches!(self.child.try_wait(), Ok(None)) {
             self.kill();
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod spawn_tests {
+    use tokio::io::AsyncReadExt;
+
+    use super::*;
+
+    async fn output_of(script: &str, env: &[(String, String)]) -> String {
+        let args = ["-c".to_string(), script.to_string()];
+        let mut proc =
+            Supervised::spawn_with_env("sh", &args, &std::env::temp_dir(), env).expect("spawn");
+        let mut out = String::new();
+        proc.child
+            .stdout
+            .take()
+            .expect("stdout")
+            .read_to_string(&mut out)
+            .await
+            .expect("read");
+        out.trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn extra_environment_reaches_the_child() {
+        let env = [("ASTRA_SPAWN_TEST".to_string(), "given".to_string())];
+        assert_eq!(output_of("echo $ASTRA_SPAWN_TEST", &env).await, "given");
+        assert_eq!(
+            output_of("echo ${ASTRA_SPAWN_TEST-unset}", &[]).await,
+            "unset"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_relay_session_cannot_be_passed_to_a_child() {
+        let env = [("ASTRA_TOKEN".to_string(), "session".to_string())];
+        assert_eq!(output_of("echo ${ASTRA_TOKEN-unset}", &env).await, "unset");
     }
 }
 

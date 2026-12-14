@@ -10,7 +10,8 @@ rollback and a security checklist. Open security items are tracked in
 [`docs/SECURITY-REVIEW.md`](../../docs/SECURITY-REVIEW.md).
 
 Desktop and phone apps ship through the release workflow. Agents never run here: they run on desktops or on
-`astrad` hosts, and their keys stay there.
+`astrad` hosts, and people's own agent keys stay there. The one provider key the relay can hold is Astra's own
+Anthropic API key, and only with [Astra credit](#astra-credit) turned on.
 
 ```
                         ┌─────────────── Global external HTTPS load balancer ───────────────┐
@@ -34,7 +35,7 @@ Desktop and phone apps ship through the release workflow. Agents never run here:
 | `main.tf`     | Required Google APIs                                                                                                                  |
 | `network.tf`  | VPC, Cloud Run subnet, private services access for Cloud SQL                                                                          |
 | `database.tf` | Cloud SQL Postgres 17: private IP, `ENCRYPTED_ONLY`, point-in-time recovery, 14 backups, optional HA                                  |
-| `secrets.tf`  | Secret Manager: database URL and JWT signing secret (generated); GitHub, Clerk and Stripe secrets when given                          |
+| `secrets.tf`  | Secret Manager: database URL and JWT signing secret (generated); GitHub, Clerk, Stripe and Anthropic secrets when given               |
 | `registry.tf` | Artifact Registry for images, with a cleanup policy                                                                                   |
 | `relay.tf`    | Cloud Run v2 service, its least-privilege service account, and health probes (`/readyz` startup, `/healthz` liveness)                 |
 | `web.tf`      | Website bucket (SPA fallback to `index.html`), CDN backend bucket, security headers (HSTS, no framing)                                |
@@ -99,6 +100,23 @@ Two things make up membership, and both run in the relay:
 The hosted deployment's public settings (domain, relay service, Stripe price and portal) are in `environments/goastra.tfvars`:
 `terraform apply -var-file=environments/goastra.tfvars`, with `project_id` in `terraform.tfvars` and the two Stripe
 keys as `TF_VAR_stripe_secret_key` and `TF_VAR_stripe_webhook_secret`.
+
+## Astra credit
+
+Optional, and off by default. With `anthropic_api_key` set, the relay holds Astra's own Anthropic API key and sends
+Claude requests with it, counting their cost against each account's credit. The key goes to Secret Manager: pass it
+as `TF_VAR_anthropic_api_key`, never in a file. People's own agent keys are no part of this; they stay on their
+machines.
+
+Three amounts, in US dollars, tune it. Leave one unset and the relay uses its own default:
+
+| Variable                    | What it sets                                                        | Unset  |
+| --------------------------- | ------------------------------------------------------------------- | ------ |
+| `credit_grant_usd`          | the credit each new account gets once                               | 5      |
+| `credit_member_monthly_usd` | the credit an Astra Member gets each month                          | 5      |
+| `credit_daily_budget_usd`   | the most free credit all accounts together may spend in one UTC day | no cap |
+
+A plan with an amount but no key fails: without the key Astra credit is off, and the amount would do nothing.
 
 ## First deploy
 
