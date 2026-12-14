@@ -55,6 +55,69 @@ running() { [ -f "$D/astrad.pid" ] && kill -0 "$(cat "$D/astrad.pid")" 2>/dev/nu
 logtail() { tail -n 4 "$D/astrad.log" 2>/dev/null | tr '\n' ' '; }
 "#;
 
+/// Where `astrad` is built from on a host that has none (`astradInstallCommand` in `@astra/client` names the
+/// same place).
+pub const ASTRAD_SOURCE: &str = "https://github.com/mindify-ai/Astra";
+
+/// The install keeps its state in `~/.astra/install/` on the host: `pid`, `log` and, once it ends, `status`.
+const INSTALL_PRELUDE: &str = r#"set -u
+PATH="$HOME/.cargo/bin:$HOME/.local/bin:$HOME/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
+export PATH
+I="$HOME/.astra/install"
+busy() { [ -f "$I/pid" ] && kill -0 "$(cat "$I/pid")" 2>/dev/null; }
+last() { tail -n "$1" "$I/log" 2>/dev/null | tr '\r\n' '  ' | cut -c1-300; }
+"#;
+
+/// The install itself, run detached on the host: Rust first when the host has no `cargo`, then `astrad`.
+fn install_job() -> String {
+    format!(
+        r#"I="$HOME/.astra/install"
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Installing Rust"
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+  PATH="$HOME/.cargo/bin:$PATH"; export PATH
+  command -v cargo >/dev/null 2>&1 || {{ echo "Rust did not install"; echo fail > "$I/status"; exit 1; }}
+fi
+echo "Building astrad"
+if cargo install --locked --git {ASTRAD_SOURCE} astrad; then echo ok > "$I/status"; else echo fail > "$I/status"; fi
+"#
+    )
+}
+
+/// Starts installing `astrad` on a host that has none, detached so it outlives this `ssh` run, and prints one
+/// result line ([`InstallResult`]). An install that is already running is left alone: [`install_poll`] follows
+/// it. Building takes around ten minutes on a small machine.
+pub(crate) fn install_start() -> String {
+    format!(
+        r#"{INSTALL_PRELUDE}mkdir -p "$I" || {{ echo "ASTRA_ERROR could not create $I"; exit 0; }}
+if busy; then echo "ASTRA_INSTALLING"; exit 0; fi
+if ! command -v cargo >/dev/null 2>&1 && ! command -v curl >/dev/null 2>&1; then
+  echo "ASTRA_ERROR the host has neither Rust nor curl to fetch it with. Install curl there, then try again."; exit 0
+fi
+if ! command -v cc >/dev/null 2>&1; then
+  echo "ASTRA_ERROR the host has no C compiler, which building astrad needs. Install one there (on Ubuntu: sudo apt-get install -y build-essential), then try again."; exit 0
+fi
+rm -f "$I/status"
+nohup sh -c {job} >"$I/log" 2>&1 </dev/null &
+echo $! > "$I/pid"
+echo "ASTRA_INSTALLING"
+"#,
+        job = sq(&install_job())
+    )
+}
+
+/// Says where the install started by [`install_start`] is, as one result line ([`InstallResult`]).
+pub(crate) fn install_poll() -> String {
+    format!(
+        r#"{INSTALL_PRELUDE}if busy; then echo "ASTRA_INSTALLING $(last 1)"
+elif [ "$(cat "$I/status" 2>/dev/null)" = ok ] && command -v astrad >/dev/null 2>&1; then echo "ASTRA_INSTALLED"
+elif [ -f "$I/status" ]; then echo "ASTRA_ERROR astrad did not install: $(last 3)"
+else echo "ASTRA_ERROR the install stopped before it finished: $(last 3)"
+fi
+"#
+    )
+}
+
 /// What starting `astrad` on a host needs.
 pub(crate) struct Start<'a> {
     pub node_id: &'a str,
@@ -164,6 +227,35 @@ pub(crate) enum StartResult {
     Failed(String),
 }
 
+/// Where an install is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InstallResult {
+    /// Still going, with the last line it logged (what it is compiling) when there is one.
+    Running(Option<String>),
+    Installed,
+    Failed(String),
+}
+
+/// Reads the result line out of an install script's output (login banners and the like are skipped).
+pub(crate) fn parse_install(stdout: &str) -> InstallResult {
+    for line in stdout.lines().rev() {
+        let line = line.trim();
+        if line == "ASTRA_INSTALLED" {
+            return InstallResult::Installed;
+        }
+        if let Some(rest) = line.strip_prefix("ASTRA_INSTALLING") {
+            let rest = rest.trim();
+            return InstallResult::Running((!rest.is_empty()).then(|| rest.to_string()));
+        }
+        if let Some(msg) = line.strip_prefix("ASTRA_ERROR ") {
+            return InstallResult::Failed(msg.trim().to_string());
+        }
+    }
+    InstallResult::Failed(
+        "the host did not answer as expected (is its shell sh-compatible?)".into(),
+    )
+}
+
 /// Reads the result line out of a start script's output (login banners and the like are skipped).
 pub(crate) fn parse_start(stdout: &str) -> StartResult {
     for line in stdout.lines().rev() {
@@ -249,6 +341,48 @@ mod tests {
     }
 
     #[test]
+    fn parses_install_results() {
+        assert_eq!(
+            parse_install("Welcome to Ubuntu\nASTRA_INSTALLING\n"),
+            InstallResult::Running(None)
+        );
+        assert_eq!(
+            parse_install("ASTRA_INSTALLING    Compiling tokio v1.40.0 \n"),
+            InstallResult::Running(Some("Compiling tokio v1.40.0".into()))
+        );
+        assert_eq!(parse_install("ASTRA_INSTALLED\n"), InstallResult::Installed);
+        assert_eq!(
+            parse_install("ASTRA_ERROR astrad did not install: error: linker `cc` not found \n"),
+            InstallResult::Failed("astrad did not install: error: linker `cc` not found".into())
+        );
+        assert!(matches!(
+            parse_install("motd only\n"),
+            InstallResult::Failed(_)
+        ));
+    }
+
+    #[test]
+    fn the_install_builds_from_the_public_source_and_never_asks() {
+        let start = install_start();
+        // The job is one quoted argument of `sh -c`, started detached with its output in a log.
+        assert!(start.contains("nohup sh -c '"), "{start}");
+        assert!(start.contains(r#">"$I/log" 2>&1 </dev/null &"#), "{start}");
+        let job = install_job();
+        assert!(
+            job.contains(&format!(
+                "cargo install --locked --git {ASTRAD_SOURCE} astrad"
+            )),
+            "{job}"
+        );
+        // Rust is fetched only when the host has no cargo, over https, with no prompt.
+        assert!(
+            job.contains("https://sh.rustup.rs | sh -s -- -y --profile minimal"),
+            "{job}"
+        );
+        assert!(!job.contains("sudo"), "{job}");
+    }
+
+    #[test]
     fn parses_results_after_banners() {
         assert_eq!(
             parse_start("Welcome!\nASTRA_MISSING Linux x86_64\n"),
@@ -301,6 +435,9 @@ mod tests {
                 upstream: &relay,
             }),
             stop("n-ssh-1"),
+            install_start(),
+            install_poll(),
+            install_job(),
         ] {
             let mut child = std::process::Command::new("sh")
                 .arg("-n")

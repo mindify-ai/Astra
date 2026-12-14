@@ -83,6 +83,16 @@ describe('the desktop viewer', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
+  it('a machine that refuses your key says how to put the key on it', async () => {
+    const { gpu, id } = await running('locked-box', 'glows')
+    mount(`/gpu/desktop?provider=glows&id=${id}`, { gpu })
+    expect(await screen.findByText('Could not connect')).toBeTruthy()
+    expect(screen.getByText(/Permission denied \(publickey,password\)/)).toBeTruthy()
+    expect(screen.getByText('ssh-copy-id root@locked-box.gpu.example')).toBeTruthy()
+    expect(screen.getByText(/shows the machine's SSH password under Access/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
   it('can use the address the provider publishes the desktop port at instead', async () => {
     const { gpu, id } = await running('astra-glows', 'glows', [8080, 6006])
     mount(`/gpu/desktop?provider=glows&id=${id}`, { gpu })

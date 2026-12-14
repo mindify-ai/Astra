@@ -46,14 +46,18 @@ export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export * from './skills'
 export {
+  ASTRAD_SOURCE,
   astradInstallCommand,
   MockSshHost,
   type SshAddOptions,
+  type SshConnectOptions,
   type SshHost,
   type SshHostEntry,
   type SshMissing,
   type SshState,
   type SshStatus,
+  sshDenied,
+  sshKeyCopyCommand,
   sshNodeId,
   tauriSsh,
   validDestination,

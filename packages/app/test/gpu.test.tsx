@@ -111,12 +111,88 @@ describe('GPU compute (desktop app)', () => {
     expect(await within(row).findByText('Running')).toBeTruthy()
     await user.click(within(row).getByRole('button', { name: 'Attach astra-arm' }))
     expect(await within(row).findByText('Attached')).toBeTruthy()
+    // Attach may install astrad: a rented machine starts without it.
     expect(ssh.calls).toEqual([
       'add ubuntu@astra-arm.gpu.example accept-new',
-      'connect ubuntu@astra-arm.gpu.example',
+      'connect ubuntu@astra-arm.gpu.example install',
     ])
     expect(within(row).queryByRole('button', { name: 'Attach astra-arm' })).toBeNull()
     expect(within(row).getByRole('link', { name: 'ubuntu@astra-arm.gpu.example' })).toBeTruthy()
+  })
+
+  it('ATTACH installs astrad on a machine without it, saying so, and ends attached', async () => {
+    const gpu = new MockGpuHost()
+    await gpu.launch(
+      basicGpuLaunch({ provider: 'lambda', offerId: 'gpu_1x_a10', region: 'us-west-1', name: 'bare-box' }),
+    )
+    await gpu.instances('lambda')
+    const ssh = new MockSshHost(true, undefined, undefined, 30)
+    mount('/gpu', { gpu, ssh })
+    const user = userEvent.setup()
+    const row = await machineRow('bare-box')
+    await user.click(await within(row).findByRole('button', { name: 'Attach bare-box' }))
+    expect(await within(row).findByText('Installing astrad')).toBeTruthy()
+    expect(within(row).getByText(/takes about\s+ten minutes the first time/)).toBeTruthy()
+    expect(await within(row).findByText('Attached')).toBeTruthy()
+    expect(within(row).queryByText(/is not installed/)).toBeNull()
+  })
+
+  it('a machine that refuses your key says how to put the key on it, with the provider docs', async () => {
+    const gpu = new MockGpuHost(['glows'])
+    await gpu.launch(
+      basicGpuLaunch({
+        provider: 'glows',
+        offerId: 'gpu|cnR4NDA5MC0xZ3B1|NVIDIA GeForce RTX 4090',
+        region: 'TW-04',
+        name: 'locked-box',
+      }),
+    )
+    await gpu.instances('glows')
+    const opened: string[] = []
+    mount('/gpu', { gpu, ssh: new MockSshHost(), openUrl: (url) => opened.push(url) })
+    const user = userEvent.setup()
+    const row = await machineRow('locked-box')
+    await user.click(await within(row).findByRole('button', { name: 'Attach locked-box' }))
+    expect(await within(row).findByText(/Permission denied \(publickey,password\)/)).toBeTruthy()
+    expect(within(row).getByText('ssh-copy-id root@locked-box.gpu.example')).toBeTruthy()
+    expect(within(row).getByText(/shows the machine's SSH password under Access/)).toBeTruthy()
+    await user.click(
+      within(row).getByRole('button', { name: 'Open the Glows.AI guide to reaching a machine' }),
+    )
+    expect(opened).toEqual(['https://docs.glows.ai/docs/my-instance'])
+    expect(within(row).getByRole('button', { name: 'Attach locked-box' }).textContent).toBe('Retry attach')
+  })
+
+  it('a computer with no SSH key is told before renting, and CREATE SSH KEY makes one', async () => {
+    const gpu = new MockGpuHost()
+    gpu.key = null
+    mount('/gpu', { gpu })
+    const user = userEvent.setup()
+    const notice = (await screen.findByRole('heading', { name: 'SSH key needed' })).closest(
+      'section',
+    ) as HTMLElement
+    expect(within(notice).getByText(/Create one before you rent/)).toBeTruthy()
+    await user.click(within(notice).getByRole('button', { name: 'Create SSH key' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'SSH key needed' })).toBeNull())
+    expect(gpu.calls).toContain('create ssh key')
+  })
+
+  it('a computer that has an SSH key sees no notice about one', async () => {
+    mount('/gpu', { gpu: new MockGpuHost() })
+    await providerRow('Lambda')
+    expect(screen.queryByRole('heading', { name: 'SSH key needed' })).toBeNull()
+  })
+
+  it('Glows.AI links its own guide to renting a machine while it is being set up', async () => {
+    const opened: string[] = []
+    mount('/gpu', { gpu: new MockGpuHost(), openUrl: (url) => opened.push(url) })
+    const glows = await providerRow('Glows.AI')
+    const user = userEvent.setup()
+    await user.click(
+      within(glows).getByRole('button', { name: 'Open the Glows.AI guide to renting a machine' }),
+    )
+    expect(opened).toEqual(['https://docs.glows.ai/docs/create-new'])
+    expect(within(await providerRow('Lambda')).queryByRole('button', { name: /guide to renting/ })).toBeNull()
   })
 
   it('TERMINATE needs a second click, forgets the SSH host, and the machine goes away', async () => {

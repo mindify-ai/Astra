@@ -342,3 +342,166 @@ async fn a_host_without_astrad_says_what_it_runs() {
     assert!(!desk.connectivity().online);
     desk.shutdown();
 }
+
+/// A host with no `astrad`, whose `cargo` "builds" it: it logs a line, waits, then links this build's binary to
+/// where `cargo install` would put it. The arguments it was given are kept for the test to read.
+fn host_with_cargo(root: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let home = root.join("home");
+    let bin = home.join(".cargo/bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let cargo = bin.join("cargo");
+    std::fs::write(
+        &cargo,
+        format!(
+            "#!/bin/sh\necho \"$@\" > \"$HOME/cargo-args\"\necho '   Compiling astrad v0.0.0'\nsleep 1\nln -s '{}' \"$HOME/.cargo/bin/astrad\"\n",
+            env!("CARGO_BIN_EXE_astrad")
+        ),
+    )
+    .expect("cargo");
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    home
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installs_astrad_on_a_host_without_it_then_connects() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    if ["/usr/local/bin/astrad", "/opt/homebrew/bin/astrad"]
+        .iter()
+        .any(|p| Path::new(p).exists())
+    {
+        return;
+    }
+    let home = host_with_cargo(tmp.path());
+    let mut desk_config = NodeConfig::new(tmp.path().join("desk"), "n-desk", "ws-local", "p-me");
+    desk_config.runtime = false;
+    let desk = Node::open(desk_config).await.expect("desk");
+    let seen: Arc<Mutex<Vec<SshStatus>>> = Arc::default();
+    let mut config =
+        RemotesConfig::new(tmp.path().join("state"), "ws-local", "p-me", Upstream::Peer);
+    config.ssh_config = None;
+    config.online_timeout = Duration::from_secs(30);
+    config.install_poll = Duration::from_millis(100);
+    let remotes = Remotes::with_transport(
+        config,
+        desk.clone(),
+        Arc::new(LocalHost {
+            home: home.clone(),
+            cut: Arc::new(Notify::new()),
+            live: Arc::default(),
+        }),
+        {
+            let seen = seen.clone();
+            move |s: &SshStatus| seen.lock().expect("lock").push(s.clone())
+        },
+    );
+    remotes.add("bare-host").expect("add");
+    let node_id = ssh_node_id("bare-host", "ws-local");
+    let _stop = StopOnDrop(home.join(".astra/ssh").join(&node_id));
+
+    remotes.connect_with("bare-host", true).expect("connect");
+    eventually("connected", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.state == SshState::Connected)
+    })
+    .await;
+
+    // It said it was installing (with what the build was doing) before it started astrad.
+    let states: Vec<SshState> = seen.lock().expect("lock").iter().map(|s| s.state).collect();
+    let at = |state| states.iter().position(|s| *s == state);
+    let installing = at(SshState::Installing).expect("installing");
+    assert!(
+        installing
+            < states
+                .iter()
+                .rposition(|s| *s == SshState::Starting)
+                .expect("starting")
+    );
+    assert!(at(SshState::Error).is_none(), "{states:?}");
+    assert!(
+        seen.lock()
+            .expect("lock")
+            .iter()
+            .any(|s| s.state == SshState::Installing
+                && s.detail.as_deref() == Some("Compiling astrad v0.0.0")),
+        "{:?}",
+        seen.lock().expect("lock")
+    );
+    // The build came from Astra's public source, pinned to the lock file.
+    let args = std::fs::read_to_string(home.join("cargo-args")).expect("args");
+    assert_eq!(
+        args.trim(),
+        format!(
+            "install --locked --git {} astrad",
+            astra_remote::ASTRAD_SOURCE
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join(".astra/install/status"))
+            .expect("status")
+            .trim(),
+        "ok"
+    );
+
+    remotes.disconnect("bare-host", true).await.expect("stop");
+    desk.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_install_says_why_and_keeps_the_manual_hint() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().expect("tmp");
+    if ["/usr/local/bin/astrad", "/opt/homebrew/bin/astrad"]
+        .iter()
+        .any(|p| Path::new(p).exists())
+    {
+        return;
+    }
+    let home = tmp.path().join("home");
+    let bin = home.join(".cargo/bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    std::fs::write(
+        bin.join("cargo"),
+        "#!/bin/sh\necho 'error: could not compile astrad'\nexit 101\n",
+    )
+    .expect("cargo");
+    std::fs::set_permissions(bin.join("cargo"), std::fs::Permissions::from_mode(0o755))
+        .expect("chmod");
+    let mut desk_config = NodeConfig::new(tmp.path().join("desk"), "n-desk", "ws-local", "p-me");
+    desk_config.runtime = false;
+    let desk = Node::open(desk_config).await.expect("desk");
+    let mut config =
+        RemotesConfig::new(tmp.path().join("state"), "ws-local", "p-me", Upstream::Peer);
+    config.ssh_config = None;
+    config.install_poll = Duration::from_millis(100);
+    let remotes = Remotes::with_transport(
+        config,
+        desk.clone(),
+        Arc::new(LocalHost {
+            home,
+            cut: Arc::new(Notify::new()),
+            live: Arc::default(),
+        }),
+        |_: &SshStatus| {},
+    );
+    remotes.add("bare-host").expect("add");
+    remotes.connect_with("bare-host", true).expect("connect");
+    eventually("error", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.state == SshState::Error)
+    })
+    .await;
+    let status = remotes.statuses().remove(0);
+    assert!(status.missing.is_some());
+    let detail = status.detail.expect("detail");
+    assert!(
+        detail.starts_with("astrad did not install:")
+            && detail.contains("could not compile astrad"),
+        "{detail}"
+    );
+    desk.shutdown();
+}
