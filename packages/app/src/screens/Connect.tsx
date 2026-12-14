@@ -244,7 +244,13 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
     }
     setNote({ tone: 'working', text: 'Connecting' })
     report(
-      await connectAgent(client, agent.id, { name, adapter, nodeId, commandPolicy: policy }, agent),
+      await connectAgent(
+        client,
+        agent.id,
+        // The vendor and transport go along, so an earlier Astra Agent row is saved as it is shown.
+        { name, adapter, nodeId, commandPolicy: policy, vendor: agent.vendor, transport: agent.transport },
+        agent,
+      ),
       nodeId,
       remote ? `Connected on ${remote}` : 'Connected',
     )

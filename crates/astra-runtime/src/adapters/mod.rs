@@ -110,6 +110,16 @@ pub trait AgentAdapter: Send + Sync {
     fn start(&self, ctx: AgentContext) -> Result<AgentSession, AdapterError>;
 }
 
+/// The adapter a runner node uses for an agent's configured one. Workspaces made before Astra Agent moved to
+/// Astra Cloud still hold its earlier row, a Viorant adapter at Astra's own agent, which no runner has a key
+/// for: it runs as Astra Agent. Every other adapter is used as it is.
+pub fn resolve(adapter: Adapter) -> Adapter {
+    match adapter {
+        Adapter::Viorant { ref endpoint } if viorant::astra_hosted(endpoint) => Adapter::AstraAgent,
+        other => other,
+    }
+}
+
 /// The adapter implementation for a protocol `Adapter` config.
 pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
     match adapter {

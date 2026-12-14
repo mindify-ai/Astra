@@ -517,6 +517,8 @@ configured) the person must be on `pro`, and a relay without Stripe lets everyon
 - **Who sends.** The runner node, for an agent whose adapter is `{type:"astraAgent"}`, with the session of the
   person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `output`, `result`,
   `response`, `text`, `message` or `content`), else those fields of the body, else the body.
+  It does the same for an agent whose adapter is `{type:"viorant"}` at one of Astra's own agents, the row
+  workspaces held before Astra Agent moved to Astra Cloud: no runner node has a run key for that address.
 - **Limits.** One person may have 2 runs going and start 10 a minute. `ASTRA_AGENT_DAILY_RUNS` caps the runs all
   people together start in a UTC day. The counters live in the relay process, one more reason it runs as one
   instance. Tasks and replies pass through and are never logged or stored.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { viorantEndpointProblem } from '../src'
+import { astraHostedEndpoint, viorantEndpointProblem } from '../src'
 
 describe('viorantEndpointProblem (mirrors the runner node check)', () => {
   it('accepts hosts under agents.viorant.io', () => {
@@ -35,5 +35,23 @@ describe('viorantEndpointProblem (mirrors the runner node check)', () => {
     ]) {
       expect(viorantEndpointProblem(bad), bad).not.toBeNull()
     }
+  })
+})
+
+describe('astraHostedEndpoint (mirrors the runner node)', () => {
+  it("is true only for Astra's own agents", () => {
+    for (const yes of [
+      'https://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io',
+      'https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io/',
+      ' https://AGENT-3D956C05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io ',
+    ])
+      expect(astraHostedEndpoint(yes), yes).toBe(true)
+    for (const no of [
+      'https://agent-1234.agents.viorant.io',
+      'http://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io',
+      'https://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io.evil.example',
+      '',
+    ])
+      expect(astraHostedEndpoint(no), no).toBe(false)
   })
 })

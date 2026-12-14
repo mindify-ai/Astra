@@ -151,3 +151,74 @@ async fn the_check_asks_the_relay_without_running() {
     assert_eq!(err.as_deref(), Some(AGENT_MEMBERS));
     assert_eq!(status, AgentStatus::NotConnected);
 }
+
+/// A workspace made before Astra Agent moved to Astra Cloud still holds its earlier row: a Viorant adapter at
+/// Astra's own agent. The runner has no key for it and needs none: it checks with the relay like Astra Agent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_earlier_viorant_row_runs_on_astra_cloud() {
+    let relay = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/agent"))
+        .and(header("authorization", "Bearer session-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"enabled": true})))
+        .expect(1)
+        .mount(&relay)
+        .await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut state = State::new("ws", "p-owner");
+    state.insert(agent(
+        "a-astra-viorant",
+        Adapter::Viorant {
+            endpoint: "https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io".into(),
+        },
+        CommandPolicy::AskMe,
+    ));
+    let host = TestHost::new(state);
+    // No Viorant run key on this node.
+    let mut config = OrchestratorConfig::new(tmp.path(), Arc::new(MemorySecrets::new()));
+    config.llm_gateway = Some(relay_gateway(&relay.uri()));
+    let orch = Orchestrator::start(host.clone(), config);
+    let c = host.command(
+        &orch,
+        "p-owner",
+        Command::TestAgent {
+            agent_id: "a-astra-viorant".into(),
+        },
+    );
+    wait_for(&host, "result", |_, ops| result_in(ops, &c)).await;
+    let (ok, err) = host.result_of(&c).expect("result");
+    assert!(ok, "{err:?}");
+    assert_eq!(
+        host.state().agents["a-astra-viorant"].status,
+        AgentStatus::Connected
+    );
+}
+
+#[test]
+fn only_astras_own_viorant_agents_move_to_astra_cloud() {
+    use astra_runtime::adapters::resolve;
+    for endpoint in [
+        "https://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io",
+        "https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io/",
+        " https://AGENT-3D956C05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io ",
+    ] {
+        let adapter = Adapter::Viorant {
+            endpoint: endpoint.into(),
+        };
+        assert_eq!(resolve(adapter), Adapter::AstraAgent, "{endpoint}");
+    }
+    // Someone's own Viorant agent stays on their runner node, with their key.
+    for endpoint in [
+        "https://agent-1234.agents.viorant.io",
+        "http://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io",
+        "https://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io.evil.example",
+        "",
+    ] {
+        let adapter = Adapter::Viorant {
+            endpoint: endpoint.into(),
+        };
+        assert_eq!(resolve(adapter.clone()), adapter, "{endpoint}");
+    }
+    let other = Adapter::Opencode { model: None };
+    assert_eq!(resolve(other.clone()), other);
+}
