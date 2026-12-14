@@ -148,10 +148,10 @@ All three settings go together: a plan with only some of them fails.
 
 ## Optional: Astra credit
 
-Astra credit lets the built-in Astra agent work before a person has an API key: the relay sends their Claude
-requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is off unless you
-set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and the Claude
-gateway".
+Astra credit lets Astra Code, the built-in coding agent, work before a person has an API key: the relay sends
+their Claude requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is
+off unless you set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and
+the Claude gateway".
 
 1. Create an Anthropic API key for the relay. It is Astra's own key, never a person's.
 2. Pass it through the environment, not the file, then apply:

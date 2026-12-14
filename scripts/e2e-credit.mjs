@@ -1,7 +1,7 @@
 // End-to-end test of Astra credit, with no mocks other than Anthropic itself:
 //   this script (sync protocol) → astra-server relay → astrad runner → the real OpenCode binary
 //   → the relay's metered Claude gateway → a stand-in for Anthropic in this file.
-// Signs in with a dev token, connects the built-in Astra agent (which has no key, so it runs on Astra credit),
+// Signs in with a dev token, connects Astra Code, the built-in coding agent (which has no key, so it runs on Astra credit),
 // starts a mission on it, waits for the model's reply in the mission thread, then checks that the relay charged
 // exactly what the price list says for the token counts the stand-in reported, and that only the relay's own
 // key ever reached the provider.
@@ -484,7 +484,7 @@ async function main(tmp, opencode) {
         entity: {
           kind: 'agent',
           id: AGENT,
-          name: 'Astra agent',
+          name: 'Astra Code',
           vendor: 'MINDIFY AI',
           category: 'codingAgent',
           transport: 'Built in · runs on OpenCode',

@@ -32,10 +32,11 @@ Value types:
 - `Adapter` =
   `{type:"acp", command, args: string[]}` |
   `{type:"langgraph", endpoint, graph}` |
-  `{type:"viorant", endpoint}` (the run key stays on the runner node as secret `viorant_run_key`) |
+  `{type:"viorant", endpoint}` (Astra Agent and other agents hosted on Viorant: each turn is `POST {endpoint}/v1/run`
+  with `{"inputs":{"task"}}`; the run key stays on the runner node as secret `viorant_run_key`) |
   `{type:"command", command, args: string[]}` |
   `{type:"builtin", provider: auto|cloud|local, model: string|null}` |
-  `{type:"opencode", model: string|null}` (the Astra agent: the runner node runs the OpenCode CLI itself, as an
+  `{type:"opencode", model: string|null}` (Astra Code: the runner node runs the OpenCode CLI itself, as an
   ACP agent, on Astra credit through the relay or on the node's own Anthropic key; `model: null` is the default
   model)
 - `McpTransport` =
@@ -431,7 +432,7 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   every workspace they belong to, and puts it again into the workspace they sign in to. A pushed op that puts,
   patches or deletes a `plan` is refused like an op with the wrong actor (`error` frame, socket closed).
 - **No agent is part of the plan.** Clients no longer connect `a-astra` (now named "Astra local") because of a
-  plan; people connect it on the Connect screen like any other agent. The built-in "Astra agent" is another row,
+  plan; people connect it on the Connect screen like any other agent. The built-in "Astra Code" is another row,
   `a-astra-code`, and a plan does not connect it either: what a member gets for it is a monthly credit allowance
   (see "Credit and the Claude gateway").
 

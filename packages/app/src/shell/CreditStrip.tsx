@@ -40,8 +40,8 @@ export function CreditStrip() {
         {pausedOnly
           ? 'This sync server has given out today’s free credit. Yours is back tomorrow (UTC); your own Anthropic key works now.'
           : member
-            ? `The Astra agent waits for credit.${renews ? ` Your ${monthly} allowance comes back on ${renews}.` : ''} Your own Anthropic key works now.`
-            : `The Astra agent waits for credit. Use your own Anthropic key, or become an ${ASTRA_MEMBER.name} for ${monthly} of credit each month.`}
+            ? `Astra Code waits for credit.${renews ? ` Your ${monthly} allowance comes back on ${renews}.` : ''} Your own Anthropic key works now.`
+            : `Astra Code waits for credit. Use your own Anthropic key, or become an ${ASTRA_MEMBER.name} for ${monthly} of credit each month.`}
       </span>
       <Link to="/setup/agents" className={buttonClass('text', 'sm')}>
         Add your Anthropic key →

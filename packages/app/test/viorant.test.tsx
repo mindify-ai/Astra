@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
 
 const KEY = 'vio-secret-run-key-0000'
-const ENDPOINT = 'https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io'
+const ENDPOINT = 'https://agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io'
 
 /** Records every op the UI submits, to prove the run key never enters one. */
 class RecordingClient extends MockClient {
@@ -16,7 +16,7 @@ class RecordingClient extends MockClient {
   }
 }
 
-describe('the Astra agent on Viorant', () => {
+describe('Astra Agent on Viorant', () => {
   it('prefills the endpoint, saves the run key on this machine only, and connects', async () => {
     const client = new RecordingClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
     const agentSecrets = new MockAgentSecrets()
@@ -30,8 +30,8 @@ describe('the Astra agent on Viorant', () => {
     )
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: 'Astra' }))
-    expect(screen.getByText('VIORANT · HARNESS')).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
+    expect(screen.getByText('MINDIFY AI · HARNESS')).toBeTruthy()
     expect(screen.getByLabelText('Endpoint')).toHaveProperty('value', ENDPOINT)
     const key = screen.getByLabelText('Run key')
     expect(key).toHaveProperty('type', 'password')
@@ -58,7 +58,7 @@ describe('the Astra agent on Viorant', () => {
     render(<AstraApp client={client} platform="mac" history={{ memory: '/setup/agents' }} />)
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('button', { name: 'Astra' }))
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
     expect(screen.queryByLabelText('Run key')).toBeNull()
     expect(screen.getByText(/Set ASTRA_SECRET_VIORANT_RUN_KEY on the runner node/)).toBeTruthy()
 
@@ -79,7 +79,7 @@ describe('the Astra agent on Viorant', () => {
       />,
     )
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Astra' }))
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
     expect(screen.getByLabelText('Run key')).toBeTruthy()
     await user.click(
       within(screen.getByRole('group', { name: 'Runs on' })).getByRole('radio', { name: /build-01/ }),
@@ -100,7 +100,7 @@ describe('the Astra agent on Viorant', () => {
       />,
     )
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Astra' }))
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
     const endpoint = screen.getByLabelText('Endpoint')
     await user.clear(endpoint)
     await user.type(endpoint, 'https://agent-1.agents.viorant.io.evil.com')

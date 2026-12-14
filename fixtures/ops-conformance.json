@@ -854,7 +854,7 @@
       ]
     },
     {
-      "name": "opencode adapter: the Astra agent that runs on OpenCode round-trips; the node connects it",
+      "name": "opencode adapter: Astra Code, the agent that runs on OpenCode, round-trips; the node connects it",
       "initial": [],
       "ops": [
         {
@@ -866,7 +866,7 @@
             "entity": {
               "kind": "agent",
               "id": "a-astra-code",
-              "name": "Astra agent",
+              "name": "Astra Code",
               "vendor": "MINDIFY AI",
               "category": "codingAgent",
               "transport": "Built in · runs on OpenCode",

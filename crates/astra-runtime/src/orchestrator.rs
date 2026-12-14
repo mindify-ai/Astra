@@ -1199,7 +1199,7 @@ impl Orchestrator {
                 } else {
                     // The same allowlist as a run: the endpoint is editable by any member, so never let it
                     // point this node's requests elsewhere. Any HTTP answer from the endpoint's origin means it
-                    // is reachable. Never call `/run` here: that would start (and bill) a run.
+                    // is reachable. Never call `/v1/run` here: that would start (and bill) a run.
                     let hosts = self.inner.config.viorant_hosts;
                     match adapters::viorant::check_endpoint(endpoint, hosts) {
                         Err(e) => Err(e),

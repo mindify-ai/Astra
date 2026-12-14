@@ -600,7 +600,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   )
 }
 
-/** 3 · Connect agents. The built-in Astra agent is the one open when you arrive. */
+/** 3 · Connect agents. Astra Code, the built-in coding agent, is the one open when you arrive. */
 export function Connect() {
   const state = useAstraState()
   const client = useClient()
@@ -630,7 +630,7 @@ export function Connect() {
             <Eyebrow>Agents</Eyebrow>
             <h1 className="m-0 text-title">Connect a vendor or harness</h1>
             <p className="m-0 text-ink-muted">
-              Astra comes with its own agent, and works with any other that runs in a terminal, behind an
+              Astra comes with its own agents, and works with any other that runs in a terminal, behind an
               endpoint or over an open protocol. Each agent keeps its own keys and runs where you put it.
             </p>
           </div>

@@ -1,5 +1,6 @@
-//! Viorant adapter: one `POST {endpoint}/run` with `{"task": <prompt>}` per turn, authorized with the run key
-//! kept on this runner node (secret `viorant_run_key`). The reply becomes message text.
+//! Viorant adapter: one `POST {endpoint}/v1/run` with `{"inputs": {"task": <prompt>}}` per turn, authorized
+//! with the run key kept on this runner node (secret `viorant_run_key`, issued by `vio run-key <agent id>`). The
+//! reply becomes message text.
 //!
 //! The run key is read per turn and only ever goes into the `Authorization` header: never into an op, a log
 //! line or an error.
@@ -81,9 +82,19 @@ pub fn check_endpoint(endpoint: &str, hosts: ViorantHosts) -> Result<reqwest::Ur
     Ok(url)
 }
 
-/// `{endpoint}/run`, keeping any base path.
+/// `{endpoint}/v1/run`, keeping any base path. An endpoint that already ends in `/v1` gets only `/run`.
 fn run_url(endpoint: &reqwest::Url) -> String {
-    format!("{}/run", endpoint.as_str().trim_end_matches('/'))
+    let base = endpoint.as_str().trim_end_matches('/');
+    if base.ends_with("/v1") {
+        format!("{base}/run")
+    } else {
+        format!("{base}/v1/run")
+    }
+}
+
+/// The body of one `/v1/run` call.
+fn run_body(task: &str) -> Value {
+    json!({ "inputs": { "task": task } })
 }
 
 /// An HTTP client that may carry the run key: no redirects (a redirect could take the request elsewhere), and
@@ -108,15 +119,25 @@ const ERROR_BODY_CHARS: usize = 300;
 /// Fields that commonly hold an agent's answer, in order of preference.
 const TEXT_FIELDS: [&str; 6] = ["output", "result", "response", "text", "message", "content"];
 
-/// The text of a `/run` reply: the first string answer field of a JSON body, else the JSON itself, else the
-/// raw body.
+/// The first string answer field of a JSON object.
+fn answer_field(v: &Value) -> Option<String> {
+    TEXT_FIELDS
+        .iter()
+        .find_map(|f| v[*f].as_str().map(str::to_string))
+}
+
+/// The text of a `/v1/run` reply: the run's `outputs` (a string, or its first string answer field), else the
+/// first string answer field of the body, else the JSON itself, else the raw body.
 pub fn reply_text(body: &str) -> String {
     match serde_json::from_str::<Value>(body) {
         Ok(Value::String(s)) => s,
-        Ok(v @ Value::Object(_)) => TEXT_FIELDS
-            .iter()
-            .find_map(|f| v[*f].as_str().map(str::to_string))
-            .unwrap_or_else(|| serde_json::to_string_pretty(&v).unwrap_or_default()),
+        Ok(v @ Value::Object(_)) => match &v["outputs"] {
+            Value::String(s) => Some(s.clone()),
+            o @ Value::Object(_) => answer_field(o),
+            _ => None,
+        }
+        .or_else(|| answer_field(&v))
+        .unwrap_or_else(|| serde_json::to_string_pretty(&v).unwrap_or_default()),
         Ok(v) => serde_json::to_string_pretty(&v).unwrap_or_default(),
         Err(_) => body.to_string(),
     }
@@ -151,7 +172,7 @@ async fn run_task(
         let resp = http
             .post(url)
             .bearer_auth(key)
-            .json(&json!({ "task": task }))
+            .json(&run_body(task))
             .send()
             .await
             .map_err(|e| format!("Viorant run failed: {}", e.without_url()))?;
@@ -252,6 +273,19 @@ mod tests {
         assert_eq!(reply_text(r#"{"a":1}"#), "{\n  \"a\": 1\n}");
         // A non-string answer field falls through to the next, then to the whole document.
         assert_eq!(reply_text(r#"{"output":{"x":1},"message":"m"}"#), "m");
+        // A run's `outputs` come first, as a string or an object with an answer field.
+        assert_eq!(reply_text(r#"{"outputs":"done","status":"ok"}"#), "done");
+        assert_eq!(
+            reply_text(r#"{"run_id":"r1","outputs":{"result":"benchmarked"},"message":"m"}"#),
+            "benchmarked"
+        );
+        // `outputs` with no answer field falls back to the body's own fields.
+        assert_eq!(reply_text(r#"{"outputs":{"n":3},"message":"m"}"#), "m");
+    }
+
+    #[test]
+    fn run_body_wraps_the_task_in_inputs() {
+        assert_eq!(run_body("go"), json!({"inputs": {"task": "go"}}));
     }
 
     #[test]
@@ -314,11 +348,19 @@ mod tests {
         let u = |e: &str| run_url(&check_endpoint(e, ViorantHosts::Viorant).expect("ok"));
         assert_eq!(
             u("https://a.agents.viorant.io"),
-            "https://a.agents.viorant.io/run"
+            "https://a.agents.viorant.io/v1/run"
+        );
+        assert_eq!(
+            u("https://a.agents.viorant.io/"),
+            "https://a.agents.viorant.io/v1/run"
         );
         assert_eq!(
             u("https://a.agents.viorant.io/v1/"),
             "https://a.agents.viorant.io/v1/run"
+        );
+        assert_eq!(
+            u("https://a.agents.viorant.io/base"),
+            "https://a.agents.viorant.io/base/v1/run"
         );
     }
 }

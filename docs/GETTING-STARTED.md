@@ -7,8 +7,8 @@ them, on any device, because they are read from your workspace rather than from 
 
 ## Before you start
 
-- **Desktop app** (macOS, Windows, Linux): agents run on your machine and your keys stay there. It includes the
-  Astra agent, a coding agent that runs on OpenCode, so a first mission needs nothing else installed. Install the
+- **Desktop app** (macOS, Windows, Linux): agents run on your machine and your keys stay there. It includes
+  Astra Code, a coding agent that runs on OpenCode, so a first mission needs nothing else installed. Install the
   app, or run it from source with `pnpm --filter @astra/desktop app:dev`.
 - **Web app**: with no relay configured (`pnpm dev`), it opens a demo workspace in your browser, so you can try
   everything without connecting anything. Signed in to a relay, agents run on a runner node (the desktop app or
@@ -18,16 +18,16 @@ them, on any device, because they are read from your workspace rather than from 
 
 ## First launch: with an account, or without
 
-The Astra agent works on Claude, and that has to be paid for. In the desktop app, Welcome gives you two ways to
+Astra Code works on Claude, and that has to be paid for. In the desktop app, Welcome gives you two ways to
 start:
 
 - **Start free** signs you in with an Astra account, in your browser. The account comes with US$5 of Claude
   credit for the built-in agent, once, and no card is asked for. When you finish, the app reopens signed in.
-- **Open a local folder** works without an account. The Astra agent then needs your own Anthropic API key (see
+- **Open a local folder** works without an account. Astra Code then needs your own Anthropic API key (see
   step 2), or you connect another agent you already use, such as Claude Code or Codex.
 
-With an account, the short way to a first mission is: **Start free**, then **Open a local folder**, wait for the
-Astra agent to connect itself, type a goal on Home and press **Start mission**. Steps 1 to 3 below go through it.
+With an account, the short way to a first mission is: **Start free**, then **Open a local folder**, wait for
+Astra Code to connect itself, type a goal on Home and press **Start mission**. Steps 1 to 3 below go through it.
 
 A free account does not sync: your work stays on this device. Syncing between devices, remote access and
 monitoring are part of Astra Member (US$10 a month). Members also get US$5 of credit each calendar month; it is
@@ -45,18 +45,18 @@ the machine that runs it.
 
 ## 2. Connect an agent
 
-In the desktop app the first agent needs no setup: once a folder is open, the built-in Astra agent connects
-itself, as long as something can pay for it. What pays is decided on the machine that runs it, each time the
-agent starts:
+In the desktop app the first agent needs no setup: once a folder is open, Astra Code, the built-in coding agent,
+connects itself, as long as something can pay for it. What pays is decided on the machine that runs it, each time
+the agent starts:
 
 - **Your own Anthropic API key**, if one is saved on that machine. To save one, open **Connect agents**, choose
-  **Astra agent** and type it under **Your Anthropic API key**. It is kept in that machine's keychain, the agent
+  **Astra Code** and type it under **Your Anthropic API key**. It is kept in that machine's keychain, the agent
   talks straight to Anthropic with it, and Astra credit is not used.
 - **Astra credit** otherwise, if you are signed in. The agent's requests then go through the sync server, which
   counts their cost against your balance at Anthropic's list price.
 
 With neither, the agent cannot start, and Astra opens **Connect agents** instead, where you add a key or pick
-another agent. The Astra agent uses Claude Sonnet 5.5 unless you choose Opus 5.5 or Haiku 5.5 in its setup there.
+another agent. Astra Code uses Claude Sonnet 5.5 unless you choose Opus 5.5 or Haiku 5.5 in its setup there.
 When the credit runs out the agent says "Astra credit is used up. Add your own Anthropic key in Connect, or become
 an Astra Member." Settings shows your balance under Membership, on the web app and phones too. Prices and limits
 are in [PROTOCOL.md](PROTOCOL.md), "Credit and the Claude gateway".
@@ -131,8 +131,9 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 | Steer          | Message agents mid-mission to change course without starting over.                                                |
 | Needs you      | Approvals and choices waiting on you, on every device.                                                            |
 | Runner node    | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
-| Astra agent    | The coding agent built into the desktop app. It runs on OpenCode, with Claude.                                    |
-| Astra credit   | Claude usage for the Astra agent, paid by Astra: US$5 once with an account, and US$5 a month for Astra Members.   |
+| Astra Code     | The coding agent built into the desktop app. It runs on OpenCode, with Claude.                                    |
+| Astra Agent    | Astra's hosted agent on Viorant. Connect it with a Viorant run key (`vio run-key <agent id>`).                    |
+| Astra credit   | Claude usage for Astra Code, paid by Astra: US$5 once with an account, and US$5 a month for Astra Members.        |
 | Relay          | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |
 
 ## Shortcuts
@@ -146,7 +147,7 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 
 ## Next
 
-- Add a server as a runner node: see _Full stack locally_ in the [README](../README.md). For the Astra agent
+- Add a server as a runner node: see _Full stack locally_ in the [README](../README.md). For Astra Code
   there, install OpenCode on the server and see "Astra credit" in [CONFIGURATION.md](CONFIGURATION.md).
 - Host the relay and web app yourself: [DEPLOY-GCP.md](DEPLOY-GCP.md).
 - How it all works: [ARCHITECTURE.md](ARCHITECTURE.md).
