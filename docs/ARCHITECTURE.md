@@ -57,8 +57,12 @@ connects the agent with its own keys. A mission runs on the node of its first en
 remote-SSH extension does (`crates/astra-remote`, the _Remote hosts_ screen). Pick a `Host` from `~/.ssh/config`
 or add `user@host[:port]`. The app then uses the system `ssh` (`BatchMode=yes`, with your keys and agent, and it
 never asks for a password) to start the host's `astrad` and keep it connected, reconnecting after a dropped link.
-`astrad` must already be installed on the host; if it isn't, the screen says what OS the host runs and how to
-install it. Hosts are also reachable from anywhere: in the command palette (⌘K / Ctrl+K), type _ssh_ to
+A host without `astrad` says so, and _Install astrad_ builds it there: Astra installs Rust when the host has
+none and runs `cargo install` from Astra's public source, in your home directory on the host and never as root
+(about ten minutes on a small machine). The build is detached and polled with short `ssh` runs, so a dropped
+link does not lose it, and the host connects once it is done. The same command is shown to run by hand. A host
+that refuses your key (`Permission denied`) shows the `ssh-copy-id` command that puts the key on it, since
+Astra never types a password. Hosts are also reachable from anywhere: in the command palette (⌘K / Ctrl+K), type _ssh_ to
 connect, switch, disconnect or stop `astrad` on a host, or `ssh user@host[:port]` to add one and connect. While a
 host is connected, connecting or failed, the header shows its status; clicking it opens the palette on those
 commands.
@@ -105,7 +109,14 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
   _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
   key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
-  saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+  saved, and a key that later changes is still refused. A rented machine starts without `astrad`, so _Attach_
+  installs it there first when it is missing (as _Install astrad_ does on any host) and says so while it builds.
+- **SSH key.** A provider puts your SSH public key on the machine, and it is the only way Astra signs in. A
+  computer with no key in `~/.ssh` is told so on the screen before anything is rented, and _Create SSH key_
+  makes `~/.ssh/id_ed25519` with the system `ssh-keygen` (no passphrase; a key that exists is never replaced).
+  A machine that was rented without the key, or outside Astra, refuses the sign-in: the machine's row and the
+  desktop viewer then show the `ssh-copy-id` command that puts the key on it with the machine's password, and
+  for Glows.AI a link to its page on where that password is shown.
 - **Desktop.** A running machine's _Desktop_ opens its streamed desktop inside the app (`/gpu/desktop`): the
   Selkies web client the machine serves, NVENC video at up to 240 fps over WebSockets, in a frame that takes the
   keyboard, mouse, pointer lock, gamepads and the clipboard but never the app's origin. The desktop app reaches it

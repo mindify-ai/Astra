@@ -4,47 +4,50 @@ import {
   type SshHostEntry,
   type SshState,
   type SshStatus,
+  sshDenied,
   validDestination,
 } from '@astra/client'
 import { Button, cx, Eyebrow, Field, Spec, SpecStatus, Status, TextInput } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { useAstraState, useClient, useHost, usePlatform } from '../context'
+import { useAstraState, useClient, usePlatform } from '../context'
 import { personName, platformLabel } from '../select'
 import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
+import { CommandWell, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { paletteShortcut } from '../shell/CommandPalette'
 
-/** The install hint for a host without astrad: the command in a code well, with COPY when the host can. */
-function InstallHint({ status }: { status: SshStatus }) {
-  const host = useHost()
-  const [copied, setCopied] = useState(false)
+/** How long building astrad takes, said wherever an install is offered or running. */
+export const INSTALL_TIME = 'It builds on the host, which takes about ten minutes the first time.'
+
+/**
+ * For a host without astrad: INSTALL ASTRAD, which builds it there and then connects, and the command to do
+ * the same by hand. When an install was tried and failed, why comes first.
+ */
+function InstallHint({ ssh, status }: { ssh: SshApi; status: SshStatus }) {
   const command = astradInstallCommand(status.missing)
+  const a = status.alias
+  const failed = status.detail && status.detail !== `astrad is not installed on ${a}` ? status.detail : null
   return (
     <div className="flex flex-col gap-2">
+      {failed ? <p className="m-0 text-danger">{failed}</p> : null}
       <p className="m-0 text-ink-muted">
-        astrad is not installed on {status.alias}. Install it there, then connect again:
+        astrad is not installed on {a}. Astra can install it for you, in your home directory there.{' '}
+        {INSTALL_TIME}
       </p>
-      <div className="flex items-center gap-3 border border-line bg-surface-sunken py-1 pr-3 pl-3">
-        <code className="min-w-0 grow overflow-x-auto py-1 font-mono text-code whitespace-nowrap">
-          {command}
-        </code>
-        {host.copy ? (
-          <Button
-            variant="text"
-            size="sm"
-            aria-label={`Copy the install command for ${status.alias}`}
-            onClick={() =>
-              void host.copy?.(command).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              )
-            }
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-        ) : null}
+      <div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!!ssh.busy[a]}
+          aria-label={`Install astrad on ${a}`}
+          onClick={() => ssh.connect(a, { install: true })}
+        >
+          {failed ? 'Try the install again' : 'Install astrad'}
+        </Button>
       </div>
+      <p className="m-0 text-ink-muted">Or install it there yourself, then connect again:</p>
+      <CommandWell command={command} what={`the install command for ${a}`} />
     </div>
   )
 }
@@ -171,8 +174,14 @@ function HostRow({
       {status.state === 'connecting' || status.state === 'starting' ? (
         <Steps alias={a} state={status.state} />
       ) : null}
+      {status.state === 'installing' ? <p className="m-0 text-ink-muted">{INSTALL_TIME}</p> : null}
       {status.missing ? (
-        <InstallHint status={status} />
+        <InstallHint ssh={ssh} status={status} />
+      ) : status.state === 'error' && sshDenied(status.detail) ? (
+        <>
+          <p className="m-0 text-danger">{status.detail}</p>
+          <SshDeniedHelp destination={a} />
+        </>
       ) : status.detail ? (
         <p className={status.state === 'error' ? 'm-0 text-danger' : 'm-0 text-ink-muted'}>{status.detail}</p>
       ) : null}

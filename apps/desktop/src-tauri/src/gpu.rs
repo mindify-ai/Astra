@@ -103,6 +103,39 @@ fn public_key(app: &AppHandle) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// A path as the screen shows it: under `~` when it is in your home directory.
+fn shown(home: &std::path::Path, path: &std::path::Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) => format!("~/{}", rest.display()).replace('\\', "/"),
+        Err(_) => path.display().to_string(),
+    }
+}
+
+/// Where your SSH public key is (`~/.ssh/id_ed25519.pub`), or `None` when this machine has none: then a
+/// rented machine could not be signed in to, and the screen offers to create one.
+#[tauri::command]
+pub fn gpu_ssh_key(app: AppHandle) -> Result<Option<String>, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    Ok(astra_gpu::public_key(&home)
+        .ok()
+        .map(|(path, _)| shown(&home, &path)))
+}
+
+/// Creates `~/.ssh/id_ed25519` (no passphrase) when you have no SSH key, and says where its public half is.
+/// A key that is already there is never replaced.
+#[tauri::command]
+pub async fn gpu_ssh_key_create(app: AppHandle) -> Result<String, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let (path, _) = tauri::async_runtime::spawn_blocking({
+        let home = home.clone();
+        move || astra_gpu::create_key(&home)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(shown(&home, &path))
+}
+
 /// This machine's user name, which Google Cloud makes the machine's user too.
 fn local_user() -> String {
     std::env::var("USER")

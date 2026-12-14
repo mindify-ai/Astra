@@ -6,6 +6,7 @@ import {
   type GpuProvider,
   gpuDesktopRoutes,
   gpuProviderInfo,
+  sshDenied,
 } from '@astra/client'
 import {
   ArrowLeftIcon,
@@ -22,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useHost } from '../context'
 import { sandboxFor } from '../shared/browser'
 import { allInstances, type GpuApi, type Load, useGpu } from '../shared/gpu'
+import { SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { gpuLabel, Toggles } from './Gpu'
 
@@ -281,6 +283,7 @@ function Notice({
 }) {
   let text: string
   let retry = false
+  let denied: string | null = null
   if (!instance) text = 'This machine is not among your machines. It may have been terminated.'
   else if (instance.state !== 'running')
     text = 'The machine is not running. Its desktop opens here once it is, and has an address.'
@@ -288,14 +291,16 @@ function Notice({
   else if (tunnel.kind === 'error') {
     text = tunnel.message
     retry = true
+    if (route.kind === 'tunnel' && sshDenied(tunnel.message)) denied = route.destination
   } else if (tunnel.kind === 'ready' && !tunnel.value.ready) {
-    text = `The tunnel is open, but nothing answers on port ${DESKTOP_PORT} yet. A new machine takes a minute or two to start its desktop; the Astra game-dev image serves it there.`
+    text = `The tunnel is open, but nothing answers on port ${DESKTOP_PORT} yet. A new machine takes a minute or two to start its desktop. A machine only has one if its image serves it there: the Astra game-dev image does, an ordinary CUDA image does not.`
     retry = true
   } else text = 'Opening an SSH tunnel to the machine.'
   return (
     <div className="absolute inset-0 flex items-center justify-center p-8">
-      <div className="flex max-w-[520px] flex-col items-start gap-4 border border-line bg-surface p-6">
-        <p className="m-0">{text}</p>
+      <div className="flex max-w-[720px] flex-col items-start gap-4 border border-line bg-surface p-6">
+        <p className={denied ? 'm-0 text-danger' : 'm-0'}>{text}</p>
+        {denied && instance ? <SshDeniedHelp destination={denied} provider={instance.provider} /> : null}
         {retry ? (
           <Button variant="outline" size="sm" onClick={onRetry}>
             Try again

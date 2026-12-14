@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { MockSshHost, type SshStatus, sshNodeId, validDestination } from '../src/ssh'
+import {
+  ASTRAD_SOURCE,
+  astradInstallCommand,
+  MockSshHost,
+  type SshStatus,
+  sshDenied,
+  sshKeyCopyCommand,
+  sshNodeId,
+  validDestination,
+} from '../src/ssh'
 
 describe('validDestination', () => {
   it.each(['host', 'me@host', 'me@host:2222', 'me@[::1]:22', ' me@build.example.com '])('accepts %s', (d) => {
@@ -56,6 +65,54 @@ describe('MockSshHost', () => {
     const byAlias = Object.fromEntries((await ssh.statuses()).map((s) => [s.alias, s]))
     expect(byAlias['bare-1']).toMatchObject({ state: 'error', missing: { os: 'linux', arch: 'x86_64' } })
     expect(byAlias['down-1']).toMatchObject({ state: 'error', missing: null })
+  })
+
+  it('installs astrad on a host without it when asked, then connects', async () => {
+    const ssh = new MockSshHost(false)
+    const seen: string[] = []
+    ssh.subscribe((s) => seen.push(s.detail ? `${s.state}: ${s.detail}` : s.state))
+    await ssh.connect('bare-1', { install: true })
+    expect(seen).toEqual([
+      'connecting',
+      'starting',
+      'installing',
+      'installing: Compiling astrad v0.2.6',
+      'starting',
+      'connected',
+    ])
+    // It stays installed: the next plain connect goes straight through.
+    await ssh.disconnect('bare-1', false)
+    await ssh.connect('bare-1')
+    expect((await ssh.statuses())[0]).toMatchObject({ alias: 'bare-1', state: 'connected' })
+    expect(ssh.calls).toEqual(['connect bare-1 install', 'disconnect bare-1', 'connect bare-1'])
+  })
+
+  it('reports a host that refuses your key, and says how to put the key on it', async () => {
+    const ssh = new MockSshHost(false)
+    await ssh.connect('glows@locked-1:24324')
+    const [status] = await ssh.statuses()
+    expect(status).toMatchObject({ state: 'error', missing: null })
+    expect(sshDenied(status?.detail)).toBe(true)
+    expect(sshDenied('ssh: Could not resolve hostname x')).toBe(false)
+    expect(sshDenied(null)).toBe(false)
+
+    expect(sshKeyCopyCommand('glows@tw-07.access.example:24324')).toBe(
+      'ssh-copy-id -p 24324 glows@tw-07.access.example',
+    )
+    expect(sshKeyCopyCommand(' me@box ')).toBe('ssh-copy-id me@box')
+    expect(sshKeyCopyCommand('build-box')).toBe('ssh-copy-id build-box')
+    expect(sshKeyCopyCommand('me@[fe80::1]:2222')).toBe('ssh-copy-id -p 2222 me@fe80::1')
+    expect(sshKeyCopyCommand('me@box:2222', true)).toBe(
+      'type $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh -p 2222 me@box "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"',
+    )
+    expect(sshKeyCopyCommand('-oProxyCommand=x')).toBeNull()
+  })
+
+  it('the manual install command works on a machine with no Rust', () => {
+    const command = astradInstallCommand(null)
+    expect(command).toContain('https://sh.rustup.rs')
+    expect(command).toContain(`cargo install --locked --git ${ASTRAD_SOURCE} astrad`)
+    expect(command).not.toContain('sudo')
   })
 
   it('adds and removes saved hosts, and rejects bad destinations', async () => {

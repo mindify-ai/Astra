@@ -1,4 +1,11 @@
-import type { SshAddOptions, SshHost, SshHostEntry, SshState, SshStatus } from '@astra/client'
+import type {
+  SshAddOptions,
+  SshConnectOptions,
+  SshHost,
+  SshHostEntry,
+  SshState,
+  SshStatus,
+} from '@astra/client'
 import type { Tone } from '@astra/ui'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
@@ -6,13 +13,15 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 export const sshStateLabel: Record<SshState, { tone: Tone; label: string }> = {
   idle: { tone: 'idle', label: 'Not connected' },
   connecting: { tone: 'working', label: 'Connecting' },
+  installing: { tone: 'working', label: 'Installing astrad' },
   starting: { tone: 'working', label: 'Starting astrad' },
   connected: { tone: 'success', label: 'Connected' },
   error: { tone: 'danger', label: 'Error' },
 }
 
 /** Connected, or on the way there: the host has a session to disconnect. */
-export const sshLive = (s: SshState) => s === 'connecting' || s === 'starting' || s === 'connected'
+export const sshLive = (s: SshState) =>
+  s === 'connecting' || s === 'installing' || s === 'starting' || s === 'connected'
 
 export const sshIdle = (alias: string): SshStatus => ({ alias, state: 'idle', detail: null, missing: null })
 
@@ -34,13 +43,14 @@ export interface SshApi {
   statuses: Readonly<Record<string, SshStatus>>
   /** Aliases with a call in flight. */
   busy: Readonly<Record<string, true>>
-  connect: (alias: string) => void
+  /** `install`: a host without astrad gets it built there first, then connects. */
+  connect: (alias: string, options?: SshConnectOptions) => void
   disconnect: (alias: string, stopRemote: boolean) => void
   remove: (alias: string) => void
   /** Saves a destination and reloads the hosts; rejects with the shell's message. */
   add: (destination: string) => Promise<SshHostEntry>
   /** Saves a destination, then connects to it; a failure shows as that host's error. */
-  addAndConnect: (destination: string, options?: SshAddOptions) => void
+  addAndConnect: (destination: string, options?: SshAddOptions & SshConnectOptions) => void
   refresh: () => Promise<void>
 }
 
@@ -122,7 +132,7 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
       hosts: load.kind === 'ready' ? load.hosts : NO_HOSTS,
       statuses,
       busy,
-      connect: (alias) => run(alias, () => ssh.connect(alias)),
+      connect: (alias, options) => run(alias, () => ssh.connect(alias, options)),
       disconnect: (alias, stopRemote) => run(alias, () => ssh.disconnect(alias, stopRemote)),
       remove: (alias) => run(alias, () => ssh.remove(alias), true),
       add: async (destination) => {
@@ -134,7 +144,7 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
         run(destination, async () => {
           const entry = await ssh.add(destination, options)
           await refresh()
-          await ssh.connect(entry.alias)
+          await ssh.connect(entry.alias, options)
         }),
       refresh,
     }
