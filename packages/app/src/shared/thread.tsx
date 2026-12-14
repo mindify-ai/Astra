@@ -1,4 +1,4 @@
-import { type Approval, approve, type Message, type State } from '@astra/client'
+import { type Approval, approve, type Message, runEvents, type State } from '@astra/client'
 import {
   AgentGlyph,
   ArrowRightIcon,
@@ -11,6 +11,7 @@ import {
   Spec,
   Status,
 } from '@astra/ui'
+import { useMemo } from 'react'
 import { useAstraState, useClient } from '../context'
 import { agentOf, agentStatus, canApprove, hhmm, personName, roleLetter, roleName } from '../select'
 
@@ -137,6 +138,13 @@ export function MessageItem({
   dense?: boolean
 }) {
   const s = useAstraState()
+  // A hosted agent's run that reached the thread as its event stream reads as its answer and its tool calls.
+  const run = useMemo(
+    () => (message.author.type === 'agent' ? runEvents(message.body) : null),
+    [message.author.type, message.body],
+  )
+  const body = run ? run.text : message.body
+  const log = run && message.log.length === 0 ? run.log : message.log
   const mobile = variant !== 'desktop'
   const time = hhmm(message.at)
   let avatar: React.ReactNode
@@ -183,7 +191,7 @@ export function MessageItem({
           <Spec>{meta}</Spec>
           {status}
         </div>
-        {message.body ? <Markdown>{message.body}</Markdown> : null}
+        {body ? <Markdown>{body}</Markdown> : null}
         {message.plan.length > 0 ? (
           <ul className="m-0 mt-1 list-none p-0 text-ink-muted">
             {message.plan.map((step) => (
@@ -203,10 +211,10 @@ export function MessageItem({
             ))}
           </ul>
         ) : null}
-        {message.log.length > 0 ? (
+        {log.length > 0 ? (
           <LogWell
             key={outputOpen ? 'open' : 'folded'}
-            lines={message.log}
+            lines={log}
             compact={mobile || dense}
             collapsible
             defaultOpen={outputOpen}

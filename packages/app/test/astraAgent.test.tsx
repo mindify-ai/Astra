@@ -12,7 +12,50 @@ class RecordingClient extends MockClient {
   }
 }
 
+/** A run as the hosted agent reports it: one JSON event a line. */
+const runStream = [
+  { kind: 'memory.loaded', ts: 1, docs: [{ id: 'd1', name: 'rsi-state', layer: 'seed' }], count: 1 },
+  { kind: 'run.started', ts: 2, agent_id: 'a-1' },
+  { kind: 'task.tool_call', ts: 3, task_index: 0, tool_name: 'huggingface-co__hf_whoami', arg_shape: '{}' },
+  { kind: 'task.tool_result', ts: 4, task_index: 0, tool_name: 'huggingface-co__hf_whoami', ok: true },
+  { kind: 'task.tool_call', ts: 5, task_index: 0, tool_name: 'huggingface-co__hf_fs', arg_shape: '{}' },
+  {
+    kind: 'task.tool_result',
+    ts: 6,
+    task_index: 0,
+    tool_name: 'huggingface-co__hf_fs',
+    ok: false,
+    reason: 'ToolError',
+  },
+  {
+    kind: 'run.completed',
+    ts: 7,
+    final_output: '### Execution plan\n\n1. Add `llms.txt` at the root\n2. Update `robots.txt`',
+    total_duration_ms: 36455,
+  },
+]
+  .map((e) => JSON.stringify(e))
+  .join('\n')
+
 describe('Astra Agent on Astra Cloud', () => {
+  it('shows a run that reached the thread as events as its answer and its tool calls', async () => {
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'message' && e.id === 'msg-014-2' ? { ...e, body: runStream, plan: [], log: [] } : e,
+      ),
+    }
+    const client = new MockClient({ seed, latency: 0 })
+    render(<AstraApp client={client} platform="mac" history={{ memory: '/missions/m-014' }} />)
+    expect(await screen.findByRole('heading', { name: 'Execution plan' })).toBeTruthy()
+    expect(screen.getByText('llms.txt')).toBeTruthy()
+    expect(screen.queryByText(/run\.started|final_output|arg_shape/)).toBeNull()
+    const main = document.body.textContent ?? ''
+    expect(main).toContain('call    hf_whoami (huggingface-co)')
+    expect(main).toContain('failed  hf_fs (huggingface-co): ToolError')
+    expect(main).toContain('memory  rsi-state')
+  })
+
   it('has nothing to set up: no address, no run key, and none in any op', async () => {
     const client = new RecordingClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
     const agentSecrets = new MockAgentSecrets()

@@ -1,4 +1,4 @@
-import { type RaceResult, splitSimulations } from '@astra/client'
+import { type RaceResult, replyText, splitSimulations } from '@astra/client'
 import {
   AgentGlyph,
   Avatar,
@@ -175,7 +175,7 @@ export function Review({ missionId }: { missionId: string }) {
                   {verdict.agent?.name} · {hhmm(verdict.message.at)}
                 </Spec>
               </div>
-              <Markdown className="max-w-[760px]">{verdict.message.body}</Markdown>
+              <Markdown className="max-w-[760px]">{replyText(verdict.message.body)}</Markdown>
             </div>
           </section>
         ) : null}

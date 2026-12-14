@@ -1,0 +1,63 @@
+{
+  "about": "A hosted agent's /run reply read as run events. The runner node (crates/astra-runtime/src/adapters/viorant.rs, run_events) and the clients (packages/client/src/agentReply.ts, runEvents) must agree. reply is null when the body is not a run event stream.",
+  "cases": [
+    {
+      "name": "a run: its final output is the answer, its tool calls are the log",
+      "body": "{\"kind\":\"memory.loaded\",\"ts\":1797231234593,\"docs\":[{\"id\":\"01M9\",\"name\":\"rsi-state\",\"layer\":\"seed\"}],\"count\":1}\n{\"kind\":\"run.started\",\"ts\":1797231255476,\"agent_id\":\"61335713\"}\n{\"kind\":\"task.started\",\"ts\":1797231255495,\"task_index\":0,\"skill_id\":\"01M9\"}\n{\"kind\":\"task.tool_call\",\"ts\":1797231261065,\"task_index\":0,\"tool_name\":\"huggingface-co__hf_whoami\",\"arg_shape\":\"{}\"}\n{\"kind\":\"task.tool_result\",\"ts\":1797231261349,\"task_index\":0,\"tool_name\":\"huggingface-co__hf_whoami\",\"ok\":true,\"duration_ms\":283}\n{\"kind\":\"task.tool_call\",\"ts\":1797231271324,\"task_index\":0,\"tool_name\":\"huggingface-co__hf_fs\",\"arg_shape\":\"{operations:unknown}\"}\n{\"kind\":\"task.tool_result\",\"ts\":1797231271575,\"task_index\":0,\"tool_name\":\"huggingface-co__hf_fs\",\"ok\":false,\"duration_ms\":250,\"reason\":\"ToolError\"}\n{\"kind\":\"task.completed\",\"ts\":1797231291926,\"task_index\":0,\"duration_ms\":36431}\n{\"kind\":\"run.completed\",\"ts\":1797231291931,\"final_output\":\"### Plan\\n\\n1. Add `llms.txt`\\n2. Update `robots.txt`\",\"total_duration_ms\":36455}\n",
+      "reply": {
+        "text": "### Plan\n\n1. Add `llms.txt`\n2. Update `robots.txt`",
+        "log": [
+          { "verb": "memory", "target": "rsi-state" },
+          { "verb": "call", "target": "hf_whoami (huggingface-co)" },
+          { "verb": "call", "target": "hf_fs (huggingface-co)" },
+          { "verb": "failed", "target": "hf_fs (huggingface-co): ToolError" }
+        ]
+      }
+    },
+    {
+      "name": "events on one line, separated by spaces or by nothing",
+      "body": "{\"kind\":\"run.started\"} {\"kind\":\"task.tool_call\",\"tool_name\":\"search\"}{\"kind\":\"run.completed\",\"final_output\":\"Done.\"}",
+      "reply": { "text": "Done.", "log": [{ "verb": "call", "target": "search" }] }
+    },
+    {
+      "name": "braces and quotes inside strings do not split an event",
+      "body": "{\"kind\":\"run.started\",\"note\":\"} {\\\"kind\\\":\"}\n{\"kind\":\"run.completed\",\"final_output\":\"Use {a: 1} and \\\"b\\\" \\\\\"}",
+      "reply": { "text": "Use {a: 1} and \"b\" \\", "log": [] }
+    },
+    {
+      "name": "the last final output wins",
+      "body": "{\"kind\":\"task.completed\",\"final_output\":\"first\"}\n{\"kind\":\"run.completed\",\"final_output\":\"second\"}",
+      "reply": { "text": "second", "log": [] }
+    },
+    {
+      "name": "a run with no final output says so",
+      "body": "{\"kind\":\"run.started\"}\n{\"kind\":\"task.tool_call\",\"tool_name\":\"a__b__c\"}\n{\"kind\":\"task.tool_result\",\"tool_name\":\"a__b__c\",\"ok\":false}\n{\"kind\":\"run.completed\",\"final_output\":\"  \"}",
+      "reply": {
+        "text": "The run ended without an answer.",
+        "log": [{ "verb": "call", "target": "b__c (a)" }, { "verb": "failed", "target": "b__c (a)" }]
+      }
+    },
+    {
+      "name": "events that carry nothing to show add no log line",
+      "body": "{\"kind\":\"memory.loaded\",\"docs\":[],\"count\":0}\n{\"kind\":\"memory.loaded\",\"docs\":[{\"name\":\"a\"},{\"id\":\"x\"},{\"name\":\"b\"}]}\n{\"kind\":\"task.tool_call\"}\n{\"kind\":\"task.tool_result\",\"ok\":false}\n{\"kind\":\"run.completed\",\"final_output\":\"ok\"}",
+      "reply": { "text": "ok", "log": [{ "verb": "memory", "target": "a, b" }] }
+    },
+    {
+      "name": "one object is a document, not a stream",
+      "body": "{\"kind\":\"run.completed\",\"final_output\":\"x\"}",
+      "reply": null
+    },
+    { "name": "plain words", "body": "The limiter is in src/limiter.", "reply": null },
+    { "name": "words that start with a brace", "body": "{a: 1} is not JSON\n{b: 2}", "reply": null },
+    { "name": "objects without a kind", "body": "{\"a\":1}\n{\"b\":2}", "reply": null },
+    { "name": "a kind that is not a string", "body": "{\"kind\":\"a\"}\n{\"kind\":2}", "reply": null },
+    {
+      "name": "words after the events",
+      "body": "{\"kind\":\"a\"}\n{\"kind\":\"b\"}\nand then",
+      "reply": null
+    },
+    { "name": "an event cut short", "body": "{\"kind\":\"a\"}\n{\"kind\":\"b\"", "reply": null },
+    { "name": "an array of events", "body": "[{\"kind\":\"a\"},{\"kind\":\"b\"}]", "reply": null },
+    { "name": "nothing", "body": "", "reply": null }
+  ]
+}

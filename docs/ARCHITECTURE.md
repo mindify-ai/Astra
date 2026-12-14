@@ -217,12 +217,13 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
     (`ASTRA_VIORANT_RUN_KEY`). Neither is in the agent entity, a client or a runner node. Each turn the runner sends
     `{"task"}` to `POST /v1/agent/run` on the relay it is signed in to, with its session; the relay checks that the
     person is an Astra Member (the free trial included) and passes the agent's reply back
-    (`adapters/astra_agent.rs`). The agent check asks `GET /v1/agent` and starts no run.
+    (`adapters/astra_agent.rs`). The reply is the run's event stream: its final output becomes the message and its
+    tool calls the message's log. The agent check asks `GET /v1/agent` and starts no run.
     A workspace made before this still holds the earlier built-in row, a Viorant adapter at Astra's own agent.
     No runner node has a key for that address, so the runner runs such a row as Astra Agent (`resolve` in
     `adapters/mod.rs`), and the Connect screen shows it as Astra Agent and saves it that way when it is connected again.
   - **Viorant**: your own agents hosted on Viorant (the catalog's _Viorant agent_). Each turn is one `POST {endpoint}/run` with `{"task"}` and a bearer run key. The reply's `outputs` (a string, or its `output`/`result`/… field)
-    becomes the agent's message. The key, issued with `vio run-key <agent id>`, is the runner node's secret
+    becomes the agent's message; a run event stream is read as for Astra Agent. The key, issued with `vio run-key <agent id>`, is the runner node's secret
     `viorant_run_key`: typed on the Connect screen it goes to the desktop app's keychain, and `astrad` reads
     `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent check needs the key and reaches the endpoint without starting a run.
     Any workspace member can edit the endpoint, so the runner treats it as untrusted: both a run and the check
