@@ -90,6 +90,12 @@ fn refusal(e: &tungstenite::Error) -> Refusal {
                 401 => Refusal::Unauthorized,
                 403 if body.contains("proRequired") => Refusal::ProRequired,
                 404 if body.contains("hostOffline") => Refusal::HostOffline,
+                // The relay's own 404s carry a code (`hostOffline`, `noSession`). A bare one came from something
+                // else answering at this address: a web host, a proxy, or a relay without remote access.
+                404 => Refusal::Other(
+                    "the sync server answered 404: that address does not serve remote access (check the sync server address in Settings, or sign in again)"
+                        .into(),
+                ),
                 s => Refusal::Other(format!("the sync server answered {s}")),
             }
         }
@@ -353,6 +359,36 @@ mod tests {
             "ws://10.0.0.2:8080"
         );
         assert_eq!(ws_base("sync.astra.dev"), "wss://sync.astra.dev");
+    }
+
+    fn http_error(status: u16, body: &str) -> tungstenite::Error {
+        let resp = tungstenite::http::Response::builder()
+            .status(status)
+            .body(Some(body.as_bytes().to_vec()))
+            .expect("response");
+        tungstenite::Error::Http(Box::new(resp))
+    }
+
+    #[test]
+    fn refusals_are_read_from_the_relays_answer() {
+        assert_eq!(refusal(&http_error(401, "")), Refusal::Unauthorized);
+        assert_eq!(
+            refusal(&http_error(403, r#"{"error":"proRequired"}"#)),
+            Refusal::ProRequired
+        );
+        assert_eq!(
+            refusal(&http_error(404, r#"{"error":"hostOffline"}"#)),
+            Refusal::HostOffline
+        );
+        // A 404 with no relay code is not the relay: say where to look.
+        match refusal(&http_error(404, "<html>Not found</html>")) {
+            Refusal::Other(why) => assert!(why.contains("sync server address"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            refusal(&http_error(502, "")),
+            Refusal::Other("the sync server answered 502".into())
+        );
     }
 
     #[test]
