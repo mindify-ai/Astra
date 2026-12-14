@@ -1,11 +1,15 @@
 /**
  * Agent keys the webview may save on this machine (an allowlist; the Rust shell enforces the same one): the
- * Viorant run key, and the secrets of the workspace's MCP servers under the name `mcpSecretName` gives them.
+ * Viorant run key, your own Anthropic key for the built-in agent, and the secrets of the workspace's MCP servers
+ * under the name `mcpSecretName` gives them.
  */
-export type AgentSecretName = 'viorant_run_key' | `mcp_${string}`
+export type AgentSecretName = 'viorant_run_key' | 'anthropic_api_key' | `mcp_${string}`
 
 /** The run key for agents hosted on Viorant. */
 export const VIORANT_RUN_KEY: AgentSecretName = 'viorant_run_key'
+
+/** Your own Anthropic API key: with one saved, the built-in agent uses it instead of Astra credit. */
+export const ANTHROPIC_API_KEY: AgentSecretName = 'anthropic_api_key'
 
 /** The domain every Viorant-hosted agent lives under. */
 export const VIORANT_AGENT_DOMAIN = 'agents.viorant.io'

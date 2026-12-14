@@ -51,11 +51,11 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
   {
     id: 'agent',
     title: 'Connect an agent',
-    why: 'Astra runs agents from any vendor or harness side by side: Claude Code, Codex, Gemini CLI, LangGraph, a local model, or your own command.',
+    why: 'Astra comes with its own agent, and runs agents from any vendor or harness beside it: Claude Code, Codex, Gemini CLI, LangGraph, a local model, or your own command.',
     how: [
-      'Open Connect agents and pick an agent from the catalog.',
-      'Choose where it runs: this machine, or a runner node on a server.',
-      'Choose when it may run commands: Ask me, Ask anyone who can steer, or Run without asking.',
+      'In the desktop app, the built-in Astra agent connects itself with your first repository. It runs on your Astra credit, or on your own Anthropic key.',
+      'Open Connect agents to add another: pick it from the catalog, and choose where it runs (this machine, or a runner node on a server).',
+      'Choose when each may run commands: Ask me, Ask anyone who can steer, or Run without asking.',
     ],
     tip: 'Connect two or more agents to split work between them or race them against each other.',
     cta: 'Connect an agent',

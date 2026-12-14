@@ -33,6 +33,7 @@ getrandom.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 astra-runtime.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

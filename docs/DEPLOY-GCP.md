@@ -4,7 +4,9 @@ The short version. The Terraform module, its resources and day-2 operations are 
 [`infra/gcp/README.md`](../infra/gcp/README.md).
 
 This deploys the **sync relay** (Cloud Run with Cloud SQL) and the **web app** (Cloud Storage with Cloud CDN)
-behind one HTTPS load balancer. Agents and their keys never run here: they stay on desktops and `astrad` hosts.
+behind one HTTPS load balancer. Agents never run here, and people's own keys never come here: they stay on
+desktops and `astrad` hosts. The one provider key the relay can hold is Astra's own Anthropic API key, and only
+with [Astra credit](#optional-astra-credit) turned on.
 
 ## Before you start
 
@@ -144,6 +146,42 @@ terraform apply
 
 All three settings go together: a plan with only some of them fails.
 
+## Optional: Astra credit
+
+Astra credit lets the built-in Astra agent work before a person has an API key: the relay sends their Claude
+requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is off unless you
+set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and the Claude
+gateway".
+
+1. Create an Anthropic API key for the relay. It is Astra's own key, never a person's.
+2. Pass it through the environment, not the file, then apply:
+
+```bash
+export TF_VAR_anthropic_api_key='sk-ant-…'
+terraform apply
+```
+
+3. Optionally set the amounts in `terraform.tfvars`, in US dollars. Leave one out and the relay uses its default:
+
+| Variable                    | What it sets                                                                        | Unset  |
+| --------------------------- | ----------------------------------------------------------------------------------- | ------ |
+| `credit_grant_usd`          | The credit each new account gets, once                                              | 5      |
+| `credit_member_monthly_usd` | The credit an Astra Member gets each calendar month (UTC), with no carry-over       | 5      |
+| `credit_daily_budget_usd`   | The most free credit (one-time grants) all accounts together may spend in a UTC day | No cap |
+
+The key goes to Secret Manager and only the relay reads it. A plan with an amount but no key fails. The monthly
+allowance needs Astra Member (above), since that is how the relay knows who is a member.
+
+- **Set a daily budget.** Every new account can spend its grant, so without a cap the cost of free credit grows
+  with sign-ups, including accounts made only to collect it. `credit_daily_budget_usd` limits what one day can
+  cost: past it, requests that would draw on a one-time grant are refused until the next UTC day. Members'
+  monthly allowances are not capped by it and still pay. `0` stops grants being spent at all.
+- **Leave `relay_max_instances = 1`.** While a request runs, the relay sets aside what it could cost, and that
+  reservation lives in the relay process. With more instances, parallel requests could each spend the same
+  balance.
+
+To check, `curl -fsS https://<domain>/v1/credit/offer` answers with `"enabled":true` and the amounts.
+
 ## Check it works
 
 ```bash
@@ -175,7 +213,9 @@ the case). Once the fix is on `main`, run
       with it on Cloud Run, and `terraform test` asserts that Terraform never sets it.
 - [ ] Keep the state bucket private (public access prevention on, versioning on). Never commit `backend.hcl`,
       `terraform.tfvars` or `*.tfstate`.
-- [ ] Leave `relay_max_instances = 1`. Fan-out is in-process; more instances would split workspaces.
+- [ ] Leave `relay_max_instances = 1`. Fan-out is in-process; more instances would split workspaces. Astra
+      credit's reservations for running requests are in-process too.
+- [ ] With Astra credit on, set `credit_daily_budget_usd`, and pass the key only as `TF_VAR_anthropic_api_key`.
 - [ ] Keep `github_deploy_ref = "refs/heads/main"`, so only `main` can deploy.
 - [ ] Rotate the JWT secret when needed: `terraform apply -replace=random_password.jwt`, then rerun the deploy
       workflow so a new relay revision reads it. Everyone signs in again.

@@ -15,7 +15,8 @@ It works remotely or fully locally, with or without internet.
 1. **Local first.** Every client reads from a local replica, so the UI never waits on the network. Changes are
    ops in an append-only log, and they sync when a connection exists.
 2. **Agents run where you put them.** Only _runner nodes_ execute agents: the desktop app, or `astrad` on your own
-   server. API keys live in that machine's keychain. The SaaS backend never holds keys and never runs agents.
+   server. Your API keys live in that machine's keychain. The SaaS backend never sees them and never runs agents;
+   the one provider key it holds is Astra's own Anthropic key, which pays for Astra credit.
 3. **One UI, every platform.** One React app is mounted by the Tauri shell (desktop, iOS, Android) and by the
    web build. Layouts adapt per platform (title bars, phone chrome), but screens are shared.
 4. **One protocol.** The same op format and sync frames are used between every pair of nodes: phone ↔ relay,
@@ -28,12 +29,14 @@ It works remotely or fully locally, with or without internet.
    Rust core: store+sync   │   WebSocket · MsgPack   │     RemoteClient + IndexedDB
                            ├────►  astra-server  ◄───┤
  LAN (mDNS + QR pairing) ──┤    relay · identity    │     Postgres op log · NATS fan-out
-                           ▼    presence · routing  ▼
+                           │   presence · routing   │
+                           ▼     credit gateway     ▼
  Desktop (Tauri)  /  astrad  =  RUNNER NODE
    store + sync + agent runtime + git worktrees + OS keychain
+   ├─ Astra agent: OpenCode over ACP, on Astra credit (relay gateway) or your Anthropic key
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
    ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
-   └─ Astra agent: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
+   └─ Astra local: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
 ```
 
 | Mode            | What runs where                                           | Internet needed                |
@@ -164,7 +167,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 | `packages/app`          | Routes and screens: every artboard, desktop and phone. Depends only on `AstraClient`.                         |
 | `packages/thermal`      | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
 | `apps/web`              | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
-| `apps/desktop`          | Tauri 2 app. The same project builds desktop, iOS and Android; `src-tauri` embeds `astra-node`.               |
+| `apps/desktop`          | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`. Desktop builds bundle OpenCode.    |
 | `crates/astra-protocol` | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
 | `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
@@ -176,7 +179,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
 | `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda, Glows.AI, Google Cloud through `gcloud` (desktop app).    |
-| `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing.                                                  |
+| `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
 | `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
 | `fixtures/`             | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
 
@@ -218,7 +221,26 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - **Custom command**: prompt on stdin, text on stdout. A command line that starts an ACP server
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
-  - **Built-in Astra agent.**
+  - **OpenCode**: the catalog's _Astra agent_ (`a-astra-code`, "Built in · runs on OpenCode"). The runner starts
+    `opencode acp` itself and speaks ACP to it, so approvals, worktree confinement and MCP servers work as for
+    any ACP agent (`adapters/opencode.rs`).
+    - **The binary.** Desktop installers bundle OpenCode as a Tauri sidecar, `astra-opencode`. Its version and
+      each platform's sha512 are pinned in `apps/desktop/opencode.lock.json`;
+      `apps/desktop/scripts/fetch-opencode.mjs` downloads it at build time and keeps nothing that does not match.
+      `astrad` downloads nothing: it uses `--opencode <path>` or `ASTRA_OPENCODE`, else the `opencode` on `PATH`.
+    - **Its setup.** The runner gives OpenCode its whole configuration for the session in the environment
+      (`OPENCODE_CONFIG_CONTENT`): the model, Anthropic as the only provider it may use, and updates off. A
+      repository's own OpenCode config is turned off, so a repository cannot point the provider somewhere else.
+      OpenCode's data and state live under the node's data directory, apart from an OpenCode the person uses
+      themselves.
+    - **Who pays** is decided on the runner node when a session starts. With an `anthropic_api_key` in that
+      machine's secret store (typed on the Connect screen, or `ASTRA_SECRET_ANTHROPIC_API_KEY` for `astrad`),
+      OpenCode talks straight to Anthropic with it and Astra credit is not used. Otherwise the node trades its
+      relay session for a 24-hour gateway token (`gateway.rs`) and points OpenCode at the relay's Claude gateway,
+      which meters the requests against that person's Astra credit. With neither, the agent does not start and
+      says what is missing. The model is Claude Sonnet 5.5 unless the agent is set to Opus 5.5 or Haiku 5.5.
+  - **Built-in loop**: the catalog's _Astra local_ (`a-astra`). `astra-llm`'s tool loop runs inside the runner,
+    on Claude online and a local model offline (see "Astra local models" below).
 - **Connecting and disconnecting.** An agent is connected on the Agents screen (`connectAgent`: the node checks
   it can reach it). _Disconnect_ on the same screen, after a confirm that says how many missions it is working
   in, sends `disconnectAgent`: the agent is marked not connected, its running sessions stop, its pending
@@ -237,7 +259,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   to an edited one. See "MCP servers" in [PROTOCOL.md](PROTOCOL.md).
 - **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
   protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
-  engine (`crates/astra-biosim`, pure Rust) is reached by the built-in agent's `simulate` tool and, for every
+  engine (`crates/astra-biosim`, pure Rust) is reached by Astra local's `simulate` tool and, for every
   other agent, by `astrad simulate`; any other tool that writes the same CSV is charted too. A _Simulation
   scientist_ agent type carries the model format. See [SIMULATION.md](SIMULATION.md).
 - **Isolation.**
@@ -253,7 +275,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - Per mission: who may approve.
   - Commands outside the worktree always ask.
   - One person steers an agent at a time.
-- **Built-in agent models.**
+- **Astra local models.**
   - Online, it calls the Anthropic Messages API over raw HTTP, because there is no official Rust SDK. It uses
     `claude-opus-5-5` with adaptive thinking, streaming, prompt caching and server-side fallbacks.
   - Offline, it detects Ollama, LM Studio or llama.cpp.
@@ -262,10 +284,10 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Thermal design tools** ([THERMAL.md](THERMAL.md)).
   - Agents can run and lighten fluid and heat cases (`*.thermal.json`) in their worktree. The solver is
     `crates/astra-thermal`; it runs on the runner node and needs no network.
-  - The built-in agent has it as its `simulate_thermal` tool. ACP agents are offered it as an MCP server in
-    `session/new`: the runner's own executable, started as `<exe> thermal-mcp --root <worktree>`, so nothing extra is
-    installed (`crates/astra-runtime/src/thermal.rs`). A host opts in by calling `serve_mcp_if_asked()` first in
-    `main`; `astrad` and the desktop app do.
+  - Astra local has it as its `simulate_thermal` tool. ACP agents (the Astra agent included) are offered it as an
+    MCP server in `session/new`: the runner's own executable, started as `<exe> thermal-mcp --root <worktree>`, so
+    nothing extra is installed (`crates/astra-runtime/src/thermal.rs`). A host opts in by calling
+    `serve_mcp_if_asked()` first in `main`; `astrad` and the desktop app do.
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
 
@@ -421,8 +443,10 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 
 ## Security
 
-- **Keys.** Keys stay in the OS keychain on runner nodes, and nothing secret is synced. That includes the desktop
-  app's GitHub token (scopes `repo read:user`), used only to list and clone your repositories.
+- **Keys.** Your keys stay in the OS keychain on runner nodes, nothing secret is synced, and the relay never sees
+  them. That includes the desktop app's GitHub token (scopes `repo read:user`), used only to list and clone your
+  repositories. The relay holds exactly one provider key: Astra's own Anthropic key, used only by the credit
+  gateway (see "Astra credit" below).
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
@@ -441,12 +465,24 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
   `CLERK_SECRET_KEY` stays on the relay (Secret Manager in `infra/gcp`) and is used only to read a user's name and
   verified GitHub account. The desktop app finishes sign-in in the system browser through the relay's
   `clerk/begin` and a loopback one-time code with PKCE; the web page asks before handing a session to the app.
-- **Astra Member (Stripe).** US$10 a month, for syncing through the relay, remote access and monitoring. The relay refuses the sync socket for anyone else (`proRequired`). The relay alone holds
+- **Astra Member (Stripe).** US$10 a month, for syncing through the relay, remote access and monitoring, plus a monthly Astra credit allowance. The relay refuses the sync socket for anyone else (`proRequired`). The relay alone holds
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (Secret Manager in `infra/gcp`), starts Checkout and the billing
   portal, and verifies every webhook's signature. Stripe is the source of truth: when a non-member tries to sync,
   the relay reads their subscriptions from Stripe, so a missed webhook cannot keep out someone who paid or is on
   the free trial. Card details stay with Stripe. Only the relay writes `plan`
   entities: it refuses pushed ops that touch one.
+- **Astra credit (the Claude gateway).** Off unless the relay has `ASTRA_ANTHROPIC_API_KEY`, Astra's own key
+  (Secret Manager in `infra/gcp`), which only the gateway uses (`crates/astra-server/src/llm.rs`). Each Astra
+  account gets US$5 once, and an Astra Member US$5 each calendar month, metered at Anthropic's list price.
+  - An agent process never gets the session token. The runner node trades it for a gateway token: a 24-hour JWT
+    with audience `astra-llm` that only the gateway accepts and that can only spend that person's balance.
+  - Prompts paid from credit pass through the relay to Anthropic. The relay does not log or store request or
+    response bodies. It keeps token counts and cost for each request (`credit_usage`), and sends Anthropic an
+    opaque id for each person (an HMAC), so abuse can be traced to an account.
+  - With a person's own key, prompts go from their machine straight to Anthropic and never touch the relay.
+  - Endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the Claude gateway". The
+    gateway's controls and the risks that remain are in [SECURITY-REVIEW.md](SECURITY-REVIEW.md), "Astra credit
+    gateway".
 - **LAN pairing.** It uses a one-time code from a QR scan.
 - **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and
   cannot read them. It lets a person reach only computers they registered, and only for Astra Members where it sells it.

@@ -162,6 +162,46 @@ export function SpecStatus({ tone, children }: { tone: Tone; children: ReactNode
   )
 }
 
+/**
+ * A continuous bar: how much of something is left. Monochrome, because an amount is not a status; `tone` colours
+ * it only when the amount itself needs attention (nothing left).
+ */
+export function Meter({
+  value,
+  max,
+  label,
+  valueText,
+  tone,
+  className,
+}: {
+  value: number
+  max: number
+  /** What is measured, for assistive technology. */
+  label: string
+  /** The amount in words ("$4.12 of $5.00"), read instead of the bare numbers. */
+  valueText?: string
+  tone?: Tone
+  className?: string
+}) {
+  const top = Math.max(0, max)
+  const now = Math.min(Math.max(0, value), top)
+  const pct = top > 0 ? (now / top) * 100 : 0
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a native meter cannot be drawn with the design tokens
+    <div
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={top}
+      aria-valuenow={now}
+      aria-valuetext={valueText}
+      className={cx('h-1 w-full bg-line', className)}
+    >
+      <div className={cx('h-full', tone ? toneDot[tone] : 'bg-ink')} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
 export function Badge({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <span

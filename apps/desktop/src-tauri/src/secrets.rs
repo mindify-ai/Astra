@@ -7,7 +7,9 @@
 const SERVICE: &str = "ai.mindify.astra";
 
 /// The secret names the webview may write. Anything else (the GitHub token, other agents' keys) is refused.
-const ALLOWED: &[&str] = &["viorant_run_key"];
+/// `anthropic_api_key` is the person's own key for the Astra agent: with one saved, the agent talks to Anthropic
+/// directly instead of spending Astra credit.
+const ALLOWED: &[&str] = &["viorant_run_key", "anthropic_api_key"];
 
 /// A secret of a workspace MCP server: `mcp_<16 hex of its transport's fingerprint>_<variable>`, the name the
 /// runner node reads it under (`astra_runtime::mcp::secret_name`).
@@ -86,8 +88,9 @@ mod tests {
     #[test]
     fn only_allowlisted_names() {
         assert!(super::check_name("viorant_run_key").is_ok());
+        assert!(super::check_name("anthropic_api_key").is_ok());
         assert!(super::check_name("github").is_err());
-        assert!(super::check_name("anthropic_api_key").is_err());
+        assert!(super::check_name("openai_api_key").is_err());
     }
 
     #[test]

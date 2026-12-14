@@ -7,6 +7,10 @@ The previous review (2026-12-01, baseline `0149c60`) is kept below, unchanged, u
 [Previous review](#previous-review-2026-12-01). Its findings' current status is in
 [Status of earlier findings](#status-of-earlier-findings).
 
+Astra credit and its Claude gateway were added after this review. They change one statement the reviews relied
+on, that the relay holds no provider key, and have their own section:
+[Astra credit gateway](#astra-credit-gateway-2026-12-14).
+
 ## Summary
 
 - **One High is open: LR-01.** In a shared workspace, any member can make every other member's runner node run a
@@ -341,3 +345,84 @@ post-quantum migration.
 The `cryptographic-security-guardian` gate needs an adoption record approved by an independent security owner;
 this review is not that approval. Not run: `cargo audit` and `cargo deny` (not installed; OSV covered the same
 database), side-channel testing, and a desktop-shell build (needs webkit2gtk; only its lockfile changed).
+
+## Astra credit gateway (2026-12-14)
+
+**Baseline:** the change that adds Astra credit, on top of `9643a98` · **Scope:** the relay's credit ledger and
+Claude gateway (`crates/astra-server/src/llm.rs`, the scoped tokens in `auth.rs`, `migrations/0003_credit.sql`),
+the runner node's side (`crates/astra-runtime/src/gateway.rs`, `adapters/opencode.rs`), the desktop shell's key
+allowlist (`apps/desktop/src-tauri/src/secrets.rs`) and the bundled OpenCode binary
+(`apps/desktop/opencode.lock.json`, `apps/desktop/scripts/fetch-opencode.mjs`). Method: code reading, written with
+the feature. This is a record of how the gateway is built and what risk is left, not an independent review.
+
+### What changed
+
+Before, the relay held no provider key. With Astra credit on (`ASTRA_ANTHROPIC_API_KEY` set) it holds exactly one:
+Astra's own Anthropic key, used only by the gateway. A person's own keys still never leave their runner nodes, and
+the relay never sees them. Prompts paid from credit pass through the relay to Anthropic. With a person's own key,
+prompts go from that person's machine straight to Anthropic and never touch the relay.
+
+### Controls
+
+- **Scoped token:**
+  - an agent process never gets the session token. The runner node trades it at `POST /v1/llm/token` for a
+    gateway token and gives the agent only that. The trade goes to the relay alone, with redirects off;
+  - the gateway token is a JWT with audience `astra-llm` that lasts 24 hours. It is signed with the relay's
+    session secret (HS256), so rotating that secret ends every gateway token too;
+  - session verification rejects any token that carries an audience, and the gateway requires `astra-llm`
+    exactly, so a gateway token can't sync, read an account or mint another token, and a session can't be used
+    at the gateway (`a_scoped_token_is_not_a_session_and_a_session_is_not_a_scoped_token`);
+  - all a gateway token can do is spend the balance of the person it names.
+- **Request allowlist** (`check_request`):
+  - three models only: Claude Sonnet 5.5, Opus 5.5 and Haiku 5.5;
+  - 17 top-level request fields only; anything else is refused with `400`, since a field the meter does not know
+    may change what a request costs;
+  - client-side tools only: a tool with a `type` that runs at the provider is refused;
+  - the standard service tier and global routing only;
+  - `max_tokens` is clamped to 32,000 and to what the balance can pay for, and the body is at most 10 MB;
+  - the caller's credentials are dropped. Only `anthropic-version` is passed on, with the `anthropic-beta` flags
+    on a short list (`ALLOWED_BETAS`: ones that shape a reply and do not change its price); other flags are left
+    out;
+  - the relay's upstream client follows no redirect, so its key goes to the configured provider address only.
+- **Rate and concurrency:** one person may start 120 requests a minute and have 8 running; past either the
+  answer is `429`.
+- **Reservations:** while a request runs, the relay sets aside what it could cost, so parallel requests can't
+  spend the same balance twice, and a person can overdraw by at most about one response. The reservations live
+  in the relay process, so this holds only while the relay runs as a single instance
+  (`relay_max_instances = 1`).
+- **Daily budget:** `ASTRA_CREDIT_DAILY_BUDGET_USD` caps what all one-time grants together spend in a UTC day,
+  and is the kill switch for sign-up farming: `0` stops grants being spent at once. Members' allowances are not
+  capped by it. It is checked when a request starts, so a day can end over it by the requests then running. It
+  is unset by default.
+- **Bodies:** request and response bodies are never logged or stored. The relay keeps token counts and cost for
+  each request (`credit_usage`). It replaces `metadata` with an opaque id for the person (an HMAC-SHA-256 keyed
+  from the relay's secret, truncated to 128 bits), so Anthropic can trace abuse to one account without learning
+  who it is.
+- **The relay's key:** it comes from the environment (Secret Manager in `infra/gcp`), is redacted in debug
+  output, and never goes to a caller. An upstream `401` or `403` means the relay's own key was refused; it is
+  logged on the relay and answered as `502`, so callers are not shown the key's status. Other provider errors go
+  back as they came and cost nothing.
+- **On the runner node:**
+  - which credential is used is decided there when a session starts: the person's own key if one is saved,
+    else a gateway token;
+  - OpenCode gets its whole configuration from the runner (`OPENCODE_CONFIG_CONTENT`), with Anthropic as the
+    only provider it may use. A repository's own OpenCode config is turned off, so a repository can't point the
+    provider at another address and collect the credential;
+  - the runner logs neither the key, the token nor the configuration;
+  - the desktop webview may save `anthropic_api_key` or ask whether one is saved; no command returns it.
+
+### Residual risks
+
+| ID    | Severity | Location                                                                     | Description                                                                                                                                                                                                                                                                                                                                                                                    | Status                                                                                                                                                                                                                                            |
+| ----- | -------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CG-01 | Medium   | `crates/astra-runtime/src/adapters/opencode.rs` (`environment`)              | **The agent's credential is in the OpenCode process environment.** The gateway token, or the person's own Anthropic key, is part of `OPENCODE_CONFIG_CONTENT`, and the agent's shell commands inherit that environment. A prompt-injected command (from a malicious repository, skill or web page) could read it and send it elsewhere. Commands still pass the agent's approval policy first. | Accepted. The gateway token can only spend that person's credit and expires in 24 hours. A person's own key is the larger exposure, the same as for any CLI agent given a key. Keep **Ask me** for repositories you don't trust (see also LR-06). |
+| CG-02 | Low      | `crates/astra-server/src/llm.rs` (`current`, `budget_spent`)                 | **Free credit can be farmed with many accounts.** Every new account gets the one-time grant, and nothing but the sign-in provider limits how many accounts one person makes.                                                                                                                                                                                                                   | Open (ops). The loss is bounded by the daily budget, which is unset by default: set `ASTRA_CREDIT_DAILY_BUDGET_USD` (Terraform: `credit_daily_budget_usd`) on any relay people can sign up to.                                                    |
+| CG-03 | Low      | `apps/desktop/opencode.lock.json`, `apps/desktop/scripts/fetch-opencode.mjs` | **The desktop app bundles third-party code.** The OpenCode binary is not built from this repository and was not reviewed here; it runs with the person's files and the credential above.                                                                                                                                                                                                       | Accepted. The version and each platform's sha512 are pinned in the lock file, and a download that does not match is thrown away. OpenCode's own updates are disabled, and its data and state directories are kept under Astra's data directory.   |
+
+### Not done
+
+No independent review, penetration test or load test of the gateway, and nothing was run against the live
+deployment. OpenCode itself was not reviewed, including what it sends over the network besides model requests.
+The gateway token and the per-person id are new cryptographic uses; like the rest of the
+[cryptography review](#cryptography-review-2026-12-10), they have no adoption record approved by an independent
+security owner.

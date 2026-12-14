@@ -121,8 +121,9 @@ impl Shared {
 
 impl AgentAdapter for AcpAdapter {
     fn start(&self, ctx: AgentContext) -> Result<AgentSession, AdapterError> {
-        let workspace = Workspace::new(&ctx.worktree)
-            .map_err(|e| AdapterError::Other(format!("worktree: {e}")))?;
+        // Checked again in `start_resolved`. Here first, so a missing worktree is reported before a missing
+        // program, as it always was.
+        Workspace::new(&ctx.worktree).map_err(|e| AdapterError::Other(format!("worktree: {e}")))?;
         let (program, args) = crate::process::resolve_program(&self.command, &self.args)
             .map_err(|e| AdapterError::Spawn(self.command.clone(), e))?;
         // The first activity line: starting can take a while (npx may download the bridge first).
@@ -132,74 +133,100 @@ impl AgentAdapter for AcpAdapter {
         } else {
             self.command.clone()
         };
-        let mut proc = Supervised::spawn(&program.to_string_lossy(), &args, workspace.root())
-            .map_err(|e| AdapterError::Spawn(self.command.clone(), e.to_string()))?;
-        let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
-        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
-
-        let stdin = proc.child.stdin.take();
-        let stdout = proc.child.stdout.take();
-        if let Some(err) = proc.child.stderr.take() {
-            pump_lines(err, ctx.logs.clone(), "stderr: ");
-        }
-        let (Some(mut stdin), Some(stdout)) = (stdin, stdout) else {
-            return Err(AdapterError::Other("agent stdio unavailable".into()));
-        };
-        let logs = ctx.logs.clone();
-        tokio::spawn(async move {
-            while let Some(line) = out_rx.recv().await {
-                logs.push(format!("> {line}"));
-                if stdin.write_all(line.as_bytes()).await.is_err()
-                    || stdin.write_all(b"\n").await.is_err()
-                {
-                    break;
-                }
-                let _ = stdin.flush().await;
-            }
-        });
-
-        let shared = Arc::new(Shared {
-            ctx,
-            workspace,
-            rpc: Rpc {
-                out: out_tx,
-                pending: Mutex::new(HashMap::new()),
-                next: AtomicU64::new(0),
-            },
-            events: ev_tx,
-            terminals: Mutex::new(HashMap::new()),
-            next_terminal: AtomicU64::new(1),
-            pre_approved: AtomicUsize::new(0),
-            logged: Mutex::new(HashSet::new()),
-        });
-
-        shared.log("start", &starting);
-
-        // Reader: responses, requests from the agent, notifications.
-        let reader_shared = shared.clone();
-        let reader = tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                reader_shared.ctx.logs.push(format!("< {line}"));
-                let Ok(msg) = serde_json::from_str::<Value>(line) else {
-                    continue;
-                };
-                handle_incoming(&reader_shared, msg);
-            }
-            reader_shared.rpc.fail_all();
-        });
-
-        tokio::spawn(drive(shared, proc, ctl_rx, reader));
-        Ok(AgentSession {
-            control: ctl_tx,
-            events: ev_rx,
-        })
+        start_resolved(program, args, Vec::new(), starting, ctx)
+            .map_err(|e| spawn_named(e, &self.command))
     }
+}
+
+/// Names a spawn failure after the command the agent was set up with, not the path it resolved to.
+fn spawn_named(e: AdapterError, command: &str) -> AdapterError {
+    match e {
+        AdapterError::Spawn(_, why) => AdapterError::Spawn(command.to_string(), why),
+        other => other,
+    }
+}
+
+/// Starts `program args` as an ACP agent, with `env` added to its environment. `label` is what the first
+/// activity line says is starting. Nothing here logs `env`.
+pub(crate) fn start_resolved(
+    program: PathBuf,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    label: String,
+    ctx: AgentContext,
+) -> Result<AgentSession, AdapterError> {
+    let workspace =
+        Workspace::new(&ctx.worktree).map_err(|e| AdapterError::Other(format!("worktree: {e}")))?;
+    let mut proc =
+        Supervised::spawn_with_env(&program.to_string_lossy(), &args, workspace.root(), &env)
+            .map_err(|e| {
+                AdapterError::Spawn(program.to_string_lossy().into_owned(), e.to_string())
+            })?;
+    let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
+    let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+
+    let stdin = proc.child.stdin.take();
+    let stdout = proc.child.stdout.take();
+    if let Some(err) = proc.child.stderr.take() {
+        pump_lines(err, ctx.logs.clone(), "stderr: ");
+    }
+    let (Some(mut stdin), Some(stdout)) = (stdin, stdout) else {
+        return Err(AdapterError::Other("agent stdio unavailable".into()));
+    };
+    let logs = ctx.logs.clone();
+    tokio::spawn(async move {
+        while let Some(line) = out_rx.recv().await {
+            logs.push(format!("> {line}"));
+            if stdin.write_all(line.as_bytes()).await.is_err()
+                || stdin.write_all(b"\n").await.is_err()
+            {
+                break;
+            }
+            let _ = stdin.flush().await;
+        }
+    });
+
+    let shared = Arc::new(Shared {
+        ctx,
+        workspace,
+        rpc: Rpc {
+            out: out_tx,
+            pending: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(0),
+        },
+        events: ev_tx,
+        terminals: Mutex::new(HashMap::new()),
+        next_terminal: AtomicU64::new(1),
+        pre_approved: AtomicUsize::new(0),
+        logged: Mutex::new(HashSet::new()),
+    });
+
+    shared.log("start", &label);
+
+    // Reader: responses, requests from the agent, notifications.
+    let reader_shared = shared.clone();
+    let reader = tokio::spawn(async move {
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            reader_shared.ctx.logs.push(format!("< {line}"));
+            let Ok(msg) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            handle_incoming(&reader_shared, msg);
+        }
+        reader_shared.rpc.fail_all();
+    });
+
+    tokio::spawn(drive(shared, proc, ctl_rx, reader));
+    Ok(AgentSession {
+        control: ctl_tx,
+        events: ev_rx,
+    })
 }
 
 fn handle_incoming(shared: &Arc<Shared>, msg: Value) {

@@ -1,48 +1,39 @@
-import { addRepository, slugify } from '@astra/client'
 import { Button, buttonClass, cx, Dot, Eyebrow, inlineLinkClass, TextInput } from '@astra/ui'
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useAstraState, useClient, useHost, useUi } from '../context'
+import { useGetStarted } from '../builtin'
+import { useAstraState, useHost, useUi } from '../context'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { GithubRepos } from './GithubRepos'
 
 const sourceLabel = { github: 'GITHUB', gitlab: 'GITLAB', local: 'LOCAL FOLDER' } as const
 
-/** 2 · Select a repository (setup step 1 of 2). */
+/**
+ * 2 · Select a repository. Opening your first folder goes straight on: with no agent connected yet, the built-in
+ * agent connects itself when it can run and Home opens; when it cannot, Connect opens instead.
+ */
 export function Repo() {
   const state = useAstraState()
-  const client = useClient()
   const host = useHost()
   const ui = useUi()
-  const navigate = useNavigate()
   const { source } = useSearch({ from: '/setup/repo' })
+  const { openFolder, begin, next } = useGetStarted()
   const [query, setQuery] = useState('')
   const repos = Object.values(state.repositories).filter((r) =>
     r.name.toLowerCase().includes(query.trim().toLowerCase()),
   )
+  const first = Object.keys(state.repositories).length === 0
 
-  const openFolder = async () => {
-    const path = await host.pickFolder?.()
-    if (!path) return
-    const name = path.replace(/^\/(Users|home)\/[^/]+/, '~')
-    const id = `r-${slugify(name)}`
-    await addRepository(client, {
-      kind: 'repository',
-      id,
-      name,
-      source: 'local',
-      defaultBranch: 'main',
-      path,
-      remoteUrl: null,
-    })
-    ui.setRepoId(id)
+  const addFolder = async () => {
+    const id = await openFolder?.()
+    // The first repository needs no second click; later ones stay here, selected, so you can add more.
+    if (id && first) begin()
   }
-
   return (
     <Page
       header={
         <AppHeader
-          step="SET UP · STEP 1 OF 2"
+          step="SET UP · REPOSITORY"
           actions={
             <Link to="/welcome" className={cx(buttonClass('text', 'sm'))}>
               BACK
@@ -114,20 +105,20 @@ export function Repo() {
             type="button"
             className={buttonClass('primary', 'md', 'px-6')}
             disabled={!state.repositories[ui.repoId]}
-            onClick={() => navigate({ to: '/setup/agents' })}
+            onClick={begin}
           >
             Continue →
           </button>
           <Button
             variant="outline"
-            onClick={openFolder}
-            disabled={!host.pickFolder}
-            title={host.pickFolder ? undefined : 'Available in the desktop app'}
+            onClick={addFolder}
+            disabled={!openFolder}
+            title={openFolder ? undefined : 'Available in the desktop app'}
           >
             Open a local folder
           </Button>
           <span className={cx(inlineLinkClass, 'flex-[1_1_200px] text-[14px]')}>
-            Next: connect your agents.
+            {next === 'home' ? 'Next: give your agents a goal.' : 'Next: connect your agents.'}
           </span>
         </div>
       </main>

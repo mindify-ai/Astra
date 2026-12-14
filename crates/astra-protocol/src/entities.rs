@@ -174,6 +174,8 @@ pub enum Adapter {
         provider: ProviderPolicy,
         model: Option<String>,
     },
+    /// The Astra agent that runs on OpenCode, managed by the runner node. `model: null` is the default model.
+    Opencode { model: Option<String> },
 }
 
 /// Author of a message.

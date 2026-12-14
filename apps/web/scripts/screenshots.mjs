@@ -90,6 +90,23 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page.getByRole('button', { name: /^SSH / }).click()
   await page.getByRole('option', { name: /Manage remote hosts/ }).waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-15-palette-ssh.png` })
+  // A first launch of the desktop app (`?firstrun`, a new workspace with mock sign-in, folder picker and credit):
+  // Welcome before and after signing in, then the folder that leads to Home with the built-in agent connected.
+  await page.goto(`${base}/?firstrun&platform=${platform}&instant`)
+  await page.getByRole('link', { name: 'Start free →' }).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-20-first-welcome.png`, fullPage: true })
+  await page.goto(`${base}/signin?firstrun&platform=${platform}&instant`)
+  await page.getByText(/comes with/).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-21-first-signin.png`, fullPage: true })
+  await page.goto(`${base}/?firstrun=in&platform=${platform}&instant`)
+  await page.getByText(/^Astra credit:/).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-22-first-signed-in.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Open a local folder →' }).click()
+  await page.getByRole('meter', { name: 'Astra credit' }).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-23-first-home.png`, fullPage: true })
+  await page.getByRole('link', { name: '+ Connect an agent' }).click()
+  await page.getByRole('heading', { name: 'Astra agent' }).waitFor()
+  await page.screenshot({ path: `${out}/desktop-${platform}-24-first-connect.png`, fullPage: true })
   await page.close()
 }
 for (const platform of ['ios', 'android']) {

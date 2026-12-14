@@ -188,7 +188,7 @@ export function McpServersSection() {
         Tools for your agents over the Model Context Protocol. A session gets the servers that are on when it
         starts, on agents that speak the Agent Client Protocol
         {takers.length > 0 ? `: ${takers.join(', ')}.` : '; none is connected yet.'} LangGraph, Viorant, plain
-        commands and the built-in agent do not take MCP servers.
+        commands and Astra local do not take MCP servers.
       </p>
       <div className="border-t border-line">
         {list.map((m) => {

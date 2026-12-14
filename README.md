@@ -11,6 +11,9 @@ Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI
 agent on Viorant, or your own command) to a repository. Give them one goal, split the work or race them, steer
 them with your team, approve what they run, and merge the result.
 
+The desktop app also includes its own agent, the Astra agent, which runs on OpenCode. A free Astra account comes
+with US$5 of Claude credit for it, with no card, so you can start a first mission before you have any API key.
+
 ![A mission in Astra: Claude Code plans, Codex builds, LangGraph tests and Gemini CLI reviews, while a teammate steers and a command waits for approval](docs/images/astra-mission.png)
 
 ## Why Astra
@@ -20,7 +23,10 @@ them with your team, approve what they run, and merge the result.
 - **You stay in control.** Agents ask before they run commands; you or a teammate approve or deny, from the
   desktop or your phone.
 - **Your keys stay on your machine.** Agents run on _runner nodes_ (the desktop app, or `astrad` on your server).
-  The sync relay only passes ops between devices; it never sees API keys and never runs agents.
+  The sync relay passes ops between devices; it never sees your API keys and never runs agents. The one provider
+  key it holds is Astra's own, which pays for Astra credit.
+- **A built-in agent.** The Astra agent ships inside the desktop app. It runs on Astra credit (US$5 with a free
+  account, and US$5 more each month for Astra Members) or on your own Anthropic key.
 - **Local first.** Works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 - **Every platform, one UI.** Desktop (macOS, Windows, Linux), web, iOS and Android.
 
@@ -53,7 +59,11 @@ says the app is damaged, see [Troubleshooting](#troubleshooting).
 yourself ([Self-hosting](#self-hosting)).
 
 New here? [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) is a step-by-step tour from first launch to your first
-merge (the app has the same guide built in).
+merge (the app has the same guide built in). In short: on Welcome, _Start free_ signs you in with an Astra account
+(US$5 of Claude credit for the built-in agent, no card), then _Open a local folder_, wait for the Astra agent to
+connect itself, type a goal on Home and press _Start mission_. Signing in is optional: without an account,
+_Open a local folder_ still works, and the Astra agent then needs your own Anthropic key (_Connect agents_, _Astra
+agent_), or you connect another agent such as Claude Code or Codex.
 
 ## How it works
 
@@ -62,7 +72,7 @@ merge (the app has the same guide built in).
             │
             │  ops (WebSocket), end-to-end encrypted for remote access
             ▼
-  astra-server (relay)   ──  identity and sync only: no keys, no agents
+  astra-server (relay)   ──  identity, sync and Astra credit: none of your keys, no agents
             │
             ▼
   Runner node            ──  desktop app or astrad: agents, git worktrees, keychain
@@ -92,6 +102,9 @@ To run the desktop app (a local runner node with SQLite, agents and git):
 ```bash
 pnpm --filter @astra/desktop app:dev
 ```
+
+This first downloads the OpenCode binary the built-in Astra agent runs on, at the version pinned in
+`apps/desktop/opencode.lock.json`, and checks it against the checksum there.
 
 To run the tests:
 
@@ -128,6 +141,8 @@ ASTRA_TOKEN=<token> ./target/debug/astrad run --workspace ws-dev --me p-dev-ada 
 
 The runner announces itself to the workspace (as `--name`, else its host name). On _Connect agents_, pick it under
 _Runs on_ to run an agent there. Start `astrad` the same way on a server to attach agents that run on that box.
+`astrad` does not download OpenCode: for the Astra agent it uses the `opencode` on `PATH`, or the one named by
+`--opencode <path>` or `ASTRA_OPENCODE`.
 
 ```bash
 VITE_ASTRA_RELAY_URL=http://127.0.0.1:8787 VITE_ASTRA_DEV_AUTH=1 pnpm dev
@@ -175,14 +190,17 @@ Release builds for every platform run in `.github/workflows/release.yml`. Every 
 ## Self-hosting
 
 Host the relay and web app yourself with [docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md) (Terraform for Cloud Run, Cloud
-SQL and a CDN-hosted web app). Sign-in (GitHub, Astra accounts through Clerk), Astra Member billing (Stripe) and
-usage data (PostHog, off unless configured) are set up as described in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+SQL and a CDN-hosted web app). Sign-in (GitHub, Astra accounts through Clerk), Astra Member billing (Stripe),
+Astra credit (off unless the relay has its own Anthropic key) and usage data (PostHog, off unless configured) are
+set up as described in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Security
 
-- API keys and provider tokens stay on runner nodes, in the OS keychain. The web app only ever holds Astra's
-  session token.
+- Your API keys and provider tokens stay on runner nodes, in the OS keychain, and the relay never sees them. The
+  web app only ever holds Astra's session token.
+- The relay holds one provider key: Astra's own Anthropic key, used only by the Astra credit gateway. Prompts paid
+  from Astra credit pass through the relay to Anthropic; the relay does not log or store them, only token counts
+  and cost. With your own key, prompts go from your machine straight to Anthropic and never touch the relay.
 - Remote access between a browser and your computer is end-to-end encrypted (Noise); the relay only forwards it.
 - Every pull request is scanned for vulnerable dependencies, leaked credentials and workflow issues.
 
@@ -211,7 +229,7 @@ its findings and their status are in [docs/SECURITY-REVIEW.md](docs/SECURITY-REV
 | [Architecture](docs/ARCHITECTURE.md)         | System design, runtime, data and sync, security model           |
 | [Protocol](docs/PROTOCOL.md)                 | The sync contract: entities, ops, commands, relay endpoints     |
 | [Deploy on Google Cloud](docs/DEPLOY-GCP.md) | Hosting the relay and web app with Terraform                    |
-| [Configuration](docs/CONFIGURATION.md)       | Sign-in (GitHub, Clerk), Astra Member billing (Stripe), PostHog |
+| [Configuration](docs/CONFIGURATION.md)       | Sign-in (GitHub, Clerk), Astra Member (Stripe), credit, PostHog |
 | [Simulations](docs/SIMULATION.md)            | Reaction-network models and the `simulate` tool                 |
 | [Thermal design](docs/THERMAL.md)            | The fluid and heat solver                                       |
 | [Roadmap](docs/ROADMAP.md)                   | What's next                                                     |

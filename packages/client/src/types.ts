@@ -28,6 +28,7 @@ export type Adapter =
   | { type: 'viorant'; endpoint: string }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: 'auto' | 'cloud' | 'local'; model: string | null }
+  | { type: 'opencode'; model: string | null }
 
 export type AgentCategory = 'codingAgent' | 'harness' | 'protocol' | 'local'
 export type CommandPolicy = 'askMe' | 'askSteerers' | 'auto'

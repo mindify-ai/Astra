@@ -1,10 +1,14 @@
 import {
   type Adapter,
   type AgentConnection,
+  ANTHROPIC_API_KEY,
   agentSecretEnvVar,
+  BUILTIN_AGENT_ID,
   type CommandOutcome,
   type CommandPolicy,
   connectAgent,
+  creditSpendable,
+  DEFAULT_CREDIT_MODELS,
   defaultRunner,
   disconnectAgent,
   formatCommandLine,
@@ -25,6 +29,7 @@ import {
   Eyebrow,
   Field,
   Fieldset,
+  inlineLinkClass,
   Radio,
   Select,
   Spec,
@@ -34,6 +39,7 @@ import {
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost } from '../context'
+import { CreditMeter, offerWords, useCredit } from '../credit'
 import { agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { AgentTypesSection } from './AgentTypes'
@@ -141,6 +147,9 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   // A Viorant run key typed here goes to this machine's keychain, never into an op. Cleared once saved.
   const [runKey, setRunKey] = useState('')
   const [keySaved, setKeySaved] = useState(false)
+  // Your own Anthropic key for the built-in agent goes the same way: this machine's keychain, never an op.
+  const [ownKeyText, setOwnKeyText] = useState('')
+  const credit = useCredit()
   // Disconnecting asks first: it stops what the agent is doing.
   const [confirming, setConfirming] = useState(false)
   const using = useMemo(() => missionsUsingAgent(state, agent.id).length, [state, agent.id])
@@ -151,6 +160,27 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const endpointProblem = adapter.type === 'viorant' ? viorantEndpointProblem(adapter.endpoint) : null
   /** A key can be typed here only for an agent that runs on this machine (the desktop app). */
   const keyHere = needsKey && !!secrets && !!nodeId && nodeId === client.nodeId
+  /** The built-in agent's key field: the same rule, on this machine only. */
+  const ownKeyHere = adapter.type === 'opencode' && !!secrets && !!nodeId && nodeId === client.nodeId
+  const models = credit.balance?.models.length
+    ? credit.balance.models
+    : credit.offer?.models.length
+      ? credit.offer.models
+      : DEFAULT_CREDIT_MODELS
+  const defaultModel = models.find((m) => m.default)?.id ?? models[0]?.id ?? ''
+  const forgetOwnKey = async () => {
+    if (!secrets) return
+    try {
+      await secrets.set(ANTHROPIC_API_KEY, '')
+      credit.refresh()
+      setNote({ tone: 'success', text: 'Key forgotten. The agent uses Astra credit from its next session.' })
+    } catch (e) {
+      setNote({
+        tone: 'danger',
+        text: `Could not forget the key: ${e instanceof Error ? e.message : String(e)}`,
+      })
+    }
+  }
   useEffect(() => {
     if (!needsKey || !secrets) return
     let live = true
@@ -197,6 +227,19 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       }
       setRunKey('')
       setKeySaved(true)
+    }
+    if (ownKeyHere && secrets && ownKeyText.trim()) {
+      try {
+        await secrets.set(ANTHROPIC_API_KEY, ownKeyText)
+      } catch (e) {
+        setNote({
+          tone: 'danger',
+          text: `Could not save the key: ${e instanceof Error ? e.message : String(e)}`,
+        })
+        return
+      }
+      setOwnKeyText('')
+      credit.refresh()
     }
     setNote({ tone: 'working', text: 'Connecting' })
     report(
@@ -247,11 +290,13 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         <h2 className="m-0 text-title">{agent.name}</h2>
         <Spec>
           {agent.vendor} ·{' '}
-          {agent.category === 'codingAgent'
-            ? 'CODING AGENT'
-            : agent.category === 'local'
-              ? 'BUILT IN'
-              : agent.category.toUpperCase()}
+          {agent.id === BUILTIN_AGENT_ID
+            ? 'BUILT IN'
+            : agent.category === 'codingAgent'
+              ? 'CODING AGENT'
+              : agent.category === 'local'
+                ? 'BUILT IN'
+                : agent.category.toUpperCase()}
         </Spec>
       </div>
       <Field label="Name in Astra">
@@ -359,6 +404,96 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
           </Field>
         </>
       ) : null}
+      {adapter.type === 'opencode' ? (
+        <>
+          <Field label="Model">
+            {(id) => (
+              <Select
+                id={id}
+                value={adapter.model ?? defaultModel}
+                onChange={(e) =>
+                  setAdapter({ ...adapter, model: e.target.value === defaultModel ? null : e.target.value })
+                }
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Fieldset legend="Paid by">
+            {ownKeyHere && credit.ownKey ? (
+              <>
+                <Status tone="success">Your Anthropic key, saved on this machine</Status>
+                <p className="m-0 text-[13px] text-ink-muted">
+                  Anthropic bills you directly. Astra credit is not used while a key is saved.
+                </p>
+              </>
+            ) : credit.balance ? (
+              <>
+                <CreditMeter balance={credit.balance} className="pb-2" />
+                {creditSpendable(credit.balance) ? null : credit.balance.paused ? null : (
+                  <Status tone="needsYou">
+                    Astra credit is used up. Add your own Anthropic key, or become an Astra Member.
+                  </Status>
+                )}
+              </>
+            ) : host.account && host.account.person === null ? (
+              <p className="m-0 text-[13px] text-ink-muted">
+                {credit.offer ? (
+                  <>
+                    <Link to="/signin" className={inlineLinkClass}>
+                      Sign in with an Astra account
+                    </Link>{' '}
+                    for {offerWords(credit.offer)}, no card. Or use your own Anthropic key.
+                  </>
+                ) : (
+                  'Your own Anthropic key. Astra credit is not offered on this sync server.'
+                )}
+              </p>
+            ) : (
+              <p className="m-0 text-[13px] text-ink-muted">
+                {ownKeyHere
+                  ? 'Your own Anthropic key.'
+                  : 'Astra credit of the account its runner node is signed in with.'}
+              </p>
+            )}
+            {ownKeyHere ? (
+              <>
+                <Field label="Your Anthropic API key (optional)">
+                  {(id) => (
+                    <TextInput
+                      id={id}
+                      mono
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={credit.ownKey ? 'Saved. Type a new key to replace it' : 'sk-ant-…'}
+                      value={ownKeyText}
+                      onChange={(e) => setOwnKeyText(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Spec as="p" className="m-0">
+                  Kept in this machine’s keychain. It goes to Anthropic only, never to Astra.
+                </Spec>
+                {credit.ownKey ? (
+                  <Button variant="text" size="sm" className="self-start" onClick={() => void forgetOwnKey()}>
+                    Forget the key
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <Spec as="p" className="m-0">
+                To pay with your own key there, set {agentSecretEnvVar(ANTHROPIC_API_KEY)} on{' '}
+                {remoteName(nodeId) ?? 'the runner node'}, then restart it.
+              </Spec>
+            )}
+          </Fieldset>
+        </>
+      ) : null}
       {adapter.type === 'builtin' ? (
         <>
           <Field label="Model">
@@ -459,19 +594,19 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
       <Spec as="p" className="m-0 border-t border-line pt-4">
-        Keys stay on this machine. Astra stores none.
+        Your keys stay on this machine. Astra never sees them.
       </Spec>
     </form>
   )
 }
 
-/** 3 · Connect agents (setup step 2 of 2). */
+/** 3 · Connect agents. The built-in Astra agent is the one open when you arrive. */
 export function Connect() {
   const state = useAstraState()
   const client = useClient()
   const agents = useMemo(() => agentCatalog(state.agents), [state.agents])
   const [selectedId, setSelectedId] = useState<string>(
-    () => agents.find((a) => a.id === 'a-langgraph')?.id ?? agents[0]?.id ?? '',
+    () => agents.find((a) => a.id === BUILTIN_AGENT_ID)?.id ?? agents[0]?.id ?? '',
   )
   const selected = agents.find((a) => a.id === selectedId)
 
@@ -495,8 +630,8 @@ export function Connect() {
             <Eyebrow>Agents</Eyebrow>
             <h1 className="m-0 text-title">Connect a vendor or harness</h1>
             <p className="m-0 text-ink-muted">
-              Astra works with any agent that runs in a terminal, behind an endpoint or over an open protocol.
-              Each agent keeps its own keys and runs where you put it.
+              Astra comes with its own agent, and works with any other that runs in a terminal, behind an
+              endpoint or over an open protocol. Each agent keeps its own keys and runs where you put it.
             </p>
           </div>
           {sections.map((sec) => {

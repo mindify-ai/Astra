@@ -54,6 +54,9 @@ fn try_start(
         secrets: Arc::new(secrets),
         logs: logs.clone(),
         mcp_servers: vec![],
+        llm_gateway: None,
+        opencode_bin: None,
+        data_dir: std::env::temp_dir(),
     })
     .map_err(|e| e.to_string())?;
     Ok((session, logs))

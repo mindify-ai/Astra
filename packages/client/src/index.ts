@@ -4,6 +4,7 @@ export * from './auth'
 export { fromBase64, toBase64 } from './base64'
 export * from './billing'
 export * from './commandLine'
+export * from './credit'
 export {
   type FileEntry,
   type FilesHost,
@@ -63,6 +64,7 @@ export {
   type NodeInfo,
   TauriClient,
   tauriBilling,
+  tauriCredit,
   tauriFiles,
   tauriGit,
   tauriLatex,

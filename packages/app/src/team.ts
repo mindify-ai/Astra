@@ -1,6 +1,7 @@
 import type { AgentConnection, MissionMode, Role, State } from '@astra/client'
 
 const preferred: Record<string, Role> = {
+  'Astra agent': 'builder',
   'Claude Code': 'planner',
   Codex: 'builder',
   LangGraph: 'tester',
@@ -8,9 +9,13 @@ const preferred: Record<string, Role> = {
 }
 const fallback: Role[] = ['planner', 'builder', 'tester', 'reviewer']
 
-/** Connected agents with a sensible default role each. In a race every agent builds, except a reviewer when there are three or more. */
+/**
+ * Connected agents with a sensible default role each. In a race every agent builds, except a reviewer when there
+ * are three or more. An agent on its own builds: a planner alone would write a plan and change nothing.
+ */
 export function defaultTeam(state: State, mode: MissionMode): { agent: AgentConnection; role: Role }[] {
   const connected = Object.values(state.agents).filter((a) => a.status === 'connected')
+  if (connected.length === 1) return [{ agent: connected[0]!, role: 'builder' }]
   if (mode === 'race') {
     const reviewer =
       connected.length >= 3 ? connected.find((a) => preferred[a.name] === 'reviewer') : undefined
