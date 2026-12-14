@@ -83,6 +83,21 @@ pub fn check_endpoint(endpoint: &str, hosts: ViorantHosts) -> Result<reqwest::Ur
     Ok(url)
 }
 
+/// Astra's own agents on Viorant: Astra Agent's, and the one the built-in row pointed at before Astra Agent
+/// moved to Astra Cloud. Their run key is on Astra Cloud, never on a runner node.
+const ASTRA_HOSTED: [&str; 2] = [
+    "agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io",
+    "agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io",
+];
+
+/// Whether a Viorant row points at one of Astra's own agents. A runner node has no key for those, so the row
+/// runs as Astra Agent on Astra Cloud instead ([`super::resolve`]).
+pub fn astra_hosted(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint.trim()).is_ok_and(|url| {
+        url.scheme() == "https" && url.host_str().is_some_and(|h| ASTRA_HOSTED.contains(&h))
+    })
+}
+
 /// `{endpoint}/run`, keeping any base path.
 fn run_url(endpoint: &reqwest::Url) -> String {
     format!("{}/run", endpoint.as_str().trim_end_matches('/'))

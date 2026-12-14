@@ -96,4 +96,58 @@ describe('Astra Agent on Astra Cloud', () => {
     await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
     expect(screen.getByRole('link', { name: 'Start the free trial in Settings →' })).toBeTruthy()
   })
+
+  it("shows an earlier Viorant row at Astra's own agent as Astra Agent, and saves it that way", async () => {
+    const earlier = {
+      kind: 'agent' as const,
+      id: 'a-astra-viorant',
+      name: 'Astra',
+      vendor: 'VIORANT',
+      category: 'harness' as const,
+      transport: 'Endpoint',
+      adapter: {
+        type: 'viorant' as const,
+        endpoint: 'https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io',
+      },
+      runsOn: 'local' as const,
+      nodeId: 'n-mark-desktop',
+      commandPolicy: 'askMe' as const,
+      status: 'connected' as const,
+      requiresNetwork: true,
+    }
+    // A workspace from before the change: it has the earlier row and not the new one.
+    const before = demoSeed.entities.filter((e) => e.id !== 'a-astra-agent')
+    const seed = { ...demoSeed, entities: [...before, earlier] }
+    const client = new RecordingClient({ seed, latency: 0, nodeId: 'n-mark-desktop' })
+    const agentSecrets = new MockAgentSecrets()
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/setup/agents' }}
+        host={{ agentSecrets }}
+      />,
+    )
+    const user = userEvent.setup()
+    // One Astra Agent row: the earlier one stands in for the catalog's.
+    const rows = await screen.findAllByRole('button', { name: 'Astra Agent' })
+    expect(rows).toHaveLength(1)
+    await user.click(rows[0] as HTMLElement)
+    expect(screen.getByText('MINDIFY AI · BUILT IN')).toBeTruthy()
+    expect(screen.getByText(/Astra Agent runs on Astra Cloud/)).toBeTruthy()
+    expect(screen.queryByLabelText('Endpoint')).toBeNull()
+    expect(screen.queryByLabelText('Run key')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    expect(await within(screen.getByRole('status')).findByText('Connected')).toBeTruthy()
+    expect(client.getState().agents['a-astra-viorant']).toMatchObject({
+      name: 'Astra Agent',
+      vendor: 'MINDIFY AI',
+      transport: 'Built in · on Astra Cloud',
+      adapter: { type: 'astraAgent' },
+      status: 'connected',
+    })
+    expect(client.getState().agents['a-astra-agent']).toBeUndefined()
+    expect(agentSecrets.saved).toEqual([])
+  })
 })

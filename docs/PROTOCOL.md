@@ -523,6 +523,8 @@ configured) the person must be on `pro`, and a relay without Stripe lets everyon
   `task.tool_call`, `failed <tool>: <reason>` for a `task.tool_result` with `ok: false`, and `memory <names>` for a
   `memory.loaded`. A tool named `server__tool` reads `tool (server)`. Clients read a stored body that still holds
   the stream the same way, for display only. `fixtures/agent-reply-conformance.json` pins both readers.
+  It does the same for an agent whose adapter is `{type:"viorant"}` at one of Astra's own agents, the row
+  workspaces held before Astra Agent moved to Astra Cloud: no runner node has a run key for that address.
 - **Limits.** One person may have 2 runs going and start 10 a minute. `ASTRA_AGENT_DAILY_RUNS` caps the runs all
   people together start in a UTC day. The counters live in the relay process, one more reason it runs as one
   instance. Tasks and replies pass through and are never logged or stored.

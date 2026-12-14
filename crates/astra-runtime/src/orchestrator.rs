@@ -1163,7 +1163,8 @@ impl Orchestrator {
     async fn check_agent(&self, agent_id: &str, connect: bool) -> CmdResult {
         let agent = read(self.host(), |s| s.agents.get(agent_id).cloned())
             .ok_or_else(|| format!("unknown agent {agent_id}"))?;
-        let check: Result<(), String> = match &agent.adapter {
+        let adapter = agent.adapter.clone().map(adapters::resolve);
+        let check: Result<(), String> = match &adapter {
             None => Err("no adapter configured".into()),
             Some(Adapter::Acp { command, args }) | Some(Adapter::Command { command, args }) => {
                 crate::process::resolve_program(command, args).map(|_| ())
@@ -1437,6 +1438,7 @@ impl Orchestrator {
         let (agent_id, policy) = (agent.id, agent.command_policy);
         let adapter = agent
             .adapter
+            .map(adapters::resolve)
             .ok_or_else(|| format!("agent {agent_id} has no adapter configured"))?;
         let approver = Arc::new(MissionApprover {
             orch: self.clone(),
@@ -2885,7 +2887,7 @@ fn disconnected_message(agent: &str) -> String {
 /// A side session for this agent, or `None` when it has no adapter or is built in (the model answers then).
 fn side_snapshot(s: &State, mission: &Mission, ma: &MissionAgent) -> Option<SideSnapshot> {
     let agent = s.agents.get(&ma.agent_id)?;
-    let adapter = agent.adapter.clone()?;
+    let adapter = adapters::resolve(agent.adapter.clone()?);
     // A disconnected agent is never started, not even to answer on the side.
     if matches!(adapter, Adapter::Builtin { .. }) || agent.status == AgentStatus::NotConnected {
         return None;
