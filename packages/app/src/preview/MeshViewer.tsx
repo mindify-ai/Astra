@@ -274,9 +274,12 @@ function Viewer({
     }
     stage.current = built
     applyTheme(built, el)
-    // The theme is an attribute on the root element; repaint when it flips.
+    // The theme and its variant are attributes on the root element; repaint when either changes.
     const themes = new MutationObserver(() => applyTheme(built, el))
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+    themes.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-variant', 'class'],
+    })
     return () => {
       themes.disconnect()
       built.dispose()

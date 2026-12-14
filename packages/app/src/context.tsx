@@ -39,9 +39,11 @@ import {
   readLayout,
   readStored,
   readTheme,
+  readThemeVariants,
   readTools,
   resolveTheme,
   type Theme,
+  type ThemeVariants,
   type WorkbenchLayout,
   writeStored,
 } from './preferences'
@@ -225,7 +227,7 @@ export const useHost = () => useContext(HostContext)
 
 // ── UI preferences shared across screens (current repo, last mission, share panel) ──
 
-export type { Side, Theme, WorkbenchLayout } from './preferences'
+export type { Side, Theme, ThemeVariants, WorkbenchLayout } from './preferences'
 export { defaultLayout } from './preferences'
 
 interface UiState {
@@ -264,6 +266,9 @@ interface UiState {
   /** Dark, light, or following the OS; kept per device. */
   theme: Theme
   setTheme: (theme: Theme) => void
+  /** The variant each theme draws in (Settings, "Appearance"); kept per device. */
+  themeVariants: ThemeVariants
+  setThemeVariants: (variants: ThemeVariants) => void
   /** Which optional tools are on (Settings, "Features"); kept per device. */
   tools: ToolSet
   setTool: (id: ToolId, on: boolean) => void
@@ -296,19 +301,25 @@ export function useTelemetryEnabled(): boolean {
   return useSyncExternalStore(t.subscribe, t.enabled)
 }
 
-/** Sets `data-theme` on the document; `system` follows the OS while it is chosen. */
-function useDocumentTheme(theme: Theme) {
+/**
+ * Sets `data-theme` (dark or light) and `data-variant` on the document; `system` follows the OS while it is
+ * chosen, switching between the dark and the light variant.
+ */
+function useDocumentTheme(theme: Theme, variants: ThemeVariants) {
   useEffect(() => {
     if (typeof document === 'undefined') return
     const apply = () => {
-      document.documentElement.dataset.theme = resolveTheme(theme)
+      const resolved = resolveTheme(theme)
+      const root = document.documentElement
+      root.dataset.theme = resolved
+      root.dataset.variant = variants[resolved]
     }
     apply()
     if (theme !== 'system' || !window.matchMedia) return
     const m = window.matchMedia('(prefers-color-scheme: light)')
     m.addEventListener('change', apply)
     return () => m.removeEventListener('change', apply)
-  }, [theme])
+  }, [theme, variants])
 }
 
 export function AstraProvider({
@@ -406,7 +417,12 @@ export function AstraProvider({
     setThemeState(t)
     write('astra.theme', t)
   }, [])
-  useDocumentTheme(theme)
+  const [themeVariants, setThemeVariantsState] = useState(readThemeVariants)
+  const setThemeVariants = useCallback((v: ThemeVariants) => {
+    setThemeVariantsState(v)
+    write('astra.themeVariants', JSON.stringify(v))
+  }, [])
+  useDocumentTheme(theme, themeVariants)
   const [tools, setToolsState] = useState(readTools)
   const setTools = useCallback((next: ToolSet) => {
     setToolsState(next)
@@ -427,17 +443,18 @@ export function AstraProvider({
     if (!tools.miniBrowser) setMiniBrowserOpen(false)
   }, [tools.terminal, tools.miniBrowser])
   const preferences = useMemo<Preferences>(
-    () => ({ theme, layout, browserIsolated, tools }),
-    [theme, layout, browserIsolated, tools],
+    () => ({ theme, themeVariants, layout, browserIsolated, tools }),
+    [theme, themeVariants, layout, browserIsolated, tools],
   )
   const setPreferences = useCallback(
     (p: Preferences) => {
       setTheme(p.theme)
+      setThemeVariants(p.themeVariants)
       setLayout(() => p.layout)
       setBrowserIsolated(p.browserIsolated)
       setTools(p.tools)
     },
-    [setTheme, setLayout, setBrowserIsolated, setTools],
+    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools],
   )
   const ui = useMemo<UiState>(
     () => ({
@@ -473,6 +490,8 @@ export function AstraProvider({
       setSideThread,
       theme,
       setTheme,
+      themeVariants,
+      setThemeVariants,
       tools,
       setTool,
       preferences,
@@ -500,6 +519,8 @@ export function AstraProvider({
       setSideThread,
       theme,
       setTheme,
+      themeVariants,
+      setThemeVariants,
       tools,
       setTool,
       preferences,

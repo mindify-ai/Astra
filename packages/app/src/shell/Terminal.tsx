@@ -237,6 +237,15 @@ function TerminalDock({
 const cssVar = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 
+/** xterm.js colours from the tokens of the theme the document is drawn in. */
+const shellTheme = () => ({
+  background: cssVar('--surface', '#000000'),
+  foreground: cssVar('--ink', '#ffffff'),
+  cursor: cssVar('--signal', '#8cd44a'),
+  selectionBackground: cssVar('--selection', '#1e4d80'),
+  selectionInactiveBackground: cssVar('--selection-inactive', '#2b3440'),
+})
+
 /** One xterm.js view bound to a shell session. */
 function Shell({
   host,
@@ -274,13 +283,15 @@ function Shell({
         fontSize: 13,
         cursorBlink: true,
         scrollback: 5000,
-        theme: {
-          background: cssVar('--surface', '#000000'),
-          foreground: cssVar('--ink', '#ffffff'),
-          cursor: cssVar('--signal', '#8cd44a'),
-          selectionBackground: cssVar('--selection', '#1e4d80'),
-          selectionInactiveBackground: cssVar('--selection-inactive', '#2b3440'),
-        },
+        theme: shellTheme(),
+      })
+      // The theme and its variant are attributes on the root element; recolour when either changes.
+      const themes = new MutationObserver(() => {
+        term.options.theme = shellTheme()
+      })
+      themes.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'data-variant'],
       })
       const fit = new FitAddon()
       term.loadAddon(fit)
@@ -291,7 +302,10 @@ function Shell({
       }
       refit()
       view.current = { fit: refit, focus: () => term.focus() }
-      dispose = () => term.dispose()
+      dispose = () => {
+        themes.disconnect()
+        term.dispose()
+      }
       try {
         session = await host.open({
           cwd,

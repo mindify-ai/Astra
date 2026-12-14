@@ -10,10 +10,12 @@ import {
   memberCreditLeft,
   type WorkspaceSummary,
 } from '@astra/client'
+import { themeVariants } from '@astra/tokens'
 import {
   Avatar,
   Button,
   buttonClass,
+  cx,
   Data,
   Eyebrow,
   Field,
@@ -28,7 +30,7 @@ import {
   TextInput,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import {
   useAstraState,
   useClient,
@@ -580,7 +582,114 @@ function AppearanceSection() {
           ))}
         </div>
       </Fieldset>
+      <VariantPicker theme="dark" legend="Dark theme" />
+      <VariantPicker theme="light" legend="Light theme" />
     </Section>
+  )
+}
+
+/** The three looks of one theme, each drawn as a small preview in its own colours. */
+function VariantPicker({ theme, legend }: { theme: 'dark' | 'light'; legend: string }) {
+  const ui = useUi()
+  const telemetry = useTelemetry()
+  const options = themeVariants.filter((v) => v.theme === theme)
+  const chosen = ui.themeVariants[theme]
+  return (
+    <Fieldset legend={legend}>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
+        {options.map((v) => (
+          <VariantCard
+            key={v.id}
+            theme={theme}
+            id={v.id}
+            name={v.name}
+            description={v.description}
+            checked={chosen === v.id}
+            onChange={() => {
+              ui.setThemeVariants({ ...ui.themeVariants, [theme]: v.id })
+              telemetry.capture('setting_changed', { setting: `theme.${theme}`, value: v.id })
+            }}
+          />
+        ))}
+      </div>
+    </Fieldset>
+  )
+}
+
+function VariantCard({
+  theme,
+  id,
+  name,
+  description,
+  checked,
+  onChange,
+}: {
+  theme: 'dark' | 'light'
+  id: string
+  name: string
+  description: string
+  checked: boolean
+  onChange: () => void
+}) {
+  const key = useId()
+  return (
+    <label
+      className={cx(
+        'flex cursor-pointer flex-col border bg-surface-raised',
+        checked ? 'border-ink' : 'border-line',
+      )}
+    >
+      <ThemePreview theme={theme} variant={id} />
+      <span className="flex items-start gap-2 p-3">
+        <input
+          type="radio"
+          name={`theme-${theme}`}
+          checked={checked}
+          onChange={onChange}
+          aria-labelledby={`${key}-name`}
+          aria-describedby={`${key}-about`}
+          className="mt-1"
+        />
+        <span className="flex flex-col">
+          <b id={`${key}-name`} className="font-semibold">
+            {name}
+          </b>
+          <span id={`${key}-about`} className="text-[13px] leading-5 text-ink-muted">
+            {description}
+          </span>
+        </span>
+      </span>
+    </label>
+  )
+}
+
+/**
+ * A miniature window in a variant's own tokens: `data-theme` and `data-variant` on the element scope the
+ * theme's variables to it, whatever the page is drawn in.
+ */
+function ThemePreview({ theme, variant }: { theme: 'dark' | 'light'; variant: string }) {
+  return (
+    <span
+      aria-hidden
+      data-theme={theme}
+      data-variant={variant}
+      className="flex h-[84px] gap-2 border-b border-line bg-surface p-2 text-ink"
+    >
+      <span className="flex w-1/4 flex-col gap-1.5 bg-surface-alt p-1.5">
+        <span className="h-1 w-full bg-ink" />
+        <span className="h-1 w-3/4 bg-line-strong" />
+        <span className="h-1 w-3/4 bg-line-strong" />
+      </span>
+      <span className="flex flex-1 flex-col gap-1.5 border border-line bg-surface-raised p-2">
+        <span className="font-semibold text-[13px] leading-4">Aa</span>
+        <span className="h-1 w-3/4 bg-ink-muted" />
+        <span className="mt-auto flex items-center gap-1.5">
+          <span className="size-1.5 rounded-full bg-signal" />
+          <span className="h-1 w-6 bg-ink-muted" />
+          <span className="ml-auto h-2.5 w-6 bg-invert" />
+        </span>
+      </span>
+    </span>
   )
 }
 
