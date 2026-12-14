@@ -5,25 +5,30 @@ import {
   type HostBilling,
   type HostCapabilities,
   type HostCredit,
+  PlanCards,
   type Platform,
   SignIn,
   type WorkspacesHost,
 } from '@astra/app'
 import {
   type AstraClient,
+  billingLevel,
   billingReturn,
   browserRedirect,
+  type CreditOffer,
   clearPendingBilling,
   clearSession,
   creditOffer,
   DEFAULT_CREDIT_MODELS,
   demoSeed,
+  type Entity,
   explainWorkspaceError,
   type GpuHost,
   INVITE_PARAM,
   type KnownComputer,
   loadSession,
   loadViewing,
+  type MemberOffer,
   MockAgentSecrets,
   MockAuth,
   MockClient,
@@ -31,9 +36,11 @@ import {
   MockGpuHost,
   MockRemoteAccess,
   MockSshHost,
+  memberOfferOf,
   noTelemetry,
   PostHogTelemetry,
   pendingBilling,
+  pendingBillingLevel,
   RelayAuth,
   RelayBilling,
   RelayCredit,
@@ -75,13 +82,17 @@ const handoff = params.get('astraHandoff')
 const billingInAddress = billingReturn(location.search)
 if (billingInAddress) {
   // A link waits for sign-in, which can replace this page; Stripe's answer ends a link that was waiting.
-  if (billingInAddress === 'upgrade' || billingInAddress === 'manage') savePendingBilling(billingInAddress)
+  if (billingInAddress === 'upgrade' || billingInAddress === 'manage')
+    savePendingBilling(billingInAddress, billingLevel(location.search))
   else clearPendingBilling()
   const clean = new URL(location.href)
   clean.searchParams.delete('astraBilling')
+  clean.searchParams.delete('astraLevel')
   history.replaceState(history.state, '', clean.toString())
 }
 const billingReturned = billingInAddress ?? pendingBilling()
+/** The plan the desktop app's upgrade link asked for. */
+const billingReturnedLevel = pendingBillingLevel()
 
 /**
  * A teammate's invite link (`?astraInvite=<code>`): kept until this browser is signed in, then accepted, which
@@ -202,6 +213,18 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     working: false,
     error: null,
   })
+  // What this sync server sells, and its no-card trial, to say so on the sign-in page.
+  const [members, setMembers] = useState<MemberOffer | null>(null)
+  const [credits, setCredits] = useState<CreditOffer | null>(null)
+  useEffect(() => {
+    if (session) return
+    let live = true
+    void memberOfferOf(relay).then((m) => live && setMembers(m.enabled ? m : null))
+    void creditOffer(relay).then((o) => live && setCredits(o.enabled ? o : null))
+    return () => {
+      live = false
+    }
+  }, [relay, session])
   const signOut = () => {
     clearSession()
     setViewing(null)
@@ -321,21 +344,26 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     const relayBilling = new RelayBilling(relay, session.token)
     const back = () => `${location.origin}${location.pathname}`
     return {
-      upgrade: async () => {
+      upgrade: async (level) => {
         clearPendingBilling()
-        location.assign(await relayBilling.checkout(back()))
+        location.assign(await relayBilling.checkout(back(), level))
       },
       manage: async () => {
         clearPendingBilling()
         location.assign(await relayBilling.portal(back()))
       },
       returned: billingReturned,
+      returnedLevel: billingReturnedLevel,
     }
   }, [session, relay])
   const credit = useMemo<HostCredit | undefined>(() => {
     if (!session) return undefined
     const relayCredit = new RelayCredit(relay, session.token)
-    return { balance: () => relayCredit.balance(), offer: () => creditOffer(relay) }
+    return {
+      balance: () => relayCredit.balance(),
+      offer: () => creditOffer(relay),
+      members: () => memberOfferOf(relay),
+    }
   }, [session, relay])
   const workspaces = useMemo<WorkspacesHost | undefined>(
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
@@ -375,6 +403,17 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
             : undefined
         }
         onSignedIn={(s) => signedIn(s, 'github')}
+        trialDays={members?.trialDays ?? 0}
+        lead={
+          members && members.trialDays > 0
+            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: the Astra agent works on your code at once, on Astra Cloud or hosted on Viorant, and your workspace syncs across your devices and your team.`
+            : undefined
+        }
+        plans={
+          members ? (
+            <PlanCards compact offer={credits} offered={members.levels} credit={credits?.enabled === true} />
+          ) : undefined
+        }
       />
     )
   }
@@ -452,11 +491,36 @@ function Demo() {
   )
 }
 
-const DEMO_OFFER = {
+const DEMO_OFFER: CreditOffer = {
   enabled: true,
   grantMicros: 5_000_000,
   memberMonthlyMicros: 5_000_000,
+  levels: {
+    sync: { monthlyMicros: 5_000_000 },
+    pro: { monthlyMicros: 15_000_000 },
+    max: { monthlyMicros: 90_000_000 },
+  },
+  hosted: ['viorant'],
+  viorantRunMicros: 50_000,
   models: DEFAULT_CREDIT_MODELS,
+}
+
+/** The demo sync server sells all three memberships, with the no-card trial. */
+const DEMO_MEMBERS: MemberOffer = { enabled: true, levels: ['sync', 'pro', 'max'], trialDays: 7 }
+
+/** A first launch that starts signed in is on day one of the trial, as the relay records it at sign-up. */
+function trialPlan(personId: string): Entity {
+  const ends = new Date(Date.now() + 7 * 86_400_000).toISOString()
+  return {
+    kind: 'plan',
+    id: personId,
+    personId,
+    tier: 'pro',
+    renewsAt: ends,
+    cancelAtPeriodEnd: true,
+    level: 'pro',
+    trialEndsAt: ends,
+  }
 }
 
 /** A new workspace on a machine that runs agents: the catalog, no repository, and this browser as its runner. */
@@ -480,10 +544,18 @@ const firstRunSeed: SeedFile = {
  * real: signing in is a click, the folder picker answers with a made-up path, and the credit is a mock.
  * `?firstrun=in` starts signed in.
  */
+const startsSignedIn = params.get('firstrun') === 'in'
+
 function FirstRun() {
-  const [signedIn, setSignedIn] = useState(params.get('firstrun') === 'in')
+  const [signedIn, setSignedIn] = useState(startsSignedIn)
   const client = useMemo(
-    () => new MockClient({ seed: firstRunSeed, latency: params.has('instant') ? 0 : 600 }),
+    () =>
+      new MockClient({
+        seed: startsSignedIn
+          ? { ...firstRunSeed, entities: [...firstRunSeed.entities, trialPlan(firstRunSeed.me)] }
+          : firstRunSeed,
+        latency: params.has('instant') ? 0 : 600,
+      }),
     [],
   )
   const host = useMemo<HostCapabilities>(() => {
@@ -491,14 +563,27 @@ function FirstRun() {
     const account: HostAccount = {
       server: 'goastra.cloud.run',
       person: signedIn ? { kind: 'person', id: starterSeed.me, name: 'You', initials: 'ME' } : null,
-      auth: () => new MockAuth(),
+      // An Astra account, as on goastra.cloud.run: SIGN UP opens the account page; here it signs in at once.
+      auth: () =>
+        Object.assign(new MockAuth(), {
+          memberSignIn: async () => ({
+            token: 'demo',
+            workspaceId: firstRunSeed.workspaceId,
+            person: { kind: 'person' as const, id: starterSeed.me, name: 'You', initials: 'ME' },
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          }),
+        }),
       signIn: async () => setSignedIn(true),
     }
     return {
       account,
       pickFolder: async () => '/Users/you/code/gateway',
       agentSecrets: new MockAgentSecrets(),
-      credit: { balance: signedIn ? () => mock.balance() : undefined, offer: async () => DEMO_OFFER },
+      credit: {
+        balance: signedIn ? () => mock.balance() : undefined,
+        offer: async () => DEMO_OFFER,
+        members: async () => DEMO_MEMBERS,
+      },
       appVersion: __ASTRA_VERSION__,
     }
   }, [signedIn])

@@ -1191,11 +1191,22 @@ impl Orchestrator {
                     .secrets
                     .get(crate::secrets::names::VIORANT_RUN_KEY)
                     .is_some_and(|k| !k.trim().is_empty());
-                if !has_key {
+                let hosted = match (&self.inner.config.llm_gateway, has_key) {
+                    // No run key, but signed in to Astra: the relay runs Astra's hosted agent on credit. Whether
+                    // it hosts this endpoint is the relay's to say at the first run.
+                    (Some(gateway), false) => Some(gateway.check().await),
+                    _ => None,
+                };
+                if let Some(check) = hosted {
+                    check
+                } else if !has_key {
                     let id = self.host().node_id();
                     let name = read(self.host(), |s| s.nodes.get(&id).map(|n| n.name.clone()))
                         .unwrap_or(id);
-                    Err(format!("No Viorant run key on {name}. Add it in Connect."))
+                    Err(format!(
+                        "No Viorant run key on {name}. Sign in to Astra to run the hosted Astra agent on your \
+                         credit, or add a run key in Connect."
+                    ))
                 } else {
                     // The same allowlist as a run: the endpoint is editable by any member, so never let it
                     // point this node's requests elsewhere. Any HTTP answer from the endpoint's origin means it

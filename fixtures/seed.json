@@ -347,7 +347,9 @@
       "personId": "p-mark",
       "tier": "pro",
       "renewsAt": "2026-12-21T08:30:00Z",
-      "cancelAtPeriodEnd": false
+      "cancelAtPeriodEnd": false,
+      "level": "pro",
+      "trialEndsAt": null
     },
     {
       "kind": "mission",

@@ -4,6 +4,7 @@ import {
   DEFAULT_SYNC_SERVER,
   isTauri,
   MockClient,
+  memberOfferOf,
   noTelemetry,
   PostHogTelemetry,
   RelayAuth,
@@ -158,6 +159,8 @@ function startNode() {
                 offer: desktop
                   ? () => creditOffer(serverBaseUrl(account.server) ?? account.server)
                   : undefined,
+                // The plans and the no-card trial, said on Welcome and the sign-in page (phones sign in too).
+                members: () => memberOfferOf(serverBaseUrl(account.server) ?? account.server),
               },
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,

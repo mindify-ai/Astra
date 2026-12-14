@@ -1,19 +1,26 @@
 // Astra Member through the relay's Stripe endpoints (docs/PROTOCOL.md "Billing"). The relay keeps the Stripe keys;
 // this only asks it for a Checkout or billing-portal page and sends the browser there.
 
+import type { Plan, PlanLevel } from './types'
+
 /**
- * Astra Member, as shown in the apps: syncing through the sync server, remote access to your computers and
- * monitoring their agents from anywhere. The relay enforces each (`proRequired`).
- * Stripe's price (`STRIPE_PRO_PRICE_ID` on the relay) is what is charged; the wire names (`pro`, `alreadyPro`,
- * `proRequired`) predate the name.
+ * Astra Member, as shown in the apps. Every membership includes syncing through the sync server, remote access to
+ * your computers and monitoring their agents from anywhere; the relay enforces each (`proRequired`). Each also adds
+ * Astra credit every month for the Astra agent, on Astra Cloud and hosted on Viorant: a little with Sync, more with
+ * Pro and Max.
+ * Stripe's prices (`STRIPE_PRO_PRICE_ID` for Sync, `STRIPE_MEMBER_PRO_PRICE_ID`, `STRIPE_MEMBER_MAX_PRICE_ID` on
+ * the relay) are what is charged; the wire names (`pro`, `alreadyPro`, `proRequired`) predate the name.
  */
 export const ASTRA_MEMBER = {
   name: 'Astra Member',
+  /** The base membership's price, for one-line offers. */
   price: '$10',
   currency: 'USD',
   interval: 'month',
-  /** The free trial Stripe Checkout gives someone who has never subscribed (`STRIPE_TRIAL_DAYS` on the relay). */
+  /** The no-card trial a new account starts with (`STRIPE_TRIAL_DAYS` on the relay), of `trialLevel`. */
   trialDays: 7,
+  trialLevel: 'pro' as PlanLevel,
+  /** What every membership includes. */
   includes: [
     'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
     'Remote access: open your computers’ workspaces from your phone or a browser, anywhere',
@@ -21,9 +28,121 @@ export const ASTRA_MEMBER = {
   ],
 } as const
 
+/** One Astra Member plan, as the apps show it. */
+export interface MemberLevel {
+  level: PlanLevel
+  /** "Sync", "Pro", "Max". */
+  name: string
+  /** "$10". */
+  price: string
+  /** US dollars a month, for comparing. */
+  usd: number
+  /** One sentence: who it is for. */
+  pitch: string
+  /** Astra credit each month for the Astra agent, in US dollars (the relay's settings decide the real amount). */
+  monthlyCreditUsd: number
+  /** What it adds to the plan below it. */
+  adds: string[]
+}
+
+/** The memberships, cheapest first. Each includes everything in the one before it. */
+export const MEMBER_LEVELS: readonly MemberLevel[] = [
+  {
+    level: 'sync',
+    name: 'Sync',
+    price: '$10',
+    usd: 10,
+    pitch: 'Your workspace everywhere: sync, remote access and monitoring.',
+    monthlyCreditUsd: 5,
+    adds: [...ASTRA_MEMBER.includes, 'A little Astra credit each month for the Astra agent'],
+  },
+  {
+    level: 'pro',
+    name: 'Pro',
+    price: '$20',
+    usd: 20,
+    pitch: 'Everything in Sync, and the Astra agent for everyday work on your code.',
+    monthlyCreditUsd: 15,
+    adds: [
+      'The Astra agent on Astra Cloud and hosted on Viorant, without keys of your own',
+      'Three times the Astra credit of Sync each month',
+    ],
+  },
+  {
+    level: 'max',
+    name: 'Max',
+    price: '$100',
+    usd: 100,
+    pitch: 'Everything in Pro, with room for long missions and many agents at once.',
+    monthlyCreditUsd: 90,
+    adds: ['Six times the Astra credit of Pro each month', 'Room for long missions and parallel agents'],
+  },
+]
+
+/** A membership by its level. */
+export const memberLevel = (level: PlanLevel): MemberLevel =>
+  MEMBER_LEVELS.find((l) => l.level === level) ?? (MEMBER_LEVELS[0] as MemberLevel)
+
+/** The membership a plan is, if it is one: plans from before levels are Sync. */
+export const planLevel = (plan: Plan | null | undefined): PlanLevel | null =>
+  plan?.tier === 'pro' ? (plan.level ?? 'sync') : null
+
+/** True while the plan is the no-card trial the relay starts at sign-up (no subscription behind it yet). */
+export const onTrial = (plan: Plan | null | undefined, now: number = Date.now()): boolean =>
+  plan?.tier === 'pro' &&
+  plan.trialEndsAt !== null &&
+  plan.cancelAtPeriodEnd &&
+  plan.renewsAt === plan.trialEndsAt &&
+  Date.parse(plan.trialEndsAt) > now
+
+/** Whole days left of a trial (at least 1 while it runs); 0 when it is over or there is none. */
+export const trialDaysLeft = (plan: Plan | null | undefined, now: number = Date.now()): number =>
+  onTrial(plan, now) && plan?.trialEndsAt
+    ? Math.max(1, Math.ceil((Date.parse(plan.trialEndsAt) - now) / 86_400_000))
+    : 0
+
 /** "7 days free, then $10 a month". */
 export const memberOffer = (): string =>
   `${ASTRA_MEMBER.trialDays} days free, then ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
+
+/** "Start with 7 days of Pro, free. No card." */
+export const trialOffer = (days: number = ASTRA_MEMBER.trialDays): string =>
+  `Start with ${days} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name}, free. No card.`
+
+/** What a sync server sells, before anyone signs in (`GET /v1/billing/offer`). */
+export interface MemberOffer {
+  enabled: boolean
+  /** The memberships it sells, cheapest first. */
+  levels: PlanLevel[]
+  /** The no-card trial a new account starts with; 0 when there is none. */
+  trialDays: number
+}
+
+const NO_MEMBER_OFFER: MemberOffer = { enabled: false, levels: [], trialDays: 0 }
+
+/** A membership offer from the relay's JSON; nothing on offer when it is not one. */
+export function parseMemberOffer(json: unknown): MemberOffer {
+  const o = (json ?? {}) as Record<string, unknown>
+  if (o.enabled !== true || !Array.isArray(o.levels)) return NO_MEMBER_OFFER
+  const levels = MEMBER_LEVELS.map((l) => l.level).filter((l) => (o.levels as unknown[]).includes(l))
+  const days =
+    typeof o.trialDays === 'number' && Number.isFinite(o.trialDays) ? Math.max(0, Math.trunc(o.trialDays)) : 0
+  return levels.length ? { enabled: true, levels, trialDays: days } : NO_MEMBER_OFFER
+}
+
+/** What a relay sells. Never rejects: one that cannot be reached, or from before levels, offers nothing here. */
+export async function memberOfferOf(
+  relayUrl: string,
+  fetchImpl: typeof fetch = (...args) => fetch(...args),
+): Promise<MemberOffer> {
+  try {
+    const res = await fetchImpl(new URL('/v1/billing/offer', relayUrl))
+    if (!res.ok) return NO_MEMBER_OFFER
+    return parseMemberOffer(await res.json())
+  } catch {
+    return NO_MEMBER_OFFER
+  }
+}
 
 export type BillingErrorCode =
   /** The sync server has no Stripe keys. */
@@ -53,8 +172,11 @@ export class BillingError extends Error {
 
 /** Starts Stripe pages for the signed-in person; each resolves with the page to send the browser to. */
 export interface Billing {
-  /** Stripe Checkout for Astra Member; Stripe comes back to `returnUrl` with `astraBilling=success|cancelled`. */
-  checkout(returnUrl: string): Promise<string>
+  /**
+   * Stripe Checkout for an Astra Member level (Sync when absent); Stripe comes back to `returnUrl` with
+   * `astraBilling=success|cancelled`.
+   */
+  checkout(returnUrl: string, level?: PlanLevel): Promise<string>
   /** Stripe's billing portal (card, invoices, cancel); it comes back to `returnUrl`. */
   portal(returnUrl: string): Promise<string>
 }
@@ -76,13 +198,13 @@ export class RelayBilling implements Billing {
     private readonly fetchImpl: Fetch = (...args) => fetch(...args),
   ) {}
 
-  private async post(path: string, returnUrl: string): Promise<string> {
+  private async post(path: string, body: Record<string, unknown>): Promise<string> {
     let res: Response
     try {
       res = await this.fetchImpl(new URL(path, this.relayUrl), {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
-        body: JSON.stringify({ returnUrl }),
+        body: JSON.stringify(body),
       })
     } catch (e) {
       throw new BillingError('network', `Could not reach the sync server (${String(e)}).`)
@@ -98,12 +220,12 @@ export class RelayBilling implements Billing {
     return json.url
   }
 
-  checkout(returnUrl: string) {
-    return this.post('/v1/billing/checkout', returnUrl)
+  checkout(returnUrl: string, level: PlanLevel = 'sync') {
+    return this.post('/v1/billing/checkout', { returnUrl, level })
   }
 
   portal(returnUrl: string) {
-    return this.post('/v1/billing/portal', returnUrl)
+    return this.post('/v1/billing/portal', { returnUrl })
   }
 }
 
@@ -116,14 +238,36 @@ export function billingReturn(search: string): BillingReturn | null {
   return v === 'upgrade' || v === 'manage' || v === 'success' || v === 'cancelled' ? v : null
 }
 
-const PENDING = 'astra.pendingBilling'
+/** Reads the membership an upgrade link asks for (`astraLevel`); null when absent or unknown. */
+export function billingLevel(search: string): PlanLevel | null {
+  const v = new URLSearchParams(search).get('astraLevel')
+  return v === 'sync' || v === 'pro' || v === 'max' ? v : null
+}
 
-/** Keeps the desktop app's upgrade or manage link across sign-in (the redirect flow replaces the page). */
-export function savePendingBilling(action: 'upgrade' | 'manage'): void {
+const PENDING = 'astra.pendingBilling'
+const PENDING_LEVEL = 'astra.pendingBillingLevel'
+
+/**
+ * Keeps the desktop app's upgrade or manage link across sign-in (the redirect flow replaces the page), with the
+ * plan an upgrade link asked for.
+ */
+export function savePendingBilling(action: 'upgrade' | 'manage', level?: PlanLevel | null): void {
   try {
     sessionStorage.setItem(PENDING, action)
+    if (action === 'upgrade' && level) sessionStorage.setItem(PENDING_LEVEL, level)
+    else sessionStorage.removeItem(PENDING_LEVEL)
   } catch {
-    /* storage blocked: BECOME A MEMBER is still on the page after signing in */
+    /* storage blocked: the plans are still on the page after signing in */
+  }
+}
+
+/** The plan the kept upgrade link asked for; null when none was kept. */
+export function pendingBillingLevel(): PlanLevel | null {
+  try {
+    const level = sessionStorage.getItem(PENDING_LEVEL)
+    return level === 'sync' || level === 'pro' || level === 'max' ? level : null
+  } catch {
+    return null
   }
 }
 
@@ -141,15 +285,17 @@ export function pendingBilling(): 'upgrade' | 'manage' | null {
 export function clearPendingBilling(): void {
   try {
     sessionStorage.removeItem(PENDING)
+    sessionStorage.removeItem(PENDING_LEVEL)
   } catch {
     /* nothing was kept */
   }
 }
 
 /** The address for the desktop app to open: the relay sends the browser to the web app, which continues to Stripe. */
-export function billingBeginUrl(relayUrl: string, action: 'upgrade' | 'manage'): string {
+export function billingBeginUrl(relayUrl: string, action: 'upgrade' | 'manage', level?: PlanLevel): string {
   const u = new URL('/v1/billing/begin', relayUrl)
   u.searchParams.set('action', action)
+  if (action === 'upgrade' && level) u.searchParams.set('level', level)
   return u.toString()
 }
 
@@ -164,7 +310,7 @@ export function explainBillingError(e: unknown): string {
     case 'badRedirect':
       return 'This sync server does not allow this app’s address. Ask its admin to add it.'
     case 'alreadyPro':
-      return 'You are already an Astra Member.'
+      return 'You are already an Astra Member. Change your plan in Manage billing.'
     case 'noSubscription':
       return 'There is no Astra Member subscription to manage yet.'
     case 'notOpened':

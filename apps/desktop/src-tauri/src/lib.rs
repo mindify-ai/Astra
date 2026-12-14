@@ -173,10 +173,11 @@ async fn billing_open(
     app: AppHandle,
     state: State<'_, AppState>,
     action: String,
+    level: Option<String>,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let (server, token) = relay_session(&state)?;
-    let (path, body) = billing::request(&server, &action).ok_or("server")?;
+    let (path, body) = billing::request(&server, &action, level.as_deref()).ok_or("server")?;
     let answer = workspaces::call(&server, &token, reqwest::Method::POST, path, Some(body)).await?;
     let page = billing::page(&answer).ok_or_else(|| "server".to_string())?;
     app.opener()

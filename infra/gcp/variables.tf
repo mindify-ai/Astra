@@ -182,12 +182,34 @@ variable "stripe_webhook_secret" {
 }
 
 variable "stripe_pro_price_id" {
-  description = "The Astra Member price in Stripe (price_…): US$10 a month, recurring."
+  description = "The Astra Member Sync price in Stripe (price_…): US$10 a month, recurring. The base membership: Pro and Max need it."
   type        = string
   default     = ""
 
   validation {
     condition     = var.stripe_pro_price_id == "" || startswith(var.stripe_pro_price_id, "price_")
+    error_message = "A Stripe price id starts with price_."
+  }
+}
+
+variable "stripe_member_pro_price_id" {
+  description = "The Astra Member Pro price in Stripe (price_…): US$20 a month, recurring. Empty: Pro is not sold."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.stripe_member_pro_price_id == "" || startswith(var.stripe_member_pro_price_id, "price_")
+    error_message = "A Stripe price id starts with price_."
+  }
+}
+
+variable "stripe_member_max_price_id" {
+  description = "The Astra Member Max price in Stripe (price_…): US$100 a month, recurring. Empty: Max is not sold."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.stripe_member_max_price_id == "" || startswith(var.stripe_member_max_price_id, "price_")
     error_message = "A Stripe price id starts with price_."
   }
 }
@@ -205,7 +227,7 @@ variable "stripe_portal_configuration_id" {
 
 
 variable "stripe_trial_days" {
-  description = "The free trial, in days, that Stripe Checkout gives someone who has never subscribed to Astra Member. The card is taken up front and charged when the trial ends. 0 turns the trial off."
+  description = "The no-card free trial of Pro, in days, that a new account starts when it signs up. Choosing a plan during it pays from the day it ends. 0 turns the trial off."
   type        = number
   default     = 7
 
@@ -246,6 +268,57 @@ variable "credit_member_monthly_usd" {
 
   validation {
     condition     = var.credit_member_monthly_usd == null ? true : var.credit_member_monthly_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
+variable "credit_pro_monthly_usd" {
+  description = "Astra credit a Pro member gets each month, in US dollars. Unset: the relay's default (15). Needs anthropic_api_key or viorant_run_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.credit_pro_monthly_usd == null ? true : var.credit_pro_monthly_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
+variable "credit_max_monthly_usd" {
+  description = "Astra credit a Max member gets each month, in US dollars. Unset: the relay's default (90). Needs anthropic_api_key or viorant_run_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.credit_max_monthly_usd == null ? true : var.credit_max_monthly_usd >= 0
+    error_message = "A credit amount is in US dollars and can't be negative."
+  }
+}
+
+variable "viorant_endpoint" {
+  description = "The Viorant agent the relay hosts on Astra credit (https://<name>.agents.viorant.io). Needs viorant_run_key."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.viorant_endpoint == "" || startswith(var.viorant_endpoint, "https://")
+    error_message = "The hosted Viorant agent is reached over https://."
+  }
+}
+
+variable "viorant_run_key" {
+  description = "Astra's own run key for the hosted Viorant agent: signed-in people run it on their Astra credit, without a key of their own. Never a person's key. Empty: no hosted agent. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "viorant_run_usd" {
+  description = "What one run of the hosted Viorant agent costs, in US dollars. Unset: the relay's default (0.05)."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.viorant_run_usd == null ? true : var.viorant_run_usd >= 0
     error_message = "A credit amount is in US dollars and can't be negative."
   }
 }

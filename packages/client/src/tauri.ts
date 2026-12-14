@@ -8,7 +8,7 @@ import { HlcClock } from './hlc'
 import type { LatexBuild, LatexEngine, LatexHost } from './latex'
 import { Store } from './store'
 import type { TerminalHost } from './terminal'
-import type { Connectivity, Op, Person, Presence, Snapshot } from './types'
+import type { Connectivity, Op, Person, PlanLevel, Presence, Snapshot } from './types'
 import {
   type Invite,
   inviteLink,
@@ -298,13 +298,13 @@ export function tauriCredit(): Credit {
  * so nobody signs in to the web app on the way. Rejects with a `BillingError`, also when no browser opened.
  */
 export function tauriBilling(): {
-  upgrade(): Promise<void>
+  upgrade(level?: PlanLevel): Promise<void>
   manage(): Promise<void>
 } {
-  const open = async (action: 'upgrade' | 'manage') => {
+  const open = async (action: 'upgrade' | 'manage', level?: PlanLevel) => {
     const { invoke } = await import('@tauri-apps/api/core')
     try {
-      await invoke('billing_open', { action })
+      await invoke('billing_open', { action, level: level ?? null })
     } catch (e) {
       const code = String(e)
       const known: BillingErrorCode[] = [
@@ -319,7 +319,7 @@ export function tauriBilling(): {
       throw new BillingError(known.find((k) => k === code) ?? 'server')
     }
   }
-  return { upgrade: () => open('upgrade'), manage: () => open('manage') }
+  return { upgrade: (level) => open('upgrade', level), manage: () => open('manage') }
 }
 
 const workspaceInvoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {

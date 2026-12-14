@@ -1,6 +1,10 @@
 //! Viorant adapter: one `POST {endpoint}/run` with `{"task": <prompt>}` per turn, authorized with the run key
 //! kept on this runner node (secret `viorant_run_key`). The reply becomes message text.
 //!
+//! Without a run key, a node signed in to Astra runs the Astra agent Astra hosts on Viorant through its relay
+//! instead (`POST <relay>/v1/agents/viorant/run` with a gateway token, `{endpoint, task}`), paid from the
+//! person's Astra credit with Astra's own run key, which never reaches this node.
+//!
 //! The run key is read per turn and only ever goes into the `Authorization` header: never into an op, a log
 //! line or an error.
 //!
@@ -13,7 +17,17 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::gateway::{SESSION_ENDED, UNREACHABLE, USED_UP};
 use crate::secrets::names::VIORANT_RUN_KEY;
+
+/// No run key here, and the node is not signed in to Astra.
+pub const NO_KEY: &str = "No Viorant run key on this runner node. Sign in to Astra to run the hosted Astra agent \
+                          on your credit, or add a run key in Connect.";
+/// The relay hosts a different Viorant agent (or none at that address).
+pub const NOT_HOSTED: &str = "Astra does not host this Viorant agent. Add its run key in Connect.";
+/// The relay hosts no Viorant agent.
+pub const NOT_OFFERED: &str = "This sync server does not host the Astra agent on Viorant. Add a Viorant run key in \
+                               Connect.";
 
 /// Talks to an agent hosted on Viorant.
 pub struct ViorantAdapter {
@@ -138,20 +152,53 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// Where one turn goes.
+enum Target<'a> {
+    /// The agent itself, with this node's run key.
+    Direct { url: &'a str, key: &'a str },
+    /// The relay's hosted route, with a gateway token, for the agent at `endpoint`.
+    Hosted {
+        url: &'a str,
+        token: &'a str,
+        endpoint: &'a str,
+    },
+}
+
+/// The sentence for a refused hosted run.
+fn hosted_refusal(status: reqwest::StatusCode) -> String {
+    match status.as_u16() {
+        401 => SESSION_ENDED,
+        402 => USED_UP,
+        404 => NOT_HOSTED,
+        503 => NOT_OFFERED,
+        429 => "Too many runs on Astra credit right now. Try again in a moment.",
+        502 => "The hosted Astra agent on Viorant did not answer. Try again in a moment.",
+        _ => UNREACHABLE,
+    }
+    .to_string()
+}
+
 /// Runs one task. `Ok(Some(text))` when it finished, `Ok(None)` when cancelled.
 async fn run_task(
     http: &reqwest::Client,
-    url: &str,
-    key: &str,
+    target: Target<'_>,
     task: &str,
     ctl: &mut mpsc::UnboundedReceiver<AgentControl>,
     queued: &mut Vec<String>,
 ) -> Result<Option<String>, String> {
     let call = async {
+        let (url, secret, body) = match target {
+            Target::Direct { url, key } => (url, key, json!({ "task": task })),
+            Target::Hosted {
+                url,
+                token,
+                endpoint,
+            } => (url, token, json!({ "endpoint": endpoint, "task": task })),
+        };
         let resp = http
             .post(url)
-            .bearer_auth(key)
-            .json(&json!({ "task": task }))
+            .bearer_auth(secret)
+            .json(&body)
             .send()
             .await
             .map_err(|e| format!("Viorant run failed: {}", e.without_url()))?;
@@ -161,7 +208,10 @@ async fn run_task(
             .await
             .map_err(|e| format!("Viorant run failed: {}", e.without_url()))?;
         if !status.is_success() {
-            let detail = truncate(&body, ERROR_BODY_CHARS).replace(key, "***");
+            if matches!(target, Target::Hosted { .. }) {
+                return Err(hosted_refusal(status));
+            }
+            let detail = truncate(&body, ERROR_BODY_CHARS).replace(secret, "***");
             return Err(if detail.is_empty() {
                 format!("Viorant run failed: HTTP {status}")
             } else {
@@ -192,10 +242,19 @@ impl AgentAdapter for ViorantAdapter {
         let url = run_url(&endpoint);
         let host = host_of(endpoint.as_str());
         let http = http_client(self.hosts, None).map_err(|e| AdapterError::Other(e.to_string()))?;
+        // The relay may be plain HTTP on a developer's machine; redirects stay off either way.
+        let relay_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| AdapterError::Other(e.to_string()))?;
+        let endpoint_str = endpoint.as_str().to_string();
         tokio::spawn(async move {
             let result: Result<(), String> = async {
                 let mut prompt = Some(ctx.prompt.clone());
                 let mut queued = Vec::new();
+                // A gateway token for the hosted agent, fetched once per session when there is no run key.
+                let mut hosted: Option<(String, String)> = None;
                 loop {
                     let Some(task) = prompt.take() else {
                         match ctl_rx.recv().await {
@@ -209,12 +268,40 @@ impl AgentAdapter for ViorantAdapter {
                     let key = ctx
                         .secrets
                         .get(VIORANT_RUN_KEY)
-                        .filter(|k| !k.trim().is_empty())
-                        .ok_or("No Viorant run key on this runner node")?;
-                    ctx.logs.push(format!("viorant run {host}"));
-                    let Some(text) =
-                        run_task(&http, &url, key.trim(), &task, &mut ctl_rx, &mut queued).await?
-                    else {
+                        .filter(|k| !k.trim().is_empty());
+                    let done = match key {
+                        Some(key) => {
+                            ctx.logs.push(format!("viorant run {host}"));
+                            let target = Target::Direct {
+                                url: &url,
+                                key: key.trim(),
+                            };
+                            run_task(&http, target, &task, &mut ctl_rx, &mut queued).await?
+                        }
+                        None => {
+                            if hosted.is_none() {
+                                let gateway = ctx.llm_gateway.as_ref().ok_or(NO_KEY)?;
+                                let access = gateway.access().await.map_err(|e| {
+                                    if e == crate::gateway::SIGN_IN {
+                                        NO_KEY.to_string()
+                                    } else {
+                                        e
+                                    }
+                                })?;
+                                let at = access.hosted_viorant_url().ok_or(NOT_OFFERED)?;
+                                hosted = Some((at, access.token));
+                            }
+                            let (at, token) = hosted.as_ref().ok_or(NO_KEY)?;
+                            ctx.logs.push(format!("viorant run {host} on Astra credit"));
+                            let target = Target::Hosted {
+                                url: at,
+                                token,
+                                endpoint: &endpoint_str,
+                            };
+                            run_task(&relay_http, target, &task, &mut ctl_rx, &mut queued).await?
+                        }
+                    };
+                    let Some(text) = done else {
                         return Ok(());
                     };
                     if !text.is_empty() {

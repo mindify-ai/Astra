@@ -7,15 +7,25 @@
 use serde_json::{Value, json};
 
 /// The relay call for `action` (`upgrade`: Stripe Checkout; `manage`: Stripe's billing portal) on the sync server
-/// at `server` (its HTTP base): the path, and the body with the address Stripe comes back to.
-pub fn request(server: &str, action: &str) -> Option<(&'static str, Value)> {
-    let path = match action {
-        "upgrade" => "/v1/billing/checkout",
-        "manage" => "/v1/billing/portal",
-        _ => return None,
-    };
+/// at `server` (its HTTP base): the path, and the body with the address Stripe comes back to. `level` is the
+/// membership to buy with `upgrade` (`sync`, `pro`, `max`; Sync when `None`); anything else is refused.
+pub fn request(server: &str, action: &str, level: Option<&str>) -> Option<(&'static str, Value)> {
     let back = format!("{}/v1/billing/done", server.trim_end_matches('/'));
-    Some((path, json!({ "returnUrl": back })))
+    match action {
+        "upgrade" => {
+            let level = match level {
+                None => "sync",
+                Some(l @ ("sync" | "pro" | "max")) => l,
+                Some(_) => return None,
+            };
+            Some((
+                "/v1/billing/checkout",
+                json!({ "returnUrl": back, "level": level }),
+            ))
+        }
+        "manage" => Some(("/v1/billing/portal", json!({ "returnUrl": back }))),
+        _ => None,
+    }
 }
 
 /// The page to open from the relay's answer (`{url}`). Only an `https` address is opened: the answer is another
@@ -33,16 +43,21 @@ mod tests {
 
     #[test]
     fn asks_for_checkout_or_the_portal_and_comes_back_to_the_relay() {
-        let (path, body) = request("https://sync.example.com/", "upgrade").expect("upgrade");
+        let (path, body) = request("https://sync.example.com/", "upgrade", None).expect("upgrade");
         assert_eq!(path, "/v1/billing/checkout");
         assert_eq!(
             body["returnUrl"],
             "https://sync.example.com/v1/billing/done"
         );
-        let (path, body) = request("http://127.0.0.1:8080", "manage").expect("manage");
+        assert_eq!(body["level"], "sync");
+        let (_, body) =
+            request("https://sync.example.com", "upgrade", Some("max")).expect("upgrade");
+        assert_eq!(body["level"], "max");
+        assert!(request("https://sync.example.com", "upgrade", Some("ultra")).is_none());
+        let (path, body) = request("http://127.0.0.1:8080", "manage", None).expect("manage");
         assert_eq!(path, "/v1/billing/portal");
         assert_eq!(body["returnUrl"], "http://127.0.0.1:8080/v1/billing/done");
-        assert!(request("https://sync.example.com", "refund").is_none());
+        assert!(request("https://sync.example.com", "refund", None).is_none());
     }
 
     #[test]

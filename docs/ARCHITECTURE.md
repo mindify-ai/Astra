@@ -16,7 +16,8 @@ It works remotely or fully locally, with or without internet.
    ops in an append-only log, and they sync when a connection exists.
 2. **Agents run where you put them.** Only _runner nodes_ execute agents: the desktop app, or `astrad` on your own
    server. Your API keys live in that machine's keychain. The SaaS backend never sees them and never runs agents;
-   the one provider key it holds is Astra's own Anthropic key, which pays for Astra credit.
+   the only provider keys it holds are Astra's own: its Anthropic key and its Viorant run key, which Astra credit
+   pays for.
 3. **One UI, every platform.** One React app is mounted by the Tauri shell (desktop, iOS, Android) and by the
    web build. Layouts adapt per platform (title bars, phone chrome), but screens are shared.
 4. **One protocol.** The same op format and sync frames are used between every pair of nodes: phone ↔ relay,
@@ -218,6 +219,10 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
     endpoint, so the runner treats it as untrusted: both a run and the check refuse anything but
     `https://<name>.agents.viorant.io` on the default port, with no user info, query or fragment, and send with
     redirects off (`check_endpoint` in `adapters/viorant.rs`). The Connect screen explains a refused endpoint.
+    Without a run key of its own, and with its person signed in, the runner sends the run to the relay instead
+    (`POST <relay>/v1/agents/viorant/run` with the gateway token and `{endpoint, task}`): the relay hosts one
+    Viorant agent (`ASTRA_VIORANT_ENDPOINT`) with Astra's own run key and charges each run to Astra credit. Only
+    that endpoint is accepted (`404 notHosted` otherwise), and the run key never leaves the relay.
   - **Custom command**: prompt on stdin, text on stdout. A command line that starts an ACP server
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
@@ -445,8 +450,8 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 
 - **Keys.** Your keys stay in the OS keychain on runner nodes, nothing secret is synced, and the relay never sees
   them. That includes the desktop app's GitHub token (scopes `repo read:user`), used only to list and clone your
-  repositories. The relay holds exactly one provider key: Astra's own Anthropic key, used only by the credit
-  gateway (see "Astra credit" below).
+  repositories. The relay holds only Astra's own provider keys: its Anthropic key, used only by the credit
+  gateway, and its Viorant run key, used only for the one Viorant agent it hosts (see "Astra credit" below).
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).

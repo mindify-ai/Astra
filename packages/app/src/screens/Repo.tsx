@@ -105,7 +105,7 @@ export function Repo() {
             type="button"
             className={buttonClass('primary', 'md', 'px-6')}
             disabled={!state.repositories[ui.repoId]}
-            onClick={begin}
+            onClick={() => begin()}
           >
             Continue →
           </button>

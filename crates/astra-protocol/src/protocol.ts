@@ -22,6 +22,7 @@ export type Checks = 'passed' | 'failed' | 'pending' | 'none'
 export type Access = 'owner' | 'steer' | 'watch'
 export type PlanState = 'done' | 'active' | 'pending'
 export type PlanTier = 'free' | 'pro'
+export type PlanLevel = 'sync' | 'pro' | 'max'
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 export type ProviderPolicy = 'auto' | 'cloud' | 'local'
 export type RelayStatus = 'connected' | 'disconnected' | 'disabled' | 'proRequired'
@@ -232,7 +233,10 @@ export interface RunnerNode {
   startedAt: string
 }
 
-/** A person's Astra plan (`pro` = Astra Member). Only the relay writes it, from Stripe; the id is the person's id. */
+/**
+ * A person's Astra plan (`pro` = Astra Member, the free trial included; `level` says which membership). Only the
+ * relay writes it, from Stripe and from the trial it starts at sign-up; the id is the person's id.
+ */
 export interface Plan {
   kind: 'plan'
   id: string
@@ -240,6 +244,8 @@ export interface Plan {
   tier: PlanTier
   renewsAt: string | null
   cancelAtPeriodEnd: boolean
+  level: PlanLevel | null
+  trialEndsAt: string | null
 }
 
 /** A skill: named instructions every agent gets in its brief. Clients put, patch and delete them. */

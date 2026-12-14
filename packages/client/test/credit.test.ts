@@ -10,6 +10,7 @@ import {
   formatCredit,
   MockCredit,
   parseCreditBalance,
+  parseCreditOffer,
   RelayCredit,
   tauriCredit,
 } from '../src'
@@ -117,6 +118,40 @@ describe('creditOffer', () => {
       throw new TypeError('failed to fetch')
     }) as unknown as typeof fetch
     expect(await creditOffer('https://sync.example.com', offline)).toEqual(none)
+  })
+})
+
+describe('parseCreditOffer', () => {
+  it('reads each level’s monthly allowance and the agents the relay hosts', () => {
+    const offer = parseCreditOffer({
+      enabled: true,
+      grantMicros: 5_000_000,
+      memberMonthlyMicros: 5_000_000,
+      levels: {
+        sync: { monthlyMicros: 5_000_000 },
+        pro: { monthlyMicros: 15_000_000 },
+        max: { monthlyMicros: -1 },
+      },
+      hosted: ['viorant', 7],
+      viorantRunMicros: 50_000,
+      models: DEFAULT_CREDIT_MODELS,
+    })
+    expect(offer.levels).toEqual({
+      sync: { monthlyMicros: 5_000_000 },
+      pro: { monthlyMicros: 15_000_000 },
+      max: { monthlyMicros: 0 },
+    })
+    expect(offer.hosted).toEqual(['viorant'])
+    expect(offer.viorantRunMicros).toBe(50_000)
+  })
+
+  it('keeps the hosted agent where Claude credit is off, and reads relays from before levels', () => {
+    const hostedOnly = parseCreditOffer({ enabled: false, hosted: ['viorant'], viorantRunMicros: 50_000 })
+    expect(hostedOnly.enabled).toBe(false)
+    expect(hostedOnly.hosted).toEqual(['viorant'])
+    const old = parseCreditOffer({ enabled: true, grantMicros: 5_000_000, memberMonthlyMicros: 5_000_000 })
+    expect(old.levels).toBeUndefined()
+    expect(old.hosted).toBeUndefined()
   })
 })
 

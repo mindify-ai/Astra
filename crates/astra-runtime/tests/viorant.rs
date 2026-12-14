@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use astra_protocol::{Adapter, AgentStatus, Command, CommandPolicy, Role, State};
-use astra_runtime::adapters::viorant::{ViorantAdapter, ViorantHosts};
+use astra_runtime::adapters::viorant::{NO_KEY, ViorantAdapter, ViorantHosts};
 use astra_runtime::adapters::{
     AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver, PermissionRequest,
 };
@@ -34,6 +34,16 @@ fn try_start(
     key: Option<&str>,
     prompt: &str,
 ) -> Result<(AgentSession, LogRing), String> {
+    try_start_with(endpoint, hosts, key, prompt, None)
+}
+
+fn try_start_with(
+    endpoint: &str,
+    hosts: ViorantHosts,
+    key: Option<&str>,
+    prompt: &str,
+    llm_gateway: Option<Arc<dyn astra_runtime::LlmGateway>>,
+) -> Result<(AgentSession, LogRing), String> {
     let secrets = MemorySecrets::new();
     if let Some(k) = key {
         secrets.set(VIORANT_RUN_KEY, k).expect("set key");
@@ -54,7 +64,7 @@ fn try_start(
         secrets: Arc::new(secrets),
         logs: logs.clone(),
         mcp_servers: vec![],
-        llm_gateway: None,
+        llm_gateway,
         opencode_bin: None,
         data_dir: std::env::temp_dir(),
     })
@@ -139,10 +149,7 @@ async fn missing_key_errors_without_calling() {
         .mount(&server)
         .await;
     let (mut s, _) = start(&server.uri(), None, "go");
-    assert_eq!(
-        next(&mut s).await,
-        AgentEvent::Error("No Viorant run key on this runner node".into())
-    );
+    assert_eq!(next(&mut s).await, AgentEvent::Error(NO_KEY.into()));
     assert_eq!(next(&mut s).await, AgentEvent::Exited);
 }
 
@@ -339,10 +346,7 @@ async fn a_viorant_endpoint_is_accepted() {
         "go",
     )
     .expect("a Viorant host is allowed");
-    assert_eq!(
-        next(&mut s).await,
-        AgentEvent::Error("No Viorant run key on this runner node".into())
-    );
+    assert_eq!(next(&mut s).await, AgentEvent::Error(NO_KEY.into()));
     assert_eq!(next(&mut s).await, AgentEvent::Exited);
 }
 
@@ -402,4 +406,68 @@ async fn agent_check_refuses_endpoints_outside_viorant() {
         host.state().agents["a-astra-viorant"].status,
         AgentStatus::NotConnected
     );
+}
+
+/// Without a run key, a node signed in to Astra runs the agent Astra hosts through its relay, on Astra credit:
+/// a gateway token, never the session, goes with the run, and the agent's own address is never called.
+#[tokio::test]
+async fn without_a_key_the_relay_runs_the_hosted_agent_on_credit() {
+    let agent = untouchable().await;
+    let relay = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/llm/token"))
+        .and(header("authorization", "Bearer session-1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"token": "gw-1", "expiresAt": "2099-01-01T00:00:00Z"})),
+        )
+        .expect(1)
+        .mount(&relay)
+        .await;
+    let endpoint = format!("{}/", agent.uri());
+    Mock::given(method("POST"))
+        .and(path("/v1/agents/viorant/run"))
+        .and(header("authorization", "Bearer gw-1"))
+        .and(body_json(
+            json!({"endpoint": endpoint, "task": "Fix the build"}),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"output": "Fixed on credit."})),
+        )
+        .expect(1)
+        .mount(&relay)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/agents/viorant/run"))
+        .and(body_json(json!({"endpoint": endpoint, "task": "Again"})))
+        .respond_with(ResponseTemplate::new(402).set_body_json(json!({"error": "usedUp"})))
+        .mount(&relay)
+        .await;
+    let base = relay.uri();
+    let gateway: Arc<dyn astra_runtime::LlmGateway> =
+        Arc::new(astra_runtime::RelayGateway::new(Arc::new(move || {
+            Some((base.clone(), "session-1".into()))
+        })));
+    let (mut s, logs) = try_start_with(
+        &agent.uri(),
+        ViorantHosts::AlsoLoopback,
+        None,
+        "Fix the build",
+        Some(gateway),
+    )
+    .expect("start");
+    assert_eq!(
+        next(&mut s).await,
+        AgentEvent::Text("Fixed on credit.".into())
+    );
+    assert_eq!(next(&mut s).await, AgentEvent::TurnDone);
+    assert!(logs.lines().iter().any(|l| l.contains("on Astra credit")));
+    // The credit runs out: the person is told what to do.
+    s.control
+        .send(AgentControl::Message("Again".into()))
+        .expect("send");
+    match next(&mut s).await {
+        AgentEvent::Error(e) => assert!(e.contains("credit is used up"), "{e}"),
+        other => panic!("unexpected {other:?}"),
+    }
 }

@@ -1,9 +1,11 @@
 import {
   type AgentConnection,
+  ASTRA_MEMBER,
   BUILTIN_AGENT_ID,
   createMission,
   disconnectAgent,
   type MissionMode,
+  memberLevel,
   missionsUsingAgent,
   runnerNodes,
   sendMessage,
@@ -15,6 +17,7 @@ import {
   Badge,
   Button,
   buttonClass,
+  Card,
   cx,
   Data,
   DiffView,
@@ -30,7 +33,7 @@ import {
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
-import { CreditMeter, useCredit } from '../credit'
+import { CreditMeter, offerWords, useCredit } from '../credit'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
@@ -52,6 +55,7 @@ import {
   skills,
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
+import { PlanCards } from '../shared/plans'
 import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
 import { defaultTeam } from '../team'
@@ -59,6 +63,48 @@ import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } fro
 
 const rowLink =
   'flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1 text-ink no-underline'
+
+/**
+ * The phone's form of Welcome's account-first entry: signed out of a sync server that has accounts, the Astra
+ * Member account comes first, with the free trial where the server sells memberships.
+ */
+function MobileMemberCard() {
+  const { account } = useHost()
+  const { offer, members } = useCredit()
+  const render = useLinkRenderer()
+  if (!account || account.person !== null) return null
+  const trialDays = members?.trialDays ?? 0
+  const trial = trialDays > 0
+  return (
+    <Card className="gap-3" aria-label={ASTRA_MEMBER.name}>
+      <Eyebrow>{ASTRA_MEMBER.name}</Eyebrow>
+      <p className="m-0 text-ink-muted">
+        {trial
+          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: the Astra agent works on your code on Astra Cloud or hosted on Viorant, and your workspace syncs to this phone.`
+          : offer
+            ? `Sign up free: ${offerWords(offer)} for the Astra agent, no card.`
+            : 'Sign in to sync your workspace to this phone and follow your agents from anywhere.'}
+      </p>
+      <div className="flex flex-col gap-2">
+        {render({
+          to: '/signin',
+          className: buttonClass('primary', 'touch'),
+          children: trial
+            ? `Start ${trialDays}-day free trial →`
+            : offer
+              ? 'Start free →'
+              : 'Sign in to sync →',
+        })}
+        {trial || offer
+          ? render({ to: '/signin', className: buttonClass('outline', 'touch'), children: 'Log in' })
+          : null}
+      </div>
+      {members ? (
+        <PlanCards mobile compact offer={offer} offered={members.levels} credit={offer !== null} />
+      ) : null}
+    </Card>
+  )
+}
 
 export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) {
   const s = useAstraState()
@@ -115,6 +161,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
         <Eyebrow>Welcome back, {me?.name}</Eyebrow>
         <h1 className="m-0 text-display-sm uppercase">Start a mission.</h1>
       </div>
+      <MobileMemberCard />
       <GettingStartedCard mobile />
       <form
         className="flex flex-col rounded-sm border border-line-strong bg-surface-raised"

@@ -205,6 +205,81 @@ run "astra_pro_billing" {
   }
 }
 
+# Three levels: Sync ($10), Pro ($20) and Max ($100), with the no-card trial new accounts start at sign-up.
+run "astra_member_levels" {
+  command = plan
+
+  variables {
+    stripe_secret_key          = "not-a-real-secret"
+    stripe_webhook_secret      = "not-a-real-secret-either"
+    stripe_pro_price_id        = "price_sync"
+    stripe_member_pro_price_id = "price_pro"
+    stripe_member_max_price_id = "price_max"
+  }
+
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if endswith(e.name, "_PRICE_ID") } == { STRIPE_PRO_PRICE_ID = "price_sync", STRIPE_MEMBER_PRO_PRICE_ID = "price_pro", STRIPE_MEMBER_MAX_PRICE_ID = "price_max" }
+    error_message = "The relay gets each level's price."
+  }
+  assert {
+    condition     = output.member_setup.member_levels_sold == tolist(["sync", "pro", "max"])
+    error_message = "All three levels are sold."
+  }
+}
+
+run "pro_and_max_need_sync" {
+  command = plan
+
+  variables {
+    stripe_member_max_price_id = "price_max"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+# Astra hosts one Viorant agent with its own run key; people run it on their credit, never with keys of theirs.
+run "hosted_viorant_agent" {
+  command = plan
+
+  variables {
+    viorant_endpoint       = "https://astra.agents.viorant.io"
+    viorant_run_key        = "not-a-real-run-key"
+    viorant_run_usd        = 0.1
+    credit_pro_monthly_usd = 20
+  }
+
+  assert {
+    condition     = google_secret_manager_secret.viorant_run_key[0].secret_id == "astra-viorant-run-key"
+    error_message = "Astra's Viorant run key is kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_VIORANT_RUN_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the run key from Secret Manager, never from a plain env value."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_viorant) == 1
+    error_message = "The relay's service account can read the run key."
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if contains(["ASTRA_VIORANT_ENDPOINT", "ASTRA_VIORANT_RUN_USD", "ASTRA_CREDIT_PRO_MONTHLY_USD"], e.name) } == { ASTRA_VIORANT_ENDPOINT = "https://astra.agents.viorant.io", ASTRA_VIORANT_RUN_USD = "0.1", ASTRA_CREDIT_PRO_MONTHLY_USD = "20" }
+    error_message = "The relay gets the hosted agent's address, its price and the Pro allowance."
+  }
+  assert {
+    condition     = output.member_setup.hosted_viorant_enabled
+    error_message = "The hosted agent is on."
+  }
+}
+
+run "hosted_viorant_needs_its_key" {
+  command = plan
+
+  variables {
+    viorant_endpoint = "https://astra.agents.viorant.io"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
 run "astra_credit" {
   command = plan
 

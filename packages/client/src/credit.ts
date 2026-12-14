@@ -2,6 +2,8 @@
 // spends on Claude before anyone has an API key. The relay keeps Astra's provider key and the ledger; this only
 // reads the balance. Amounts are micro-USD (a millionth of a US dollar).
 
+import type { PlanLevel } from './types'
+
 /** Astra credit, as shown in the apps. The relay's settings decide the real amounts (`GET /v1/credit/offer`). */
 export const ASTRA_CREDIT = {
   name: 'Astra credit',
@@ -47,7 +49,14 @@ export interface CreditBalance {
 export interface CreditOffer {
   enabled: boolean
   grantMicros: number
+  /** A Sync member's monthly allowance (the field predates the levels). */
   memberMonthlyMicros: number
+  /** Each membership's monthly allowance; absent from relays before levels. */
+  levels?: Record<PlanLevel, { monthlyMicros: number }>
+  /** Agents Astra hosts that the credit also pays for (`viorant`: the Astra agent on Viorant). */
+  hosted?: string[]
+  /** What one run of the hosted Viorant agent costs. */
+  viorantRunMicros?: number
   models: CreditModel[]
 }
 
@@ -140,14 +149,31 @@ export class RelayCredit implements Credit {
 
 const NO_OFFER: CreditOffer = { enabled: false, grantMicros: 0, memberMonthlyMicros: 0, models: [] }
 
+/** Each level's monthly allowance from the relay's JSON; undefined when it sent none. */
+function levels(v: unknown): CreditOffer['levels'] {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, { monthlyMicros?: unknown } | undefined>
+  const of = (l: PlanLevel) => ({ monthlyMicros: Math.max(0, micros(o[l]?.monthlyMicros)) })
+  return { sync: of('sync'), pro: of('pro'), max: of('max') }
+}
+
 /** An offer from the relay's JSON; nothing on offer when it is not one. */
 export function parseCreditOffer(json: unknown): CreditOffer {
   const o = (json ?? {}) as Record<string, unknown>
-  if (o.enabled !== true) return NO_OFFER
+  const hosted = Array.isArray(o.hosted) ? o.hosted.filter((h): h is string => typeof h === 'string') : []
+  if (o.enabled !== true) {
+    // The hosted agent can be on where Claude credit is not.
+    return hosted.length
+      ? { ...NO_OFFER, hosted, viorantRunMicros: Math.max(0, micros(o.viorantRunMicros)) }
+      : NO_OFFER
+  }
+  const lv = levels(o.levels)
   return {
     enabled: true,
     grantMicros: Math.max(0, micros(o.grantMicros)),
     memberMonthlyMicros: Math.max(0, micros(o.memberMonthlyMicros)),
+    ...(lv ? { levels: lv } : {}),
+    ...(hosted.length ? { hosted, viorantRunMicros: Math.max(0, micros(o.viorantRunMicros)) } : {}),
     models: models(o.models),
   }
 }

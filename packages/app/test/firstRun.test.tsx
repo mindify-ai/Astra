@@ -58,6 +58,8 @@ interface Setup {
   signedIn?: boolean
   /** The sync server gives new accounts credit. */
   offer?: boolean
+  /** The sync server sells memberships, with a no-card trial of this many days. */
+  trialDays?: number
   balance?: Partial<CreditBalance>
   /** Keys already saved on this machine. */
   keys?: Partial<Record<AgentSecretName, string>>
@@ -88,6 +90,10 @@ function mount(setup: Setup = {}) {
     credit: {
       balance: setup.signedIn ? () => credit.balance() : undefined,
       offer: async () => (setup.offer === false ? { ...OFFER, enabled: false } : OFFER),
+      members:
+        setup.trialDays === undefined
+          ? undefined
+          : async () => ({ enabled: true, levels: ['sync', 'pro', 'max'], trialDays: setup.trialDays ?? 0 }),
     },
   }
   const { unmount } = render(
@@ -107,6 +113,23 @@ describe('first launch', () => {
     // A folder without an account is still one click away, and GitHub is not the headline.
     expect(screen.getByRole('button', { name: 'Open a local folder' })).toBeTruthy()
     expect(screen.queryByText(/Continue with GitHub/)).toBeNull()
+  })
+
+  it('puts the Astra Member account first: signing up starts the free trial, then three plans', async () => {
+    mount({ trialDays: 7 })
+    const start = await screen.findByRole('link', { name: 'Start 7-day free trial →' })
+    expect(start.getAttribute('href')).toMatch(/\/signin$/)
+    expect(screen.getByRole('link', { name: 'Log in' }).getAttribute('href')).toMatch(/\/signin$/)
+    expect(screen.getByText(/Your first 7 days of Pro are free, with no card/)).toBeTruthy()
+    const plans = screen.getByRole('list', { name: 'Astra Member plans' })
+    expect(within(plans).getByLabelText('Sync, $10 a month')).toBeTruthy()
+    expect(within(plans).getByLabelText('Pro, $20 a month')).toBeTruthy()
+    expect(within(plans).getByLabelText('Max, $100 a month')).toBeTruthy()
+    expect(within(plans).getByText('Free for 7 days')).toBeTruthy()
+    // Before signing in the cards only describe the plans.
+    expect(within(plans).queryByRole('button')).toBeNull()
+    // Astra without an account is still a line below.
+    expect(screen.getByRole('button', { name: 'Open a local folder' })).toBeTruthy()
   })
 
   it('promises no credit on a sync server that gives none', async () => {
@@ -353,9 +376,8 @@ describe('credit in Settings', () => {
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(await within(section).findByText('$7.50 of $10.00 left')).toBeTruthy()
     expect(within(section).getByText(/\$3\.50 of \$5\.00 allowance, renews/)).toBeTruthy()
-    expect(
-      within(section).getByText(/Astra credit: \$5 of Claude credit for the built-in agent each month/),
-    ).toBeTruthy()
+    // Every plan says what it adds to the credit each month.
+    expect(within(section).getAllByText(/of Astra credit each month/)).toHaveLength(3)
   })
 
   it('says nothing about credit on a sync server that has none', async () => {

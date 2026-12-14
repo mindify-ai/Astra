@@ -45,6 +45,21 @@ impl fmt::Debug for GatewayAccess {
     }
 }
 
+/// The relay route a gateway token runs the Astra-hosted Viorant agent on.
+const HOSTED_VIORANT_PATH: &str = "/v1/agents/viorant/run";
+/// What the gateway's model base URL ends with (`<relay>/v1/llm/anthropic/v1`).
+const ANTHROPIC_SUFFIX: &str = "/v1/llm/anthropic/v1";
+
+impl GatewayAccess {
+    /// Where the relay runs the Astra agent it hosts on Viorant, for this token; `None` for a gateway that is
+    /// not a relay's.
+    pub fn hosted_viorant_url(&self) -> Option<String> {
+        self.base_url
+            .strip_suffix(ANTHROPIC_SUFFIX)
+            .map(|relay| format!("{relay}{HOSTED_VIORANT_PATH}"))
+    }
+}
+
 /// Astra credit, as the runtime sees it.
 #[async_trait::async_trait]
 pub trait LlmGateway: Send + Sync {

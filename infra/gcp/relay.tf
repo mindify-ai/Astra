@@ -43,6 +43,13 @@ resource "google_secret_manager_secret_iam_member" "relay_anthropic" {
   member    = google_service_account.relay.member
 }
 
+resource "google_secret_manager_secret_iam_member" "relay_viorant" {
+  count     = local.hosted_viorant ? 1 : 0
+  secret_id = google_secret_manager_secret.viorant_run_key[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.relay.member
+}
+
 resource "google_project_iam_member" "relay" {
   for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent"])
   project  = var.project_id
@@ -169,6 +176,20 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
+      # The hosted Viorant agent: Astra's own run key, from Secret Manager.
+      dynamic "env" {
+        for_each = local.hosted_viorant ? ["ASTRA_VIORANT_RUN_KEY"] : []
+        content {
+          name = env.value
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.viorant_run_key[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
       dynamic "env" {
         for_each = local.github_redirect_flow ? ["GITHUB_CLIENT_SECRET"] : []
         content {
@@ -198,14 +219,21 @@ resource "google_cloud_run_v2_service" "relay" {
           GITLAB_CLIENT_ID               = var.gitlab_oauth_client_id
           CLERK_PUBLISHABLE_KEY          = var.clerk_publishable_key
           STRIPE_PRO_PRICE_ID            = var.stripe_pro_price_id
+          STRIPE_MEMBER_PRO_PRICE_ID     = var.stripe_member_pro_price_id
+          STRIPE_MEMBER_MAX_PRICE_ID     = var.stripe_member_max_price_id
           STRIPE_AUTOMATIC_TAX           = var.stripe_automatic_tax ? "true" : ""
           STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
-          # First-time members' free trial, only with Astra Member on (no Stripe settings at all otherwise).
+          # New accounts' no-card trial, only with Astra Member on (no Stripe settings at all otherwise).
           STRIPE_TRIAL_DAYS = var.stripe_pro_price_id != "" ? tostring(var.stripe_trial_days) : ""
           # Astra credit amounts, in US dollars. Unset: the relay's own defaults (and no daily cap).
           ASTRA_CREDIT_GRANT_USD          = var.credit_grant_usd == null ? "" : tostring(var.credit_grant_usd)
           ASTRA_CREDIT_MEMBER_MONTHLY_USD = var.credit_member_monthly_usd == null ? "" : tostring(var.credit_member_monthly_usd)
+          ASTRA_CREDIT_PRO_MONTHLY_USD    = var.credit_pro_monthly_usd == null ? "" : tostring(var.credit_pro_monthly_usd)
+          ASTRA_CREDIT_MAX_MONTHLY_USD    = var.credit_max_monthly_usd == null ? "" : tostring(var.credit_max_monthly_usd)
           ASTRA_CREDIT_DAILY_BUDGET_USD   = var.credit_daily_budget_usd == null ? "" : tostring(var.credit_daily_budget_usd)
+          # The hosted Viorant agent's address and price (its run key is a secret, above).
+          ASTRA_VIORANT_ENDPOINT = var.viorant_endpoint
+          ASTRA_VIORANT_RUN_USD  = var.viorant_run_usd == null ? "" : tostring(var.viorant_run_usd)
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }
@@ -244,10 +272,28 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra Member: set stripe_secret_key, stripe_webhook_secret and stripe_pro_price_id together, or none of them."
     }
 
+    # Pro and Max are sold on top of Sync: their prices alone would sell nothing.
+    precondition {
+      condition     = var.stripe_pro_price_id != "" || var.stripe_member_pro_price_id == "" && var.stripe_member_max_price_id == ""
+      error_message = "Astra Member: stripe_member_pro_price_id and stripe_member_max_price_id need stripe_pro_price_id (Sync) and the Stripe secrets."
+    }
+
+    # The hosted Viorant agent needs both its address and Astra's run key.
+    precondition {
+      condition     = (var.viorant_endpoint == "") == !local.hosted_viorant
+      error_message = "Hosted Viorant agent: set viorant_endpoint and viorant_run_key together, or neither."
+    }
+
     # Astra credit is off without the key, so an amount set without it would quietly do nothing.
     precondition {
       condition     = local.astra_credit || var.credit_grant_usd == null && var.credit_member_monthly_usd == null && var.credit_daily_budget_usd == null
       error_message = "Astra credit: credit_grant_usd, credit_member_monthly_usd and credit_daily_budget_usd need anthropic_api_key. Set the key, or leave the amounts unset."
+    }
+
+    # Monthly allowances pay for the Astra agent on Astra Cloud or hosted on Viorant: with neither, they do nothing.
+    precondition {
+      condition     = local.astra_credit || local.hosted_viorant || var.credit_pro_monthly_usd == null && var.credit_max_monthly_usd == null
+      error_message = "Astra credit: credit_pro_monthly_usd and credit_max_monthly_usd need anthropic_api_key or viorant_run_key. Set one, or leave the amounts unset."
     }
 
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.
@@ -265,10 +311,12 @@ resource "google_cloud_run_v2_service" "relay" {
     google_secret_manager_secret_iam_member.relay_clerk,
     google_secret_manager_secret_iam_member.relay_stripe,
     google_secret_manager_secret_iam_member.relay_anthropic,
+    google_secret_manager_secret_iam_member.relay_viorant,
     google_secret_manager_secret_version.this,
     google_secret_manager_secret_version.github_client_secret,
     google_secret_manager_secret_version.clerk_secret_key,
     google_secret_manager_secret_version.stripe,
     google_secret_manager_secret_version.anthropic_api_key,
+    google_secret_manager_secret_version.viorant_run_key,
   ]
 }

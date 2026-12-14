@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use astra_protocol::{Op, OpBody, Plan, PlanTier};
+use astra_protocol::{Op, OpBody, Plan, PlanLevel, PlanTier};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
@@ -40,8 +40,31 @@ pub const SIGNATURE_TOLERANCE_SECS: i64 = 300;
 /// Subscription statuses that keep Astra Member on. `past_due` keeps it while Stripe retries the payment.
 const PRO_STATUSES: [&str; 3] = ["active", "trialing", "past_due"];
 
-/// The free trial a first-time member gets unless `STRIPE_TRIAL_DAYS` says otherwise.
+/// The free trial a new account gets unless `STRIPE_TRIAL_DAYS` says otherwise.
 pub const DEFAULT_TRIAL_DAYS: u32 = 7;
+
+/// The membership the free trial is of: everything in Pro, spent from the account's one-time credit grant.
+pub const TRIAL_LEVEL: PlanLevel = PlanLevel::Pro;
+
+/// How far ahead Stripe Checkout needs a subscription's `trial_end` to be.
+const MIN_CHECKOUT_TRIAL_SECS: i64 = 48 * 60 * 60 + 5 * 60;
+
+/// Every membership, cheapest first.
+pub const LEVELS: [PlanLevel; 3] = [PlanLevel::Sync, PlanLevel::Pro, PlanLevel::Max];
+
+/// The wire name of a level (`sync`, `pro`, `max`).
+pub fn level_str(level: PlanLevel) -> &'static str {
+    match level {
+        PlanLevel::Sync => "sync",
+        PlanLevel::Pro => "pro",
+        PlanLevel::Max => "max",
+    }
+}
+
+/// A level from its wire name.
+pub fn parse_level(s: &str) -> Option<PlanLevel> {
+    LEVELS.into_iter().find(|l| level_str(*l) == s)
+}
 
 /// The longest trial Stripe accepts (`subscription_data[trial_period_days]`).
 pub const MAX_TRIAL_DAYS: u32 = 730;
@@ -53,13 +76,18 @@ pub struct StripeConfig {
     pub secret_key: Option<String>,
     /// `STRIPE_WEBHOOK_SECRET` (`whsec_…`): verifies webhook events. Unset: the webhook answers `notConfigured`.
     pub webhook_secret: Option<String>,
-    /// `STRIPE_PRO_PRICE_ID`: the Astra Member price (US$10 a month, recurring).
+    /// `STRIPE_PRO_PRICE_ID`: the Astra Member Sync price (US$10 a month, recurring). The name predates the
+    /// levels; it is the base membership, and the one that must be set for the relay to sell memberships.
     pub pro_price_id: Option<String>,
+    /// `STRIPE_MEMBER_PRO_PRICE_ID`: the Astra Member Pro price (US$20 a month). Unset: Pro is not sold.
+    pub member_pro_price_id: Option<String>,
+    /// `STRIPE_MEMBER_MAX_PRICE_ID`: the Astra Member Max price (US$100 a month). Unset: Max is not sold.
+    pub member_max_price_id: Option<String>,
     /// `STRIPE_AUTOMATIC_TAX`: Stripe Tax calculates tax in Checkout and on every renewal invoice. Turn it on only
     /// once the account's tax settings are complete (head office and registrations), or Checkout fails.
     pub automatic_tax: bool,
-    /// `STRIPE_TRIAL_DAYS`: the free trial Checkout gives someone who has never subscribed (7 by default). Stripe
-    /// takes the card up front and charges it when the trial ends; `0` turns the trial off.
+    /// `STRIPE_TRIAL_DAYS`: the free trial a new account starts with, without a card (7 by default; `0` turns
+    /// it off). Someone who subscribes during it pays from the day it ends.
     pub trial_days: u32,
     /// `STRIPE_PORTAL_CONFIGURATION_ID` (`bpc_…`): the billing portal settings for Astra Member. Unset: Stripe's
     /// default portal, which on an account that sells other products may offer their plans too.
@@ -74,6 +102,8 @@ impl Default for StripeConfig {
             secret_key: None,
             webhook_secret: None,
             pro_price_id: None,
+            member_pro_price_id: None,
+            member_max_price_id: None,
             automatic_tax: false,
             trial_days: DEFAULT_TRIAL_DAYS,
             portal_configuration: None,
@@ -89,6 +119,8 @@ impl std::fmt::Debug for StripeConfig {
             .field("secret_key", &redacted(&self.secret_key))
             .field("webhook_secret", &redacted(&self.webhook_secret))
             .field("pro_price_id", &self.pro_price_id)
+            .field("member_pro_price_id", &self.member_pro_price_id)
+            .field("member_max_price_id", &self.member_max_price_id)
             .field("automatic_tax", &self.automatic_tax)
             .field("trial_days", &self.trial_days)
             .field("portal_configuration", &self.portal_configuration)
@@ -110,6 +142,32 @@ impl StripeConfig {
     }
     fn price(&self) -> Option<&str> {
         set(&self.pro_price_id)
+    }
+    /// The Stripe price of a membership, when this relay sells it.
+    pub fn price_for(&self, level: PlanLevel) -> Option<&str> {
+        match level {
+            PlanLevel::Sync => self.price(),
+            PlanLevel::Pro => set(&self.member_pro_price_id),
+            PlanLevel::Max => set(&self.member_max_price_id),
+        }
+    }
+    /// Every membership price this relay knows, with its level.
+    pub fn prices(&self) -> Vec<(PlanLevel, &str)> {
+        LEVELS
+            .into_iter()
+            .filter_map(|l| self.price_for(l).map(|p| (l, p)))
+            .collect()
+    }
+    /// The memberships people can buy here, cheapest first; empty when the relay sells none.
+    pub fn levels(&self) -> Vec<PlanLevel> {
+        if !self.checkout_ready() {
+            return Vec::new();
+        }
+        self.prices().into_iter().map(|(l, _)| l).collect()
+    }
+    /// The no-card trial new accounts start with, in days; `None` when the relay sells no membership or it is off.
+    pub fn signup_trial_days(&self) -> Option<u32> {
+        self.trial().filter(|_| self.checkout_ready())
     }
     fn portal_configuration(&self) -> Option<&str> {
         set(&self.portal_configuration)
@@ -133,6 +191,10 @@ pub struct Subscription {
     pub tier: PlanTier,
     pub renews_at: Option<String>,
     pub cancel_at_period_end: bool,
+    /// Which membership a `pro` tier is; `None` on the free tier.
+    pub level: Option<PlanLevel>,
+    /// When the no-card trial ends (or ended): kept for good once set, so a trial is once per person.
+    pub trial_ends_at: Option<String>,
     /// The Stripe event time (unix seconds) this state came from.
     pub event_at: i64,
 }
@@ -146,8 +208,61 @@ impl Subscription {
             tier: PlanTier::Free,
             renews_at: None,
             cancel_at_period_end: false,
+            level: None,
+            trial_ends_at: None,
             event_at: 0,
         }
+    }
+
+    /// The no-card trial, `days` long from `now` (unix seconds): everything in [`TRIAL_LEVEL`], ending by itself.
+    pub fn trial(person_id: &str, now: i64, days: u32) -> Self {
+        let ends = rfc3339(now + i64::from(days) * 86_400);
+        Subscription {
+            person_id: person_id.into(),
+            customer_id: None,
+            subscription_id: None,
+            tier: PlanTier::Pro,
+            renews_at: ends.clone(),
+            // A trial ends rather than renews: subscribing is what carries it on.
+            cancel_at_period_end: true,
+            level: Some(TRIAL_LEVEL),
+            trial_ends_at: ends,
+            event_at: now,
+        }
+    }
+
+    /// True while this state is the no-card trial (no Stripe subscription behind it).
+    pub fn on_trial(&self) -> bool {
+        self.tier == PlanTier::Pro && self.subscription_id.is_none() && self.trial_ends_at.is_some()
+    }
+
+    /// When the trial ends, in unix seconds.
+    fn trial_end(&self) -> Option<i64> {
+        self.trial_ends_at
+            .as_deref()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.timestamp())
+    }
+
+    /// True when this is a trial whose time is up at `now` (unix seconds).
+    pub fn trial_over(&self, now: i64) -> bool {
+        self.on_trial() && self.trial_end().is_none_or(|end| end <= now)
+    }
+
+    /// The membership in force at `now` (unix seconds): its level (a plan from before levels is Sync) and whether
+    /// it is the trial. `None` on the free tier and once a trial is over.
+    pub fn membership(&self, now: i64) -> Option<Membership> {
+        (self.tier == PlanTier::Pro && !self.trial_over(now)).then(|| Membership {
+            level: self.level.unwrap_or(PlanLevel::Sync),
+            trial: self.on_trial(),
+        })
+    }
+
+    /// True when this person may start the no-card trial: no subscription ever, and no trial before.
+    pub fn may_start_trial(&self) -> bool {
+        self.tier == PlanTier::Free
+            && self.subscription_id.is_none()
+            && self.trial_ends_at.is_none()
     }
 
     /// The `plan` entity for this state.
@@ -158,8 +273,22 @@ impl Subscription {
             tier: self.tier,
             renews_at: self.renews_at.clone(),
             cancel_at_period_end: self.cancel_at_period_end,
+            level: if self.tier == PlanTier::Pro {
+                Some(self.level.unwrap_or(PlanLevel::Sync))
+            } else {
+                None
+            },
+            trial_ends_at: self.trial_ends_at.clone(),
         }
     }
+}
+
+/// A membership in force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Membership {
+    pub level: PlanLevel,
+    /// The no-card trial, which spends the one-time grant and has no monthly allowance.
+    pub trial: bool,
 }
 
 /// True when `stored` and `incoming` come from the same second and `incoming` would end a membership `stored`
@@ -191,6 +320,8 @@ type Row = (
     String,
     Option<String>,
     bool,
+    Option<String>,
+    Option<String>,
     i64,
 );
 
@@ -206,7 +337,9 @@ fn from_row(r: Row) -> Subscription {
         },
         renews_at: r.4,
         cancel_at_period_end: r.5,
-        event_at: r.6,
+        level: r.6.as_deref().and_then(parse_level),
+        trial_ends_at: r.7,
+        event_at: r.8,
     }
 }
 
@@ -222,7 +355,7 @@ impl BillingStore {
             BillingStore::Postgres(pool) => {
                 sqlx::query_as::<_, Row>(
                     "SELECT person_id, customer_id, subscription_id, tier, renews_at, cancel_at_period_end,
-                         event_at
+                         level, trial_ends_at, event_at
                      FROM subscriptions WHERE person_id = $1",
                 )
                 .bind(person_id)
@@ -292,19 +425,24 @@ impl BillingStore {
                 if next.customer_id.is_none() {
                     next.customer_id = current.and_then(|c| c.customer_id.clone());
                 }
+                if next.trial_ends_at.is_none() {
+                    next.trial_ends_at = current.and_then(|c| c.trial_ends_at.clone());
+                }
                 m.insert(sub.person_id.clone(), next);
                 Ok(true)
             }
             BillingStore::Postgres(pool) => sqlx::query(
                 "INSERT INTO subscriptions (person_id, customer_id, subscription_id, tier, renews_at,
-                     cancel_at_period_end, event_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     cancel_at_period_end, level, trial_ends_at, event_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                  ON CONFLICT (person_id) DO UPDATE SET
                      customer_id = COALESCE(excluded.customer_id, subscriptions.customer_id),
                      subscription_id = excluded.subscription_id,
                      tier = excluded.tier,
                      renews_at = excluded.renews_at,
                      cancel_at_period_end = excluded.cancel_at_period_end,
+                     level = excluded.level,
+                     trial_ends_at = COALESCE(excluded.trial_ends_at, subscriptions.trial_ends_at),
                      event_at = excluded.event_at,
                      updated_at = now()
                  WHERE subscriptions.event_at < excluded.event_at
@@ -317,6 +455,8 @@ impl BillingStore {
             .bind(tier_str(sub.tier))
             .bind(&sub.renews_at)
             .bind(sub.cancel_at_period_end)
+            .bind(sub.level.map(level_str))
+            .bind(&sub.trial_ends_at)
             .bind(sub.event_at)
             .execute(pool)
             .await
@@ -479,9 +619,26 @@ fn return_allowed(state: &AppState, headers: &HeaderMap, url: &str) -> bool {
 pub struct ReturnRequest {
     /// Where Stripe sends the browser afterwards: an allowed origin, loopback, or this relay's `done` page.
     pub return_url: String,
+    /// Checkout only: which membership (`sync`, `pro` or `max`); Sync when absent.
+    #[serde(default)]
+    pub level: Option<String>,
 }
 
-/// `POST /v1/billing/checkout` `{returnUrl}` → `{url}` (Stripe Checkout for Astra Member).
+/// `GET /v1/billing/offer` (no sign-in): what this relay sells, so an app can show the plans and the free trial
+/// before anyone signs in. `{enabled, levels, trialDays}`; `trialDays` is 0 when there is no trial.
+pub async fn offer(State(state): State<AppState>) -> Response {
+    let stripe = &state.config.stripe;
+    let levels: Vec<&str> = stripe.levels().into_iter().map(level_str).collect();
+    Json(json!({
+        "enabled": !levels.is_empty(),
+        "levels": levels,
+        "trialDays": stripe.signup_trial_days().unwrap_or(0),
+        "trialLevel": level_str(TRIAL_LEVEL),
+    }))
+    .into_response()
+}
+
+/// `POST /v1/billing/checkout` `{returnUrl, level}` → `{url}` (Stripe Checkout for that Astra Member level).
 pub async fn checkout(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -491,7 +648,14 @@ pub async fn checkout(
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     };
     let stripe = &state.config.stripe;
-    let Some(price) = stripe.price().filter(|_| stripe.checkout_ready()) else {
+    let level = match req.level.as_deref() {
+        None => PlanLevel::Sync,
+        Some(l) => match parse_level(l) {
+            Some(l) => l,
+            None => return error(StatusCode::BAD_REQUEST, "badLevel"),
+        },
+    };
+    let Some(price) = stripe.price_for(level).filter(|_| stripe.checkout_ready()) else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     };
     if !return_allowed(&state, &headers, &req.return_url) {
@@ -504,15 +668,20 @@ pub async fn checkout(
             return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
         }
     };
-    // Not a member on record: ask Stripe before selling a second subscription. Someone whose payment the relay
-    // never heard of (a missed webhook) becomes a member here instead of paying again.
-    if !current.as_ref().is_some_and(|c| c.tier == PlanTier::Pro) {
+    // Not a paying member on record: ask Stripe before selling a second subscription. Someone whose payment the
+    // relay never heard of (a missed webhook) becomes a member here instead of paying again.
+    let paying = |c: &Option<Subscription>| {
+        c.as_ref()
+            .is_some_and(|c| c.tier == PlanTier::Pro && c.subscription_id.is_some())
+    };
+    if !paying(&current) {
         match reconcile(&state, &me).await {
             Ok(c) => current = c,
             Err(e) => tracing::warn!(error = %e, "could not check Stripe before checkout"),
         }
     }
-    if current.as_ref().is_some_and(|c| c.tier == PlanTier::Pro) {
+    // A subscription already: changing its level is the billing portal's job, so nobody pays twice.
+    if paying(&current) {
         return error(StatusCode::CONFLICT, "alreadyPro");
     }
     let (Some(success), Some(cancel)) = (
@@ -539,15 +708,24 @@ pub async fn checkout(
         // An "Add promotion code" field: people type a code made under Product catalog → Coupons (each coupon's
         // promotion codes), and Stripe checks it and takes the discount off. No code, no change to the price.
         ("allow_promotion_codes", "true".into()),
-        // The card is taken up front, also during a free trial or with a promotion code, so the membership
-        // carries on by itself when the trial ends.
+        // The card is taken up front, also when the first payment is later or discounted, so the membership
+        // carries on by itself.
         ("payment_method_collection", "always".into()),
+        (
+            "subscription_data[metadata][astra_level]",
+            level_str(level).into(),
+        ),
     ];
-    // A free trial for someone who has never subscribed: Checkout shows "N days free", then the price. Someone
-    // who has had a subscription (even a cancelled one) pays from the first day, so a trial is once per person.
-    let first_time = current.as_ref().is_none_or(|c| c.subscription_id.is_none());
-    if let Some(days) = stripe.trial().filter(|_| first_time) {
-        form.push(("subscription_data[trial_period_days]", days.to_string()));
+    // Someone subscribing during the no-card trial keeps the days they have left: the first payment is taken
+    // when the trial ends. Stripe needs that to be two days off at least; nearer than that, it starts today.
+    let now = chrono::Utc::now().timestamp();
+    if let Some(end) = current
+        .as_ref()
+        .filter(|c| c.on_trial())
+        .and_then(Subscription::trial_end)
+        .filter(|end| *end >= now + MIN_CHECKOUT_TRIAL_SECS)
+    {
+        form.push(("subscription_data[trial_end]", end.to_string()));
     }
     if stripe.automatic_tax {
         // Tax from the billing address; the subscription keeps it on for renewals.
@@ -620,6 +798,8 @@ pub async fn portal(
 #[derive(Deserialize)]
 pub struct BeginQuery {
     pub action: Option<String>,
+    /// With `upgrade`: the membership to buy (`sync`, `pro`, `max`).
+    pub level: Option<String>,
 }
 
 /// `GET /v1/billing/begin?action=upgrade|manage`: the desktop app opens this in the system browser; it sends
@@ -635,9 +815,17 @@ pub async fn begin(State(state): State<AppState>, Query(q): Query<BeginQuery>) -
     let Some(web) = crate::clerk::web_url(&state.config) else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     };
-    let Some(target) = with_result(&format!("{web}/settings"), action) else {
+    let Some(mut target) = with_result(&format!("{web}/settings"), action) else {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
     };
+    if let Some(level) = q
+        .level
+        .as_deref()
+        .and_then(parse_level)
+        .filter(|_| action == "upgrade")
+    {
+        target = format!("{target}&astraLevel={}", level_str(level));
+    }
     let mut r = axum::response::Redirect::to(&target).into_response();
     r.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
@@ -746,25 +934,32 @@ fn rfc3339(secs: i64) -> Option<String> {
         .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }
 
-/// True when the subscription is for the Astra Member price (any price when none is configured).
-fn has_pro_price(sub: &Value, price: Option<&str>) -> bool {
-    let Some(price) = price else { return true };
-    sub["items"]["data"].as_array().is_some_and(|items| {
-        items
-            .iter()
-            .any(|i| i["price"]["id"].as_str() == Some(price))
-    })
+/// The highest membership the subscription's items are priced at; Sync for any price when none is configured,
+/// and `None` when it is for none of them (another product on the same Stripe account).
+fn level_of(sub: &Value, prices: &[(PlanLevel, &str)]) -> Option<PlanLevel> {
+    if prices.is_empty() {
+        return Some(PlanLevel::Sync);
+    }
+    let items = sub["items"]["data"].as_array()?;
+    items
+        .iter()
+        .filter_map(|i| {
+            let id = i["price"]["id"].as_str()?;
+            prices.iter().find(|(_, p)| *p == id).map(|(l, _)| *l)
+        })
+        .max()
 }
 
-/// The subscription's state for its person, from a Stripe subscription object.
+/// The subscription's state for its person, from a Stripe subscription object, given the membership prices.
 pub fn subscription_state(
     person_id: &str,
     sub: &Value,
-    price: Option<&str>,
+    prices: &[(PlanLevel, &str)],
     at: i64,
 ) -> Subscription {
     let status = sub["status"].as_str().unwrap_or("");
-    let pro = PRO_STATUSES.contains(&status) && has_pro_price(sub, price);
+    let level = level_of(sub, prices).filter(|_| PRO_STATUSES.contains(&status));
+    let pro = level.is_some();
     // Newer Stripe API versions keep the period on each item.
     let period_end = sub["current_period_end"]
         .as_i64()
@@ -782,6 +977,8 @@ pub fn subscription_state(
         cancel_at_period_end: pro
             && (sub["cancel_at_period_end"].as_bool().unwrap_or(false)
                 || sub["cancel_at"].as_i64().is_some()),
+        level,
+        trial_ends_at: None,
         event_at: at,
     }
 }
@@ -798,7 +995,7 @@ async fn apply_subscription(state: &AppState, sub: &Value, at: i64) -> Result<()
         tracing::warn!(subscription = %sub["id"], "Stripe subscription for no known person");
         return Ok(());
     };
-    let next = subscription_state(&person, sub, state.config.stripe.price(), at);
+    let next = subscription_state(&person, sub, &state.config.stripe.prices(), at);
     let current = state.billing.get(&person).await?;
     // Someone with two subscriptions: one ending doesn't end Pro while the other is still on.
     if let Some(c) = &current
@@ -820,6 +1017,12 @@ async fn apply_state(
     next: &Subscription,
 ) -> Result<(), String> {
     let person = &next.person_id;
+    // The trial's end stays on record (and in the plan) once there was one: a trial is once per person.
+    let mut next = next.clone();
+    if next.trial_ends_at.is_none() {
+        next.trial_ends_at = current.as_ref().and_then(|c| c.trial_ends_at.clone());
+    }
+    let next = &next;
     if !state.billing.record(next).await? {
         return Ok(());
     }
@@ -931,14 +1134,14 @@ impl Reconciler {
 pub fn best_state(
     person: &str,
     subs: &[Value],
-    price: Option<&str>,
+    prices: &[(PlanLevel, &str)],
     at: i64,
 ) -> Option<Subscription> {
     subs.iter()
         // The search matches without regard to case; ids are exact.
         .filter(|s| s["metadata"]["astra_person"].as_str() == Some(person))
         .map(|s| {
-            let state = subscription_state(person, s, price, at);
+            let state = subscription_state(person, s, prices, at);
             let pro = state.tier == PlanTier::Pro;
             let key = (
                 pro,
@@ -972,11 +1175,20 @@ pub async fn reconcile(state: &AppState, person: &str) -> Result<Option<Subscrip
         .as_array()
         .ok_or("Stripe's search answered without a list")?;
     let now = chrono::Utc::now().timestamp();
-    let Some(next) = best_state(person, subs, state.config.stripe.price(), now) else {
+    let Some(next) = best_state(person, subs, &state.config.stripe.prices(), now) else {
         return Ok(current);
     };
     if let Some(c) = &current {
-        if c.plan() == next.plan() && c.subscription_id == next.subscription_id {
+        if c.tier == next.tier
+            && c.level == next.level
+            && c.renews_at == next.renews_at
+            && c.cancel_at_period_end == next.cancel_at_period_end
+            && c.subscription_id == next.subscription_id
+        {
+            return Ok(current);
+        }
+        // Nothing Stripe lists is live, and the trial is: the trial stands.
+        if c.on_trial() && next.tier == PlanTier::Free {
             return Ok(current);
         }
         let listed = |id: &Option<String>| {
@@ -999,6 +1211,8 @@ pub async fn reconcile(state: &AppState, person: &str) -> Result<Option<Subscrip
 /// member whose period ended more than [`RENEWAL_GRACE_SECS`] ago with no renewal or cancellation event.
 fn may_be_stale(current: Option<&Subscription>, now: i64) -> bool {
     match current {
+        // The trial is the relay's own: nothing at Stripe to catch up with.
+        Some(c) if c.on_trial() => false,
         Some(c) if c.tier == PlanTier::Pro => c
             .renews_at
             .as_deref()
@@ -1011,18 +1225,60 @@ fn may_be_stale(current: Option<&Subscription>, now: i64) -> bool {
 /// Whether `person` is an Astra Member now. When the stored answer may be out of date (`may_be_stale`) and the
 /// person is due a look ([`Reconciler`]), Stripe is asked first; if it doesn't answer, the stored state decides.
 pub async fn member(state: &AppState, person: &str) -> Result<bool, String> {
+    Ok(membership(state, person).await?.is_some())
+}
+
+/// The membership `person` has now, as [`member`] decides it, with its level. A trial whose time is up ends
+/// here (the plan is put as free into their workspaces), and someone who never had a subscription or a trial
+/// starts the no-card trial.
+pub async fn membership(state: &AppState, person: &str) -> Result<Option<Membership>, String> {
     let mut current = state.billing.get(person).await?;
-    if state.config.stripe.checkout_ready()
-        && may_be_stale(current.as_ref(), chrono::Utc::now().timestamp())
-        && state.reconciler.due(person)
-    {
+    let now = chrono::Utc::now().timestamp();
+    if !state.config.stripe.checkout_ready() {
+        return Ok(current.and_then(|c| c.membership(now)));
+    }
+    if let Some(c) = current.as_ref().filter(|c| c.trial_over(now)) {
+        let mut ended = Subscription::free(person);
+        ended.customer_id = c.customer_id.clone();
+        ended.trial_ends_at = c.trial_ends_at.clone();
+        ended.event_at = now.max(c.event_at + 1);
+        tracing::info!("billing: the free trial ended");
+        apply_state(state, current.clone(), &ended).await?;
+        current = state.billing.get(person).await?;
+    }
+    if may_be_stale(current.as_ref(), now) && state.reconciler.due(person) {
         match tokio::time::timeout(RECONCILE_TIMEOUT, reconcile(state, person)).await {
             Ok(Ok(c)) => current = c,
             Ok(Err(e)) => tracing::warn!(error = %e, "could not read subscriptions from Stripe"),
             Err(_) => tracing::warn!("Stripe did not answer in time"),
         }
     }
-    Ok(current.is_some_and(|c| c.tier == PlanTier::Pro))
+    if current.as_ref().is_none_or(Subscription::may_start_trial) {
+        current = start_trial(state, person, current).await?;
+    }
+    Ok(current.and_then(|c| c.membership(now)))
+}
+
+/// Starts the no-card trial for someone who may have it (`current` is what is on record), and puts the plan
+/// into their workspaces. Returns the state on record afterwards; nothing changes when the relay gives no trial.
+pub async fn start_trial(
+    state: &AppState,
+    person: &str,
+    current: Option<Subscription>,
+) -> Result<Option<Subscription>, String> {
+    let Some(days) = state.config.stripe.signup_trial_days() else {
+        return Ok(current);
+    };
+    if !current.as_ref().is_none_or(Subscription::may_start_trial) {
+        return Ok(current);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let mut trial = Subscription::trial(person, now, days);
+    trial.customer_id = current.as_ref().and_then(|c| c.customer_id.clone());
+    trial.event_at = now.max(current.as_ref().map_or(0, |c| c.event_at + 1));
+    tracing::info!(days, "billing: started the free trial");
+    apply_state(state, current, &trial).await?;
+    state.billing.get(person).await
 }
 
 /// Before a sync `hello` is authorized: makes sure the membership on record is Stripe's, for the person the
@@ -1178,13 +1434,13 @@ mod tests {
             "id": "sub_1", "customer": "cus_1", "status": "active", "cancel_at_period_end": false,
             "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_767_225_600}]}
         });
-        let s = subscription_state("p-1", &sub, Some("price_pro"), 5);
+        let s = subscription_state("p-1", &sub, &[(PlanLevel::Sync, "price_pro")], 5);
         assert_eq!(s.tier, PlanTier::Pro);
         assert_eq!(s.renews_at.as_deref(), Some("2026-01-01T00:00:00Z"));
         assert!(!s.cancel_at_period_end);
         // Another product's subscription is not Astra Member.
         assert_eq!(
-            subscription_state("p-1", &sub, Some("price_other"), 5).tier,
+            subscription_state("p-1", &sub, &[(PlanLevel::Sync, "price_other")], 5).tier,
             PlanTier::Free
         );
         // Ended, or never paid: free, with no renewal date.
@@ -1197,18 +1453,21 @@ mod tests {
         ] {
             let mut s2 = sub.clone();
             s2["status"] = json!(status);
-            let st = subscription_state("p-1", &s2, Some("price_pro"), 5);
+            let st = subscription_state("p-1", &s2, &[(PlanLevel::Sync, "price_pro")], 5);
             assert_eq!(st.tier, PlanTier::Free, "{status}");
             assert_eq!(st.renews_at, None);
         }
         let mut cancelling = sub.clone();
         cancelling["cancel_at_period_end"] = json!(true);
-        assert!(subscription_state("p-1", &cancelling, Some("price_pro"), 5).cancel_at_period_end);
+        assert!(
+            subscription_state("p-1", &cancelling, &[(PlanLevel::Sync, "price_pro")], 5)
+                .cancel_at_period_end
+        );
         // On the free trial: a member already, until the trial ends and the first payment is taken.
         let mut trialing = sub.clone();
         trialing["status"] = json!("trialing");
         assert_eq!(
-            subscription_state("p-1", &trialing, Some("price_pro"), 5).tier,
+            subscription_state("p-1", &trialing, &[(PlanLevel::Sync, "price_pro")], 5).tier,
             PlanTier::Pro
         );
     }
@@ -1283,7 +1542,7 @@ mod tests {
                 "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_767_225_600}]}
             })
         };
-        let best = |subs: &[Value]| best_state("p-1", subs, Some("price_pro"), 7);
+        let best = |subs: &[Value]| best_state("p-1", subs, &[(PlanLevel::Sync, "price_pro")], 7);
         assert_eq!(best(&[]), None);
         // Three checkouts, one of them cancelled later: the trial still on is the membership.
         let subs = [

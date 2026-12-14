@@ -75,6 +75,8 @@ output "member_setup" {
     billing_return_url        = "${local.web_url}/settings"
     clerk_allowed_origin      = local.web_url
     member_billing_enabled    = length(local.stripe_secrets) == 2 && var.stripe_pro_price_id != ""
+    member_levels_sold        = length(local.stripe_secrets) == 2 && var.stripe_pro_price_id != "" ? concat(["sync"], var.stripe_member_pro_price_id != "" ? ["pro"] : [], var.stripe_member_max_price_id != "" ? ["max"] : []) : []
+    hosted_viorant_enabled    = local.hosted_viorant
   }
 }
 

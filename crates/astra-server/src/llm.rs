@@ -1,7 +1,12 @@
 //! Astra credit and the Claude gateway: what lets the built-in agent work before anyone has an API key.
 //!
-//! - Every Astra account gets a one-time grant (`ASTRA_CREDIT_GRANT_USD`, US$5 by default), and an Astra Member
-//!   gets an allowance each calendar month (`ASTRA_CREDIT_MEMBER_MONTHLY_USD`), spent first and not carried over.
+//! - Every Astra account gets a one-time grant (`ASTRA_CREDIT_GRANT_USD`, US$5 by default), which is also what the
+//!   7-day trial spends, and an Astra Member gets an allowance each calendar month that depends on the membership
+//!   (`ASTRA_CREDIT_MEMBER_MONTHLY_USD` for Sync, `ASTRA_CREDIT_PRO_MONTHLY_USD`, `ASTRA_CREDIT_MAX_MONTHLY_USD`),
+//!   spent first and not carried over.
+//! - `POST /v1/agents/viorant/run` runs one task on Astra's own agent hosted on Viorant (`ASTRA_VIORANT_ENDPOINT`,
+//!   paid with Astra's run key `ASTRA_VIORANT_RUN_KEY`) for a flat price per run (`ASTRA_VIORANT_RUN_USD`) from
+//!   the same balance, so members use the hosted Astra agent without a run key of their own.
 //! - `GET /v1/credit` reads the signed-in person's balance; `GET /v1/credit/offer` says, to anyone, whether this
 //!   relay offers credit at all.
 //! - `POST /v1/llm/token` trades a session for a token that only the gateway accepts ([`TOKEN_AUDIENCE`]), for a
@@ -25,7 +30,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use astra_protocol::PlanTier;
+use astra_protocol::PlanLevel;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
@@ -56,8 +61,18 @@ pub const MAX_IN_FLIGHT: u32 = 8;
 pub const REQUESTS_PER_MIN: u32 = 120;
 /// The one-time grant when `ASTRA_CREDIT_GRANT_USD` is unset.
 pub const DEFAULT_GRANT_USD: f64 = 5.0;
-/// A member's monthly allowance when `ASTRA_CREDIT_MEMBER_MONTHLY_USD` is unset.
+/// A Sync member's monthly allowance when `ASTRA_CREDIT_MEMBER_MONTHLY_USD` is unset.
 pub const DEFAULT_MEMBER_MONTHLY_USD: f64 = 5.0;
+/// A Pro member's monthly allowance when `ASTRA_CREDIT_PRO_MONTHLY_USD` is unset.
+pub const DEFAULT_PRO_MONTHLY_USD: f64 = 15.0;
+/// A Max member's monthly allowance when `ASTRA_CREDIT_MAX_MONTHLY_USD` is unset.
+pub const DEFAULT_MAX_MONTHLY_USD: f64 = 90.0;
+/// What one run of the Viorant-hosted Astra agent costs when `ASTRA_VIORANT_RUN_USD` is unset.
+pub const DEFAULT_VIORANT_RUN_USD: f64 = 0.05;
+/// The longest task sent to the hosted agent.
+pub const MAX_TASK_BYTES: usize = 1024 * 1024;
+/// How long one hosted run may take.
+pub const VIORANT_RUN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Sent upstream when the caller names no `anthropic-version`.
 pub const DEFAULT_ANTHROPIC_VERSION: &str = "2023-06-01";
 /// How long an upstream response may go without a byte before it is given up.
@@ -86,8 +101,22 @@ pub struct LlmConfig {
     pub api_base: String,
     /// `ASTRA_CREDIT_GRANT_USD`, in micro-USD: what a new account gets, once.
     pub grant_micros: i64,
-    /// `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, in micro-USD: what an Astra Member gets each calendar month (UTC).
+    /// `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, in micro-USD: what a Sync member gets each calendar month (UTC).
     pub member_monthly_micros: i64,
+    /// `ASTRA_CREDIT_PRO_MONTHLY_USD`, in micro-USD: what a Pro member gets each calendar month.
+    pub pro_monthly_micros: i64,
+    /// `ASTRA_CREDIT_MAX_MONTHLY_USD`, in micro-USD: what a Max member gets each calendar month.
+    pub max_monthly_micros: i64,
+    /// `ASTRA_VIORANT_ENDPOINT`: Astra's own agent on Viorant (`https://<name>.agents.viorant.io`). Unset: the
+    /// hosted agent is off.
+    pub viorant_endpoint: Option<String>,
+    /// `ASTRA_VIORANT_RUN_KEY`: Astra's run key for it, server-side only. Never a person's.
+    pub viorant_run_key: Option<String>,
+    /// `ASTRA_VIORANT_RUN_USD`, in micro-USD: what one hosted run costs.
+    pub viorant_run_micros: i64,
+    /// Also accept a plain-HTTP loopback endpoint, for tests against a mock server. Set in code only; no
+    /// environment variable selects it.
+    pub viorant_loopback: bool,
     /// `ASTRA_CREDIT_DAILY_BUDGET_USD`, in micro-USD: the most all one-time grants together may spend in a UTC
     /// day. Past it, requests that would draw on a grant are refused until the next day. `None`: no limit.
     pub daily_budget_micros: Option<i64>,
@@ -100,6 +129,12 @@ impl Default for LlmConfig {
             api_base: "https://api.anthropic.com".into(),
             grant_micros: usd_to_micros(DEFAULT_GRANT_USD),
             member_monthly_micros: usd_to_micros(DEFAULT_MEMBER_MONTHLY_USD),
+            pro_monthly_micros: usd_to_micros(DEFAULT_PRO_MONTHLY_USD),
+            max_monthly_micros: usd_to_micros(DEFAULT_MAX_MONTHLY_USD),
+            viorant_endpoint: None,
+            viorant_run_key: None,
+            viorant_run_micros: usd_to_micros(DEFAULT_VIORANT_RUN_USD),
+            viorant_loopback: false,
             daily_budget_micros: None,
         }
     }
@@ -112,6 +147,14 @@ impl std::fmt::Debug for LlmConfig {
             .field("api_base", &self.api_base)
             .field("grant_micros", &self.grant_micros)
             .field("member_monthly_micros", &self.member_monthly_micros)
+            .field("pro_monthly_micros", &self.pro_monthly_micros)
+            .field("max_monthly_micros", &self.max_monthly_micros)
+            .field("viorant_endpoint", &self.viorant_endpoint)
+            .field(
+                "viorant_run_key",
+                &self.viorant_run_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("viorant_run_micros", &self.viorant_run_micros)
             .field("daily_budget_micros", &self.daily_budget_micros)
             .finish()
     }
@@ -128,6 +171,57 @@ impl LlmConfig {
     pub fn ready(&self) -> bool {
         self.key().is_some()
     }
+    /// What a member at `level` gets each month.
+    pub fn monthly_for(&self, level: PlanLevel) -> i64 {
+        match level {
+            PlanLevel::Sync => self.member_monthly_micros,
+            PlanLevel::Pro => self.pro_monthly_micros,
+            PlanLevel::Max => self.max_monthly_micros,
+        }
+    }
+    /// Astra's hosted Viorant agent and its run key, when both are set and the endpoint may receive the key.
+    pub fn viorant(&self) -> Option<(reqwest::Url, &str)> {
+        let key = self
+            .viorant_run_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let endpoint = self.viorant_endpoint.as_deref()?;
+        let url = hosted_endpoint(endpoint).or_else(|| {
+            let url = reqwest::Url::parse(endpoint.trim()).ok()?;
+            let loopback = url.scheme() == "http"
+                && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+            (self.viorant_loopback && loopback).then_some(url)
+        })?;
+        Some((url, key))
+    }
+    /// True when this relay hosts the Astra agent on Viorant.
+    pub fn viorant_ready(&self) -> bool {
+        self.viorant().is_some()
+    }
+}
+
+/// The hosted endpoint as a URL if Astra's run key may go there: `https`, a host under `agents.viorant.io`, the
+/// default port, no user info, query or fragment (the runner nodes' own rule, `check_endpoint`).
+fn hosted_endpoint(endpoint: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(endpoint.trim()).ok()?;
+    let host = url.host_str()?;
+    let name = host.strip_suffix("agents.viorant.io")?.strip_suffix('.')?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && !name.is_empty()
+        && !name.ends_with('.'))
+    .then_some(url)
+}
+
+/// The same endpoint, written either way: lowercase host, no trailing slash.
+pub fn same_endpoint(a: &str, b: &reqwest::Url) -> bool {
+    reqwest::Url::parse(a.trim())
+        .is_ok_and(|a| a.as_str().trim_end_matches('/') == b.as_str().trim_end_matches('/'))
 }
 
 // ---------------------------------------------------------------------------------------------- prices
@@ -411,7 +505,8 @@ impl CreditStore {
     }
 
     /// Starts the member allowance for `period` unless the account is already on it: `allowance` to spend,
-    /// nothing spent. What was left of an earlier month is gone.
+    /// nothing spent. What was left of an earlier month is gone. On the same month, a larger allowance (an
+    /// upgrade) raises it; a smaller one leaves it until the month ends.
     pub async fn open_member_period(
         &self,
         person_id: &str,
@@ -426,6 +521,8 @@ impl CreditStore {
                     account.member_period = Some(period.to_string());
                     account.member_granted = allowance;
                     account.member_used = 0;
+                } else if account.member_granted < allowance {
+                    account.member_granted = allowance;
                 }
                 Ok(account.clone())
             }
@@ -435,6 +532,16 @@ impl CreditStore {
                      SET member_period = $2, member_granted_micros = $3, member_used_micros = 0,
                          updated_at = now()
                      WHERE person_id = $1 AND member_period IS DISTINCT FROM $2",
+                )
+                .bind(person_id)
+                .bind(period)
+                .bind(allowance)
+                .execute(pool)
+                .await
+                .map_err(db)?;
+                sqlx::query(
+                    "UPDATE credit_accounts SET member_granted_micros = $3, updated_at = now()
+                     WHERE person_id = $1 AND member_period = $2 AND member_granted_micros < $3",
                 )
                 .bind(person_id)
                 .bind(period)
@@ -711,6 +818,31 @@ impl InFlight {
         ))
     }
 
+    /// Admits a request with a known price (`micros`), like a hosted agent run, if the balance less what running
+    /// requests set aside pays for it.
+    pub fn admit_flat(
+        self: &Arc<Self>,
+        person: &str,
+        balance: i64,
+        micros: i64,
+    ) -> Result<Reservation, Refused> {
+        let mut m = self.0.lock().map_err(|_| Refused::TooMany)?;
+        let (reserved, running) = m.get(person).copied().unwrap_or((0, 0));
+        if running >= MAX_IN_FLIGHT {
+            return Err(Refused::TooMany);
+        }
+        let micros = micros.max(0);
+        if balance - reserved < micros.max(1) {
+            return Err(Refused::Empty);
+        }
+        m.insert(person.to_string(), (reserved + micros, running + 1));
+        Ok(Reservation {
+            inflight: self.clone(),
+            person: person.to_string(),
+            micros,
+        })
+    }
+
     /// What the person's running requests set aside, and how many there are.
     pub fn of(&self, person: &str) -> (i64, u32) {
         self.0
@@ -971,26 +1103,32 @@ fn models_json() -> Value {
     )
 }
 
-/// The person's account as it stands now: made if they are new, and on this month's allowance if they are a
-/// member. Returns the month too, or `None` for someone with no allowance.
+/// The person's account as it stands now: made if they are new, and on this month's allowance for their
+/// membership if they have one (the trial has none: it spends the grant). Returns the month too, or `None` for
+/// someone with no allowance.
 async fn current(
     state: &AppState,
     person: &str,
-    member: bool,
+    membership: Option<crate::billing::Membership>,
     now: DateTime<Utc>,
 ) -> Result<(Account, Option<String>), String> {
     let cfg = &state.config.llm;
     let account = state.credit.account(person, cfg.grant_micros).await?;
-    if !member || cfg.member_monthly_micros <= 0 {
+    let allowance = membership
+        .filter(|m| !m.trial)
+        .map_or(0, |m| cfg.monthly_for(m.level));
+    if allowance <= 0 {
         return Ok((account, None));
     }
     let period = period_of(now);
-    let account = if account.member_period.as_deref() == Some(period.as_str()) {
+    let account = if account.member_period.as_deref() == Some(period.as_str())
+        && account.member_granted >= allowance
+    {
         account
     } else {
         state
             .credit
-            .open_member_period(person, &period, cfg.member_monthly_micros)
+            .open_member_period(person, &period, allowance)
             .await?
     };
     Ok((account, Some(period)))
@@ -1009,10 +1147,19 @@ async fn budget_spent(state: &AppState, now: DateTime<Utc>) -> Result<bool, Stri
 pub async fn offer(State(state): State<AppState>) -> Response {
     let cfg = &state.config.llm;
     let enabled = cfg.ready();
+    let monthly = |level| if enabled { cfg.monthly_for(level) } else { 0 };
     Json(json!({
         "enabled": enabled,
         "grantMicros": if enabled { cfg.grant_micros } else { 0 },
-        "memberMonthlyMicros": if enabled { cfg.member_monthly_micros } else { 0 },
+        "memberMonthlyMicros": monthly(PlanLevel::Sync),
+        "levels": {
+            "sync": {"monthlyMicros": monthly(PlanLevel::Sync)},
+            "pro": {"monthlyMicros": monthly(PlanLevel::Pro)},
+            "max": {"monthlyMicros": monthly(PlanLevel::Max)},
+        },
+        // Agents Astra hosts that the same credit pays for, besides the Claude gateway.
+        "hosted": if cfg.viorant_ready() { json!(["viorant"]) } else { json!([]) },
+        "viorantRunMicros": if cfg.viorant_ready() { cfg.viorant_run_micros } else { 0 },
         "models": if enabled { models_json() } else { json!([]) },
     }))
     .into_response()
@@ -1028,8 +1175,8 @@ pub async fn credit(State(state): State<AppState>, headers: HeaderMap) -> Respon
     }
     let now = Utc::now();
     let read = async {
-        let member = crate::billing::member(&state, &claims.sub).await?;
-        let (account, period) = current(&state, &claims.sub, member, now).await?;
+        let membership = crate::billing::membership(&state, &claims.sub).await?;
+        let (account, period) = current(&state, &claims.sub, membership, now).await?;
         let spent = budget_spent(&state, now).await?;
         Ok::<_, String>((account, period, spent))
     };
@@ -1067,7 +1214,7 @@ pub async fn token(State(state): State<AppState>, headers: HeaderMap) -> Respons
     let Some(claims) = crate::auth::bearer_claims(&state, &headers) else {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     };
-    if !state.config.llm.ready() {
+    if !state.config.llm.ready() && !state.config.llm.viorant_ready() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     }
     match state
@@ -1202,12 +1349,12 @@ pub async fn messages(
     let now = Utc::now();
     let read = async {
         // The membership on record decides; `GET /v1/credit` is where it is checked against Stripe.
-        let member = state
+        let membership = state
             .billing
             .get(&person)
             .await?
-            .is_some_and(|s| s.tier == PlanTier::Pro);
-        let (account, period) = current(&state, &person, member, now).await?;
+            .and_then(|s| s.membership(now.timestamp()));
+        let (account, period) = current(&state, &person, membership, now).await?;
         let spent = budget_spent(&state, now).await?;
         Ok::<_, String>((account, period, spent))
     };
@@ -1347,6 +1494,133 @@ pub async fn messages(
     out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     out.insert("x-accel-buffering", HeaderValue::from_static("no"));
     (StatusCode::OK, out, Body::from_stream(stream)).into_response()
+}
+
+// ------------------------------------------------------------------------------------- the hosted agent
+
+/// A hosted run, as the runner node asks for it.
+#[derive(serde::Deserialize)]
+pub struct HostedRun {
+    /// The agent's endpoint, from its agent entity: it must be the one Astra hosts.
+    pub endpoint: String,
+    pub task: String,
+}
+
+/// `POST /v1/agents/viorant/run` (gateway token) `{endpoint, task}`: one task on the Astra agent Astra hosts on
+/// Viorant, with Astra's run key, charged [`LlmConfig::viorant_run_micros`] from the person's balance when it
+/// answers. The reply is Viorant's, as it came. Errors: `401 unauthorized`, `503 notConfigured`, `404 notHosted`
+/// (another Viorant agent: it needs its own run key), `400 badRequest`, `402 usedUp`, `429 tooMany`,
+/// `502 providerError`.
+pub async fn viorant_run(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    raw: Bytes,
+) -> Response {
+    let cfg = &state.config.llm;
+    let Some((endpoint, key)) = cfg.viorant() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
+    };
+    let Some(person) = gateway_person(&state, &headers) else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    if raw.len() > MAX_TASK_BYTES + 4096 {
+        return error(StatusCode::BAD_REQUEST, "badRequest");
+    }
+    let Ok(run) = serde_json::from_slice::<HostedRun>(&raw) else {
+        return error(StatusCode::BAD_REQUEST, "badRequest");
+    };
+    if !same_endpoint(&run.endpoint, &endpoint) {
+        return error(StatusCode::NOT_FOUND, "notHosted");
+    }
+    if !state.llm.limiter.check(&person) {
+        return error(StatusCode::TOO_MANY_REQUESTS, "tooMany");
+    }
+    let now = Utc::now();
+    let read = async {
+        let membership = state
+            .billing
+            .get(&person)
+            .await?
+            .and_then(|s| s.membership(now.timestamp()));
+        let (account, period) = current(&state, &person, membership, now).await?;
+        let spent = budget_spent(&state, now).await?;
+        Ok::<_, String>((account, period, spent))
+    };
+    let (account, period, spent) = match read.await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!(error = %e, "credit lookup failed");
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+        }
+    };
+    let balance = if spent {
+        account.member_left(period.as_deref())
+    } else {
+        account.balance(period.as_deref())
+    };
+    let price = cfg.viorant_run_micros;
+    let reservation = match state.llm.inflight.admit_flat(&person, balance, price) {
+        Ok(r) => r,
+        Err(Refused::TooMany) => return error(StatusCode::TOO_MANY_REQUESTS, "tooMany"),
+        Err(Refused::Empty) => return error(StatusCode::PAYMENT_REQUIRED, "usedUp"),
+    };
+    let url = format!("{}/run", endpoint.as_str().trim_end_matches('/'));
+    let sent = state
+        .llm
+        .http
+        .post(url)
+        .bearer_auth(key)
+        .timeout(VIORANT_RUN_TIMEOUT)
+        .json(&json!({ "task": run.task }))
+        .send()
+        .await;
+    let (status, body) = match sent {
+        Ok(r) => {
+            let status = r.status();
+            match r.bytes().await {
+                Ok(b) => (status, b),
+                Err(e) => {
+                    tracing::warn!(error = %e.without_url(), "hosted Viorant run cut off");
+                    return error(StatusCode::BAD_GATEWAY, "providerError");
+                }
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = %e.without_url(), "hosted Viorant run failed");
+            return error(StatusCode::BAD_GATEWAY, "providerError");
+        }
+    };
+    if !status.is_success() {
+        // Not charged; the run key never appears in what goes back.
+        tracing::warn!(
+            status = status.as_u16(),
+            "hosted Viorant agent refused a run"
+        );
+        return error(StatusCode::BAD_GATEWAY, "providerError");
+    }
+    let record = UsageRecord {
+        id: ulid::Ulid::generate().to_string(),
+        person_id: person.clone(),
+        model: "astra-viorant".into(),
+        usage: Usage::default(),
+        cost_micros: price,
+        member_micros: 0,
+        estimated: false,
+    };
+    if let Err(e) = state
+        .credit
+        .debit(&record, period.as_deref(), &day_of(Utc::now()))
+        .await
+    {
+        tracing::error!(error = %e, cost_micros = price, "could not charge a hosted run");
+    }
+    drop(reservation);
+    // The agent's reply as it came: the runner node reads the answer out of it as it does from Viorant.
+    (
+        [(header::CONTENT_TYPE, "application/octet-stream")],
+        Body::from(body),
+    )
+        .into_response()
 }
 
 /// Passes a streamed reply to the caller byte for byte while reading its token counts, then charges it. Runs to

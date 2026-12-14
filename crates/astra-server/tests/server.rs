@@ -1367,6 +1367,8 @@ async fn sync_is_only_for_astra_members() {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            // No sign-up trial: these people start without a membership.
+            trial_days: 0,
             api_base: stripe.uri(),
             ..Default::default()
         },
@@ -1523,6 +1525,8 @@ async fn paid_without_webhook_scenario(base: ServerConfig) {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            // No sign-up trial: these people start without a membership.
+            trial_days: 0,
             api_base: stripe.uri(),
             ..Default::default()
         },
@@ -1680,8 +1684,11 @@ async fn billing_scenario(base: ServerConfig) {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            member_pro_price_id: None,
+            member_max_price_id: None,
             automatic_tax: true,
-            trial_days: astra_server::billing::DEFAULT_TRIAL_DAYS,
+            // The sign-up trial has its own test; here the person starts without a membership.
+            trial_days: 0,
             portal_configuration: Some("bpc_astra".into()),
             api_base: stripe.uri(),
         },
@@ -1735,10 +1742,13 @@ async fn billing_scenario(base: ServerConfig) {
         ))
         .and(body_string_contains("allow_promotion_codes=true"))
         .and(body_string_contains("payment_method_collection=always"))
-        // Never subscribed: a 7-day free trial.
         .and(body_string_contains(
-            "subscription_data%5Btrial_period_days%5D=7",
+            "subscription_data%5Bmetadata%5D%5Bastra_level%5D=sync",
         ))
+        // The trial is the relay's own, at sign-up: Checkout never adds one.
+        .and(|req: &wiremock::Request| {
+            !String::from_utf8_lossy(&req.body).contains("trial_period_days")
+        })
         .and(body_string_contains("automatic_tax%5Benabled%5D=true"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(
@@ -1882,6 +1892,8 @@ async fn billing_scenario(base: ServerConfig) {
             tier: PlanTier::Pro,
             renews_at: Some("2027-01-01T00:00:00Z".into()),
             cancel_at_period_end: false,
+            level: Some(PlanLevel::Sync),
+            trial_ends_at: None,
         })
     );
     let ops = s
@@ -2666,6 +2678,8 @@ fn member_of(person: &str) -> astra_server::billing::Subscription {
         tier: PlanTier::Pro,
         renews_at: None,
         cancel_at_period_end: false,
+        level: None,
+        trial_ends_at: None,
         event_at: 1,
     }
 }
@@ -3078,7 +3092,11 @@ async fn credit_without_a_provider_key_is_not_configured() {
         .expect("json");
     assert_eq!(
         offer,
-        json!({"enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": []})
+        json!({
+            "enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": [],
+            "levels": {"sync": {"monthlyMicros": 0}, "pro": {"monthlyMicros": 0}, "max": {"monthlyMicros": 0}},
+            "hosted": [], "viorantRunMicros": 0,
+        })
     );
     assert_eq!(
         credit_of(&s, session).await,
@@ -3119,5 +3137,318 @@ async fn a_refused_relay_key_is_not_shown_to_the_caller() {
     );
     assert_eq!(credit_of(&s, session).await.1["balanceMicros"], 5_000_000);
     assert_eq!(s.state.llm.inflight.of("p-dev-mark"), (0, 0));
+    let _ = s.shutdown.send(true);
+}
+
+/// A Stripe subscription at `price`, tagged with its person as Checkout tags it.
+fn priced_subscription(id: &str, person: &str, price: &str, period_end: i64) -> Value {
+    json!({
+        "id": id, "object": "subscription", "customer": format!("cus_{id}"), "status": "active",
+        "created": 1_700_000_000, "cancel_at_period_end": false, "cancel_at": null,
+        "metadata": {"astra_person": person},
+        "items": {"data": [{"price": {"id": price}, "current_period_end": period_end}]}
+    })
+}
+
+/// Signing up starts a 7-day trial of Pro with no card: syncing and the Astra agent work at once. Subscribing
+/// during it keeps the days left; Pro and Max come with larger monthly credit; a trial is once per person, and
+/// its end stops syncing.
+#[tokio::test]
+async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let stripe = MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
+    let s = start(ServerConfig {
+        allowed_origins: Some(vec!["https://app.example.com".into()]),
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_sync".into()),
+            member_pro_price_id: Some("price_pro20".into()),
+            member_max_price_id: None,
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        llm: astra_server::llm::LlmConfig {
+            api_key: Some(RELAY_KEY.into()),
+            api_base: "http://127.0.0.1:9".into(),
+            ..Default::default()
+        },
+        ..dev_config()
+    })
+    .await;
+
+    // What is on offer, before anyone signs in: Sync and Pro (Max has no price here), and a 7-day trial of Pro.
+    let offer: Value = reqwest::get(format!("{}/v1/billing/offer", s.http))
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(
+        offer,
+        json!({"enabled": true, "levels": ["sync", "pro"], "trialDays": 7, "trialLevel": "pro"})
+    );
+    let credit_offer: Value = reqwest::get(format!("{}/v1/credit/offer", s.http))
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(credit_offer["levels"]["sync"]["monthlyMicros"], 5_000_000);
+    assert_eq!(credit_offer["levels"]["pro"]["monthlyMicros"], 15_000_000);
+    assert_eq!(credit_offer["levels"]["max"]["monthlyMicros"], 90_000_000);
+    assert_eq!(credit_offer["hosted"], json!([]));
+
+    // Signing up: the trial starts, and its plan is in the workspace.
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+    let plan = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(plan.tier, PlanTier::Pro);
+    assert_eq!(plan.level, Some(PlanLevel::Pro));
+    assert!(
+        plan.cancel_at_period_end,
+        "a trial ends unless they subscribe"
+    );
+    let ends =
+        chrono::DateTime::parse_from_rfc3339(plan.trial_ends_at.as_deref().expect("trial end"))
+            .expect("time")
+            .timestamp();
+    let week = 7 * 86_400;
+    assert!((ends - chrono::Utc::now().timestamp() - week).abs() < 60);
+    assert_eq!(plan.renews_at, plan.trial_ends_at);
+
+    // Syncing works on the trial; the trial spends the one-time grant and has no monthly allowance.
+    let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
+        .await
+        .expect("connect");
+    let hello =
+        json!({"t":"hello","workspaceId":"ws-dev","nodeId":"n-app","cursor":0,"token":token});
+    sock.send(Message::Text(hello.to_string().into()))
+        .await
+        .expect("send");
+    assert!(next_frame(&mut sock, "welcome").await.is_some());
+    let (status, credit) = credit_of(&s, &token).await;
+    assert_eq!(status, 200, "{credit}");
+    assert_eq!(credit["member"], Value::Null);
+    assert_eq!(credit["balanceMicros"], 5_000_000);
+
+    // Signing in again does not start a second trial.
+    dev_session(&s, "Mark").await;
+    let again = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(again.trial_ends_at, plan.trial_ends_at);
+
+    // Subscribing to Pro during the trial: the first payment waits for the trial's end.
+    let checkout = |level: Option<&str>| {
+        let mut body = json!({"returnUrl": "https://app.example.com/settings"});
+        if let Some(l) = level {
+            body["level"] = json!(l);
+        }
+        reqwest::Client::new()
+            .post(format!("{}/v1/billing/checkout", s.http))
+            .bearer_auth(&token)
+            .json(&body)
+            .send()
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/checkout/sessions"))
+        .and(body_string_contains(
+            "line_items%5B0%5D%5Bprice%5D=price_pro20",
+        ))
+        .and(body_string_contains(
+            "subscription_data%5Bmetadata%5D%5Bastra_level%5D=pro",
+        ))
+        .and(body_string_contains(format!(
+            "subscription_data%5Btrial_end%5D={ends}"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({"id": "cs_t", "url": "https://checkout.stripe.com/c/pay/cs_t"}),
+            ),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    let r: Value = checkout(Some("pro"))
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(r["url"], "https://checkout.stripe.com/c/pay/cs_t");
+    // Max has no price here, and a level that does not exist is refused.
+    let r = checkout(Some("max")).await.expect("send");
+    assert_eq!(r.status(), 503);
+    let r = checkout(Some("ultra")).await.expect("send");
+    assert_eq!(r.status(), 400);
+
+    // Stripe reports the Pro subscription: Pro, with Pro's monthly allowance spent before the grant.
+    let event = json!({
+        "id": "evt_pro", "type": "customer.subscription.created",
+        "created": chrono::Utc::now().timestamp() + 1,
+        "data": {"object": priced_subscription("sub_pro", "p-dev-mark", "price_pro20", 1_798_761_600)}
+    });
+    let body = event.to_string();
+    let sig = astra_server::billing::sign(
+        "whsec_test",
+        body.as_bytes(),
+        chrono::Utc::now().timestamp(),
+    );
+    let r = reqwest::Client::new()
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .header("stripe-signature", sig)
+        .header("content-type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 200);
+    let plan = plans_in(&s, "ws-dev").await.pop().expect("plan");
+    assert_eq!(plan.level, Some(PlanLevel::Pro));
+    assert!(!plan.cancel_at_period_end);
+    assert_eq!(
+        plan.trial_ends_at, again.trial_ends_at,
+        "the trial stays on record"
+    );
+    let (_, credit) = credit_of(&s, &token).await;
+    assert_eq!(credit["member"]["grantedMicros"], 15_000_000);
+    assert_eq!(credit["balanceMicros"], 20_000_000);
+
+    // Someone else whose trial is over: back to free, and syncing stops.
+    let lin = dev_session(&s, "Lin").await;
+    let lin_token = lin["token"].as_str().expect("token").to_string();
+    let mut over = s
+        .state
+        .billing
+        .get("p-dev-lin")
+        .await
+        .expect("billing")
+        .expect("trial");
+    assert!(over.on_trial());
+    over.trial_ends_at = Some("2020-01-01T00:00:00Z".into());
+    over.event_at += 1;
+    assert!(s.state.billing.record(&over).await.expect("record"));
+    let (frame, code) = hello_outcome(&s, "ws-dev", &lin_token).await;
+    assert_eq!(frame["message"], "proRequired");
+    assert_eq!(code, Some(astra_server::ws::CLOSE_PRO_REQUIRED));
+    let ended = s
+        .state
+        .billing
+        .get("p-dev-lin")
+        .await
+        .expect("billing")
+        .expect("state");
+    assert_eq!(ended.tier, PlanTier::Free);
+    assert_eq!(ended.trial_ends_at.as_deref(), Some("2020-01-01T00:00:00Z"));
+    // Signing in again gives no second trial.
+    dev_session(&s, "Lin").await;
+    let (frame, _) = hello_outcome(&s, "ws-dev", &lin_token).await;
+    assert_eq!(frame["message"], "proRequired");
+    let _ = s.shutdown.send(true);
+}
+
+/// The Astra agent Astra hosts on Viorant runs on Astra credit with Astra's run key, which never leaves the
+/// relay; another Viorant agent is not hosted, and a run that fails costs nothing.
+#[tokio::test]
+async fn the_hosted_viorant_agent_runs_on_credit() {
+    use wiremock::matchers::{body_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let viorant = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/run"))
+        .and(header("authorization", "Bearer vrk_astra"))
+        .and(body_json(json!({"task": "Fix the build"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "Fixed."})))
+        .expect(1)
+        .mount(&viorant)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "Break"})))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom vrk_astra"))
+        .mount(&viorant)
+        .await;
+    let endpoint = viorant.uri();
+    let s = start(ServerConfig {
+        llm: astra_server::llm::LlmConfig {
+            viorant_endpoint: Some(endpoint.clone()),
+            viorant_run_key: Some("vrk_astra".into()),
+            viorant_run_micros: 50_000,
+            viorant_loopback: true,
+            ..Default::default()
+        },
+        ..dev_config()
+    })
+    .await;
+    let offer: Value = reqwest::get(format!("{}/v1/credit/offer", s.http))
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["hosted"], json!(["viorant"]));
+    assert_eq!(offer["viorantRunMicros"], 50_000);
+
+    let session = dev_session(&s, "Mark").await;
+    let gateway = gateway_token(&s, session["token"].as_str().expect("token")).await;
+    let run = |token: &str, endpoint: &str, task: &str| {
+        reqwest::Client::new()
+            .post(format!("{}/v1/agents/viorant/run", s.http))
+            .bearer_auth(token)
+            .json(&json!({"endpoint": endpoint, "task": task}))
+            .send()
+    };
+    // A session is not a gateway token.
+    let r = run(
+        session["token"].as_str().expect("token"),
+        &endpoint,
+        "Fix the build",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 401);
+    // Another Viorant agent needs its own run key.
+    let r = run(
+        &gateway,
+        "https://agent-other.agents.viorant.io",
+        "Fix the build",
+    )
+    .await
+    .expect("send");
+    assert_eq!(r.status(), 404);
+    // A failed run is passed on as a provider error, costs nothing and never shows the key.
+    let r = run(&gateway, &endpoint, "Break").await.expect("send");
+    assert_eq!(r.status(), 502);
+    assert!(!r.text().await.expect("text").contains("vrk_astra"));
+    let (_, credit) = credit_of(&s, session["token"].as_str().expect("token")).await;
+    assert_eq!(
+        credit["balanceMicros"],
+        Value::Null,
+        "no Anthropic key: /v1/credit is off"
+    );
+    let account = s
+        .state
+        .credit
+        .account("p-dev-mark", 0)
+        .await
+        .expect("account");
+    assert_eq!(account.used, 0);
+    // A run: Viorant's reply, and the flat price from the grant.
+    let r = run(&gateway, &format!("{endpoint}/"), "Fix the build")
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 200);
+    let reply: Value = r.json().await.expect("json");
+    assert_eq!(reply, json!({"output": "Fixed."}));
+    let account = s
+        .state
+        .credit
+        .account("p-dev-mark", 0)
+        .await
+        .expect("account");
+    assert_eq!(account.used, 50_000);
     let _ = s.shutdown.send(true);
 }

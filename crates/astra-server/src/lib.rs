@@ -350,11 +350,13 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))
+        .route("/v1/billing/offer", get(billing::offer))
         .route("/v1/billing/done", get(billing::done))
         .route("/v1/billing/webhook", post(billing::webhook))
         .route("/v1/credit", get(llm::credit))
         .route("/v1/credit/offer", get(llm::offer))
         .route("/v1/llm/token", post(llm::token))
+        .route("/v1/agents/viorant/run", post(llm::viorant_run))
         .route(
             "/v1/llm/anthropic/v1/messages",
             post(llm::messages).layer(DefaultBodyLimit::max(llm::MAX_BODY_BYTES)),

@@ -14,6 +14,7 @@ import {
   creditTotalMicros,
   creditUsedUp,
   formatCredit,
+  type MemberOffer,
 } from '@astra/client'
 import { cx, Meter, Spec } from '@astra/ui'
 import {
@@ -36,13 +37,25 @@ export interface CreditState {
   error: CreditError | null
   /** What the sync server gives a new account; null until it has answered, and where it offers nothing. */
   offer: CreditOffer | null
+  /** The memberships the sync server sells and its trial; null until it has answered, and where it sells none. */
+  members: MemberOffer | null
+  /** The agents the sync server hosts on Astra credit (`viorant`), even where it gives no Claude credit. */
+  hosted: readonly string[]
   /** An Anthropic key of your own is saved on this machine: the built-in agent uses it, not credit. */
   ownKey: boolean
   /** Reads the balance and the saved key again (after saving a key, after a mission). */
   refresh: () => void
 }
 
-const none: CreditState = { balance: null, error: null, offer: null, ownKey: false, refresh: () => {} }
+const none: CreditState = {
+  balance: null,
+  error: null,
+  offer: null,
+  members: null,
+  hosted: [],
+  ownKey: false,
+  refresh: () => {},
+}
 const CreditContext = createContext<CreditState>(none)
 
 /** Astra credit and how the built-in agent is paid, as this app knows it now. */
@@ -70,9 +83,12 @@ export function CreditProvider({
   const [balance, setBalance] = useState<CreditBalance | null>(null)
   const [error, setError] = useState<CreditError | null>(null)
   const [offer, setOffer] = useState<CreditOffer | null>(null)
+  const [members, setMembers] = useState<MemberOffer | null>(null)
+  const [hosted, setHosted] = useState<readonly string[]>([])
   const [ownKey, setOwnKey] = useState(false)
   const readBalance = credit?.balance
   const readOffer = credit?.offer
+  const readMembers = credit?.members
   // Only the newest read counts: an answer that arrives after a later one started is dropped.
   const reads = useRef(0)
 
@@ -117,17 +133,37 @@ export function CreditProvider({
   useEffect(() => {
     if (!readOffer) {
       setOffer(null)
+      setHosted([])
       return
     }
     let live = true
     readOffer().then(
-      (o) => live && setOffer(o.enabled ? o : null),
+      (o) => {
+        if (!live) return
+        setOffer(o.enabled ? o : null)
+        setHosted(o.hosted ?? [])
+      },
       () => {},
     )
     return () => {
       live = false
     }
   }, [readOffer])
+
+  useEffect(() => {
+    if (!readMembers) {
+      setMembers(null)
+      return
+    }
+    let live = true
+    readMembers().then(
+      (m) => live && setMembers(m.enabled ? m : null),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [readMembers])
 
   // While the built-in agent works the balance moves; read it now and then, and once more when it stops.
   const working = useSyncExternalStore(client.subscribe, () => builtinWorking(client))
@@ -145,8 +181,8 @@ export function CreditProvider({
   }, [working, readBalance, refresh])
 
   const value = useMemo<CreditState>(
-    () => ({ balance, error, offer, ownKey, refresh }),
-    [balance, error, offer, ownKey, refresh],
+    () => ({ balance, error, offer, members, hosted, ownKey, refresh }),
+    [balance, error, offer, members, hosted, ownKey, refresh],
   )
   return <CreditContext.Provider value={value}>{children}</CreditContext.Provider>
 }
