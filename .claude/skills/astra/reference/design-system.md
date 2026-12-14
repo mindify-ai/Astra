@@ -4,6 +4,14 @@ The source is `packages/tokens/tokens.json`, compiled to Tailwind v4 theme class
 mirrors it (`<html data-theme="light">`). Monochrome first: green (`signal`) is a _signal_ (live, selected,
 AI-made, focus), never decoration and never a button fill.
 
+Each theme has three **variants** a person picks in Settings → Appearance (`<html data-variant="…">`): Dark is
+Frontier (pure black, default), Graphite (charcoal) or Midnight (navy); Light is Frontier (pure white, default),
+Paper (warm) or Mist (cool grey-blue). A variant overrides some tokens in `tokens.json` (`color.variants`), so
+screens never branch on it: use token classes and every variant follows. The token build refuses a variant that
+breaks the contrast rules below. Code that draws colours outside CSS (canvas, WebGL, xterm.js) reads the live CSS
+variables and repaints when `data-theme` or `data-variant` changes on `<html>`; any element can preview another
+look by carrying both attributes.
+
 ## Colour classes (`bg-*`, `text-*`, `border-*`)
 
 | Token                                      | Use                                                                   |
