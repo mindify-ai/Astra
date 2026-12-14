@@ -35,7 +35,8 @@ It works remotely or fully locally, with or without internet.
    store + sync + agent runtime + git worktrees + OS keychain
    ├─ Astra Code: OpenCode over ACP, on Astra credit (relay gateway) or your Anthropic key
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
-   ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /v1/run, Astra Agent) · custom command · MCP tools
+   ├─ Astra Agent: each task to the relay, which runs the hosted agent with Astra's own key
+   ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
    └─ Astra local: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
 ```
 
@@ -211,9 +212,13 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
     permission requests become Astra approvals, and its file and terminal calls are confined to the agent's
     worktree.
   - **LangGraph** over HTTP.
-  - **Viorant**: hosted agents (the catalog's _Astra Agent_, `a-astra-viorant`, "Built in · hosted on Viorant").
-    Each turn is one `POST {endpoint}/v1/run` with `{"inputs":{"task"}}` and a bearer run key (an endpoint that
-    already ends in `/v1` gets only `/run`). The reply's `outputs` (a string, or its `output`/`result`/… field)
+  - **Astra Agent** (`a-astra-agent`, `{type:"astraAgent"}`, "Built in · on Astra Cloud"): Mindify AI hosts it, and
+    the relay holds both its address (fixed in `crates/astra-server/src/agent.rs`) and Astra's own Viorant run key
+    (`ASTRA_VIORANT_RUN_KEY`). Neither is in the agent entity, a client or a runner node. Each turn the runner sends
+    `{"task"}` to `POST /v1/agent/run` on the relay it is signed in to, with its session; the relay checks that the
+    person is an Astra Member (the free trial included) and passes the agent's reply back
+    (`adapters/astra_agent.rs`). The agent check asks `GET /v1/agent` and starts no run.
+  - **Viorant**: your own agents hosted on Viorant (the catalog's _Viorant agent_). Each turn is one `POST {endpoint}/run` with `{"task"}` and a bearer run key. The reply's `outputs` (a string, or its `output`/`result`/… field)
     becomes the agent's message. The key, issued with `vio run-key <agent id>`, is the runner node's secret
     `viorant_run_key`: typed on the Connect screen it goes to the desktop app's keychain, and `astrad` reads
     `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent check needs the key and reaches the endpoint without starting a run.

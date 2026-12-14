@@ -54,7 +54,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
     why: 'Astra comes with its own agents, Astra Code and Astra Agent, and runs agents from any vendor or harness beside it: Claude Code, Codex, Gemini CLI, LangGraph, a local model, or your own command.',
     how: [
       'In the desktop app, Astra Code, the built-in coding agent, connects itself with your first repository. It runs on your Astra credit, or on your own Anthropic key.',
-      'Open Connect agents to add another: Astra Agent, hosted on Viorant, needs only its run key. Pick any agent from the catalog, and choose where it runs (this machine, or a runner node on a server).',
+      'Open Connect agents to add another: Astra Agent runs on Astra Cloud and comes with Astra Member and its free trial. Pick any agent from the catalog, and choose where it runs (this machine, or a runner node on a server).',
       'Choose when each may run commands: Ask me, Ask anyone who can steer, or Run without asking.',
     ],
     tip: 'Connect two or more agents to split work between them or race them against each other.',

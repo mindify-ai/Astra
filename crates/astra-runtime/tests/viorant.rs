@@ -1,4 +1,4 @@
-//! Viorant adapter against a mock `/v1/run` endpoint (never the live service).
+//! Viorant adapter against a mock `/run` endpoint (never the live service).
 
 mod common;
 
@@ -78,10 +78,10 @@ async fn next(session: &mut AgentSession) -> AgentEvent {
 async fn posts_task_with_bearer_and_reads_json_output() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .and(header("authorization", format!("Bearer {KEY}").as_str()))
         .and(header("content-type", "application/json"))
-        .and(body_json(json!({"inputs": {"task": "Fix the build"}})))
+        .and(body_json(json!({"task": "Fix the build"})))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"runId": "r-1", "outputs": {"result": "Build fixed."}})),
@@ -90,7 +90,7 @@ async fn posts_task_with_bearer_and_reads_json_output() {
         .mount(&server)
         .await;
 
-    // A trailing slash on the endpoint still posts to `/v1/run`.
+    // A trailing slash on the endpoint still posts to `/run`.
     let (mut s, logs) = start(&format!("{}/", server.uri()), Some(KEY), "Fix the build");
     assert_eq!(next(&mut s).await, AgentEvent::Text("Build fixed.".into()));
     assert_eq!(next(&mut s).await, AgentEvent::TurnDone);
@@ -105,7 +105,7 @@ async fn posts_task_with_bearer_and_reads_json_output() {
 async fn plain_text_body_becomes_text() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .respond_with(ResponseTemplate::new(200).set_body_string("All done"))
         .mount(&server)
         .await;
@@ -118,7 +118,7 @@ async fn plain_text_body_becomes_text() {
 async fn http_error_never_shows_the_key() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .respond_with(ResponseTemplate::new(401).set_body_string(format!("bad token {KEY}")))
         .mount(&server)
         .await;
@@ -153,15 +153,15 @@ async fn missing_key_errors_without_calling() {
 async fn follow_up_message_posts_again() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
-        .and(body_json(json!({"inputs": {"task": "first"}})))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "first"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "one"})))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
-        .and(body_json(json!({"inputs": {"task": "second"}})))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "second"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": "two"})))
         .expect(1)
         .mount(&server)
@@ -180,8 +180,8 @@ async fn follow_up_message_posts_again() {
 async fn messages_during_a_run_are_joined_into_the_next_task() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
-        .and(body_json(json!({"inputs": {"task": "first"}})))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "first"})))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(300))
@@ -190,8 +190,8 @@ async fn messages_during_a_run_are_joined_into_the_next_task() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
-        .and(body_json(json!({"inputs": {"task": "a\n\nb"}})))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "a\n\nb"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "two"})))
         .expect(1)
         .mount(&server)
@@ -213,7 +213,7 @@ async fn messages_during_a_run_are_joined_into_the_next_task() {
 async fn cancel_during_a_run_ends_the_session() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_secs(30))
@@ -232,7 +232,7 @@ async fn cancel_during_a_run_ends_the_session() {
 async fn agent_check_needs_the_key_and_never_calls_run() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .respond_with(ResponseTemplate::new(200))
         .expect(0)
         .mount(&server)
@@ -354,10 +354,10 @@ async fn redirects_are_not_followed() {
     let server = MockServer::start().await;
     let elsewhere = untouchable().await;
     Mock::given(method("POST"))
-        .and(path("/v1/run"))
+        .and(path("/run"))
         .respond_with(
             ResponseTemplate::new(307)
-                .insert_header("location", format!("{}/v1/run", elsewhere.uri()).as_str()),
+                .insert_header("location", format!("{}/run", elsewhere.uri()).as_str()),
         )
         .mount(&server)
         .await;

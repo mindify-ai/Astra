@@ -43,6 +43,13 @@ resource "google_secret_manager_secret_iam_member" "relay_anthropic" {
   member    = google_service_account.relay.member
 }
 
+resource "google_secret_manager_secret_iam_member" "relay_viorant" {
+  count     = local.astra_agent ? 1 : 0
+  secret_id = google_secret_manager_secret.viorant_run_key[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.relay.member
+}
+
 resource "google_project_iam_member" "relay" {
   for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter", "roles/cloudtrace.agent"])
   project  = var.project_id
@@ -169,6 +176,20 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
+      # Astra Agent on Astra Cloud: Astra's own Viorant run key, from Secret Manager.
+      dynamic "env" {
+        for_each = local.astra_agent ? ["ASTRA_VIORANT_RUN_KEY"] : []
+        content {
+          name = env.value
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.viorant_run_key[0].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
       dynamic "env" {
         for_each = local.github_redirect_flow ? ["GITHUB_CLIENT_SECRET"] : []
         content {
@@ -206,6 +227,7 @@ resource "google_cloud_run_v2_service" "relay" {
           ASTRA_CREDIT_GRANT_USD          = var.credit_grant_usd == null ? "" : tostring(var.credit_grant_usd)
           ASTRA_CREDIT_MEMBER_MONTHLY_USD = var.credit_member_monthly_usd == null ? "" : tostring(var.credit_member_monthly_usd)
           ASTRA_CREDIT_DAILY_BUDGET_USD   = var.credit_daily_budget_usd == null ? "" : tostring(var.credit_daily_budget_usd)
+          ASTRA_AGENT_DAILY_RUNS          = var.agent_daily_runs == null ? "" : tostring(var.agent_daily_runs)
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }
@@ -250,6 +272,12 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra credit: credit_grant_usd, credit_member_monthly_usd and credit_daily_budget_usd need anthropic_api_key. Set the key, or leave the amounts unset."
     }
 
+    # Astra Agent is off without the run key, so a cap set without it would quietly do nothing.
+    precondition {
+      condition     = local.astra_agent || var.agent_daily_runs == null
+      error_message = "Astra Agent: agent_daily_runs needs viorant_run_key. Set the key, or leave the cap unset."
+    }
+
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.
     ignore_changes = [
       template[0].containers[0].image,
@@ -265,10 +293,12 @@ resource "google_cloud_run_v2_service" "relay" {
     google_secret_manager_secret_iam_member.relay_clerk,
     google_secret_manager_secret_iam_member.relay_stripe,
     google_secret_manager_secret_iam_member.relay_anthropic,
+    google_secret_manager_secret_iam_member.relay_viorant,
     google_secret_manager_secret_version.this,
     google_secret_manager_secret_version.github_client_secret,
     google_secret_manager_secret_version.clerk_secret_key,
     google_secret_manager_secret_version.stripe,
     google_secret_manager_secret_version.anthropic_api_key,
+    google_secret_manager_secret_version.viorant_run_key,
   ]
 }

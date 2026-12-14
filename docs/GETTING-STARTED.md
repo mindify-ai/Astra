@@ -132,7 +132,7 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 | Needs you      | Approvals and choices waiting on you, on every device.                                                            |
 | Runner node    | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
 | Astra Code     | The coding agent built into the desktop app. It runs on OpenCode, with Claude.                                    |
-| Astra Agent    | Astra's hosted agent on Viorant. Connect it with a Viorant run key (`vio run-key <agent id>`).                    |
+| Astra Agent    | Astra's own agent on Astra Cloud, hosted by Mindify AI. Nothing to set up; it comes with Astra Member and trial.  |
 | Astra credit   | Claude usage for Astra Code, paid by Astra: US$5 once with an account, and US$5 a month for Astra Members.        |
 | Relay          | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |
 

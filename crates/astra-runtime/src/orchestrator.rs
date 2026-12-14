@@ -1199,7 +1199,7 @@ impl Orchestrator {
                 } else {
                     // The same allowlist as a run: the endpoint is editable by any member, so never let it
                     // point this node's requests elsewhere. Any HTTP answer from the endpoint's origin means it
-                    // is reachable. Never call `/v1/run` here: that would start (and bill) a run.
+                    // is reachable. Never call `/run` here: that would start (and bill) a run.
                     let hosts = self.inner.config.viorant_hosts;
                     match adapters::viorant::check_endpoint(endpoint, hosts) {
                         Err(e) => Err(e),
@@ -1220,6 +1220,11 @@ impl Orchestrator {
                     }
                 }
             }
+            // Astra Agent runs on the relay: ask it, without starting a run.
+            Some(Adapter::AstraAgent) => match self.inner.config.llm_gateway.as_deref() {
+                Some(gateway) => gateway.agent_check().await,
+                None => Err(crate::gateway::AGENT_SIGN_IN.to_string()),
+            },
             Some(Adapter::Builtin { provider, model }) => {
                 let b = adapters::builtin::BuiltinAdapter {
                     policy: *provider,

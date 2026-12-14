@@ -854,6 +854,63 @@
       ]
     },
     {
+      "name": "astraAgent adapter: Astra Agent on Astra Cloud carries no address or key; the node connects it",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000AA01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "agent",
+              "id": "a-astra-agent",
+              "name": "Astra Agent",
+              "vendor": "MINDIFY AI",
+              "category": "harness",
+              "transport": "Built in · on Astra Cloud",
+              "adapter": {
+                "type": "astraAgent"
+              },
+              "runsOn": "local",
+              "nodeId": null,
+              "commandPolicy": "askMe",
+              "status": "notConnected",
+              "requiresNetwork": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000AA02",
+          "hlc": "0001732180000200:000000:n-desk",
+          "actor": "n-desk",
+          "body": {
+            "type": "patch",
+            "entityKind": "agent",
+            "id": "a-astra-agent",
+            "fields": {
+              "status": "connected",
+              "nodeId": "n-desk"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "agent",
+          "id": "a-astra-agent",
+          "fields": {
+            "adapter": {
+              "type": "astraAgent"
+            },
+            "status": "connected",
+            "nodeId": "n-desk"
+          }
+        }
+      ]
+    },
+    {
       "name": "opencode adapter: Astra Code, the agent that runs on OpenCode, round-trips; the node connects it",
       "initial": [],
       "ops": [

@@ -7,8 +7,8 @@
 [![Release](https://img.shields.io/github/v/release/mindify-ai/Astra?include_prereleases&label=release)](https://github.com/mindify-ai/Astra/releases/latest)
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
-Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI, LangGraph, Astra Agent hosted
-on Viorant, or your own command) to a repository. Give them one goal, split the work or race them, steer
+Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI, LangGraph, Astra Agent on Astra
+Cloud, or your own command) to a repository. Give them one goal, split the work or race them, steer
 them with your team, approve what they run, and merge the result.
 
 The desktop app also includes its own coding agent, Astra Code, which runs on OpenCode. A free Astra account comes
@@ -26,8 +26,8 @@ with US$5 of Claude credit for it, with no card, so you can start a first missio
   The sync relay passes ops between devices; it never sees your API keys and never runs agents. The one provider
   key it holds is Astra's own, which pays for Astra credit.
 - **Built-in agents.** Astra Code ships inside the desktop app. It runs on Astra credit (US$5 with a free
-  account, and US$5 more each month for Astra Members) or on your own Anthropic key. Astra Agent, hosted on
-  Viorant, needs only a Viorant run key.
+  account, and US$5 more each month for Astra Members) or on your own Anthropic key. Astra Agent runs on
+  Astra Cloud with nothing to set up, and comes with Astra Member and its free trial.
 - **Local first.** Works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 - **Every platform, one UI.** Desktop (macOS, Windows, Linux), web, iOS and Android.
 

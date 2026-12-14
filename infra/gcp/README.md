@@ -101,6 +101,13 @@ The hosted deployment's public settings (domain, relay service, Stripe price and
 `terraform apply -var-file=environments/goastra.tfvars`, with `project_id` in `terraform.tfvars` and the two Stripe
 keys as `TF_VAR_stripe_secret_key` and `TF_VAR_stripe_webhook_secret`.
 
+## Astra Agent on Astra Cloud
+
+Optional, and off by default. With `viorant_run_key` set, the relay holds Astra's own Viorant run key and runs the
+hosted Astra Agent with it for Astra Members and their free trial. The agent's address is fixed in the relay's code.
+Pass the key as `TF_VAR_viorant_run_key`, never in a file; it goes to Secret Manager. `agent_daily_runs` caps the
+runs all people together start in a UTC day.
+
 ## Astra credit
 
 Optional, and off by default. With `anthropic_api_key` set, the relay holds Astra's own Anthropic API key and sends

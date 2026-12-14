@@ -13,6 +13,7 @@ import {
   disconnectAgent,
   formatCommandLine,
   type Id,
+  isMember,
   missionsUsingAgent,
   parseCommandLine,
   type RunnerNode,
@@ -290,7 +291,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         <h2 className="m-0 text-title">{agent.name}</h2>
         <Spec>
           {agent.vendor} ·{' '}
-          {agent.id === BUILTIN_AGENT_ID
+          {agent.id === BUILTIN_AGENT_ID || adapter.type === 'astraAgent'
             ? 'BUILT IN'
             : agent.category === 'codingAgent'
               ? 'CODING AGENT'
@@ -370,6 +371,20 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
             </Spec>
           )}
         </>
+      ) : null}
+      {adapter.type === 'astraAgent' ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-ink-muted">
+            Astra Agent runs on Astra Cloud. Mindify AI hosts it and keeps its key, so there is nothing to set
+            up. It comes with Astra Member and its free trial, for the Astra account{' '}
+            {remoteName(nodeId) ?? 'this machine'} is signed in to.
+          </p>
+          {isMember(state) ? null : (
+            <Link to="/settings" className={inlineLinkClass}>
+              Start the free trial in Settings →
+            </Link>
+          )}
+        </div>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
         <>

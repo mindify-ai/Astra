@@ -32,8 +32,10 @@ Value types:
 - `Adapter` =
   `{type:"acp", command, args: string[]}` |
   `{type:"langgraph", endpoint, graph}` |
-  `{type:"viorant", endpoint}` (Astra Agent and other agents hosted on Viorant: each turn is `POST {endpoint}/v1/run`
-  with `{"inputs":{"task"}}`; the run key stays on the runner node as secret `viorant_run_key`) |
+  `{type:"viorant", endpoint}` (your own agent hosted on Viorant: each turn is `POST {endpoint}/run` with
+  `{"task"}`; the run key stays on the runner node as secret `viorant_run_key`) |
+  `{type:"astraAgent"}` (Astra Agent on Astra Cloud: the runner sends each task to its relay, which holds the agent's
+  address and run key; see "Astra Agent on Astra Cloud") |
   `{type:"command", command, args: string[]}` |
   `{type:"builtin", provider: auto|cloud|local, model: string|null}` |
   `{type:"opencode", model: string|null}` (Astra Code: the runner node runs the OpenCode CLI itself, as an
@@ -172,8 +174,8 @@ When to use: <description>        (left out when the description is empty)
 ## MCP servers
 
 An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (`acp` and `opencode`
-adapters, and `command` adapters that start an ACP server). LangGraph, Viorant, plain commands and the built-in
-agent get none.
+adapters, and `command` adapters that start an ACP server). LangGraph, Viorant, Astra Agent, plain commands and the
+built-in agent get none.
 When a session starts, the node sends Astra's own server (`astra-thermal`, when the host serves it) and then the
 workspace's enabled servers, by name, as the `mcpServers` of ACP `session/new`:
 
@@ -444,12 +446,12 @@ holds one provider key, Astra's own (`ASTRA_ANTHROPIC_API_KEY`), and pays Anthro
 stay on their runner node and never come here. Amounts are micro-USD (a millionth of a US dollar). Without the
 key the feature is off.
 
-| Request                                                             | Response                                                                                                                                                                          |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/credit/offer` (no sign-in)                                 | `200 {enabled, grantMicros, memberMonthlyMicros, models}`; with the feature off, `enabled: false`, zeros and no models                                                            |
-| `GET /v1/credit` (bearer token)                                     | `200 {enabled: true, balanceMicros, grantedMicros, usedMicros, member, paused, models}`; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`; `500 {error: "internal"}` |
-| `POST /v1/llm/token` (bearer token)                                 | `200 {token, expiresAt}`: a gateway token, good for 24 hours; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`                                                       |
-| `POST /v1/llm/anthropic/v1/messages` (gateway token, Messages body) | The provider's reply, streamed or whole; errors in Anthropic's shape, `{type: "error", error: {type, message}}`: `400`, `401`, `402`, `429`, `502`, `503`                         |
+| Request                                                             | Response                                                                                                                                                                            |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/credit/offer` (no sign-in)                                 | `200 {enabled, grantMicros, memberMonthlyMicros, models, astraAgent}`; with credit off, `enabled: false`, zeros and no models. `astraAgent` is true when the relay runs Astra Agent |
+| `GET /v1/credit` (bearer token)                                     | `200 {enabled: true, balanceMicros, grantedMicros, usedMicros, member, paused, models}`; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`; `500 {error: "internal"}`   |
+| `POST /v1/llm/token` (bearer token)                                 | `200 {token, expiresAt}`: a gateway token, good for 24 hours; `401 {error: "unauthorized"}`; `503 {error: "notConfigured"}`                                                         |
+| `POST /v1/llm/anthropic/v1/messages` (gateway token, Messages body) | The provider's reply, streamed or whole; errors in Anthropic's shape, `{type: "error", error: {type, message}}`: `400`, `401`, `402`, `429`, `502`, `503`                           |
 
 - **Balance.** `balanceMicros` is what can be spent now: what is left of the grant plus what is left of this
   month's allowance. `grantedMicros` and `usedMicros` are the one-time grant. `member` is
@@ -498,6 +500,26 @@ key the feature is off.
 - **The daily budget.** `ASTRA_CREDIT_DAILY_BUDGET_USD` caps what all one-time grants together spend in a UTC day.
   Past it, a request that would draw on a grant gets `402` ("Astra's free credit is paused until tomorrow (UTC).
   …"), `paused` is true in `GET /v1/credit`, and a member's allowance still pays.
+
+## Astra Agent on Astra Cloud (relay HTTP API)
+
+Mindify AI hosts Astra Agent. The relay holds its address, fixed in `crates/astra-server/src/agent.rs`, and Astra's
+own Viorant run key (`ASTRA_VIORANT_RUN_KEY`). Neither appears in an op, an agent entity, a client, a runner node, a
+reply or a log; the relay sends the key to that address only and follows no redirect. Without the key the feature
+is off. Astra Agent comes with Astra Member, the free trial included: where the relay sells the membership (Stripe
+configured) the person must be on `pro`, and a relay without Stripe lets everyone signed in use it.
+
+| Request                                         | Response                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/agent` (bearer session)                | `200 {enabled: true}`: this person may run Astra Agent here. Starts no run. `401 {error: "unauthorized"}`; `403 {error: "proRequired"}`; `503 {error: "notConfigured"}`                                                                                                                                                                                                                     |
+| `POST /v1/agent/run` (bearer session, `{task}`) | The agent's reply, as it came (`POST {address}/run` with `{"task"}` and the relay's key). `400 {error: "badRequest"}` (no task, or over 256 KiB); `401`, `403`, `503` as above; `429 {error: "rateLimited" \| "tooMany" \| "dailyLimit"}`; `502 {error: "upstream", status, detail}` (the agent's error, the key masked) or `{error: "unreachable"}`; `504 {error: "timeout"}` (15 minutes) |
+
+- **Who sends.** The runner node, for an agent whose adapter is `{type:"astraAgent"}`, with the session of the
+  person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `output`, `result`,
+  `response`, `text`, `message` or `content`), else those fields of the body, else the body.
+- **Limits.** One person may have 2 runs going and start 10 a minute. `ASTRA_AGENT_DAILY_RUNS` caps the runs all
+  people together start in a UTC day. The counters live in the relay process, one more reason it runs as one
+  instance. Tasks and replies pass through and are never logged or stored.
 
 ## Remote access and monitoring (Astra Member, relay)
 

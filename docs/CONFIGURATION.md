@@ -90,6 +90,17 @@ Claude gateway".
 - A member is whoever Astra Member billing (above) says is one, so the monthly allowance needs Stripe set up.
 - Set a daily budget on a relay anyone can sign up to. It bounds what accounts made only to collect free credit
   can cost in a day.
+
+## Astra Agent on Astra Cloud
+
+Mindify AI hosts Astra Agent; the relay runs it for Astra Members, the free trial included, with Astra's own Viorant
+run key. Its address is fixed in the relay's code, so nobody configures it. Optional and off by default. The
+endpoints and limits are in [PROTOCOL.md](PROTOCOL.md), "Astra Agent on Astra Cloud".
+
+| Variable (relay)         | Effect                                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_VIORANT_RUN_KEY`  | Astra's own Viorant run key (`vio run-key <agent id>`). A secret: it stays on the relay (Terraform: `viorant_run_key`, kept in Secret Manager). Unset: no Astra Agent here. |
+| `ASTRA_AGENT_DAILY_RUNS` | The most Astra Agent runs all people together may start in one UTC day. Unset: no cap. Terraform: `agent_daily_runs`.                                                       |
 - The money set aside for running requests is kept in the relay process, so run one relay instance
   (`relay_max_instances = 1` in Terraform).
 

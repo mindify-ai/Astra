@@ -1014,6 +1014,8 @@ pub async fn offer(State(state): State<AppState>) -> Response {
         "grantMicros": if enabled { cfg.grant_micros } else { 0 },
         "memberMonthlyMicros": if enabled { cfg.member_monthly_micros } else { 0 },
         "models": if enabled { models_json() } else { json!([]) },
+        // Astra Agent on Astra Cloud (for Astra Members, the trial included): the relay runs it with its own key.
+        "astraAgent": state.config.agent.ready(),
     }))
     .into_response()
 }

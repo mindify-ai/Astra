@@ -228,6 +228,24 @@ variable "anthropic_api_key" {
   sensitive   = true
 }
 
+variable "viorant_run_key" {
+  description = "Astra's own Viorant run key (`vio run-key <agent id>`): turns on Astra Agent on Astra Cloud, which the relay runs with this key for Astra Members and their free trial. The agent's address is fixed in the relay. Empty: no Astra Agent on Astra Cloud. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "agent_daily_runs" {
+  description = "The most Astra Agent runs all people together may start in one UTC day. Unset: no cap. Needs viorant_run_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.agent_daily_runs == null ? true : var.agent_daily_runs >= 0 && floor(var.agent_daily_runs) == var.agent_daily_runs
+    error_message = "A run cap is a whole number, and can't be negative."
+  }
+}
+
 variable "credit_grant_usd" {
   description = "Astra credit each new account gets once, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
   type        = number

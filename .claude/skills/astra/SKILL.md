@@ -108,9 +108,10 @@ A change is live only once that run is green, so check it before telling anyone 
    - Fonts are self-hosted (no CDN links).
    - New network calls belong in `packages/client`, with failure handled.
    - The UI shows `OFFLINE` from `useConnectivity()`.
-9. **Keys never leave runner nodes.** Never send secrets to the relay or the web app. The relay holds one
-   provider key, Astra's own Anthropic key for the credit gateway (`crates/astra-server/src/llm.rs`), never a
-   person's. The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
+9. **Keys never leave runner nodes.** Never send secrets to the relay or the web app. The relay holds only
+   Astra's own provider keys, never a person's: the Anthropic key for the credit gateway
+   (`crates/astra-server/src/llm.rs`) and the Viorant run key for Astra Agent on Astra Cloud
+   (`crates/astra-server/src/agent.rs`, whose address is fixed there and never in an entity or a client). The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
    browser only ever holds Astra's JWT.
    The one stored provider token is the desktop app's own GitHub sign-in (`apps/desktop/src-tauri/src/github.rs`),
    kept in the OS keychain only, to list and clone repositories. Never ship an OAuth client secret in an app.
