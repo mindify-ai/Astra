@@ -31,10 +31,18 @@ function rgb(hex: string): Rgb {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-/** Canvas colours from the design tokens, for the theme the document is in. */
+/**
+ * Canvas colours from the design tokens, for the theme and variant the document is in: the live CSS variable
+ * when there is one, else the token's value for the theme.
+ */
 function palette() {
-  const theme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light'
-  const pick = (name: keyof typeof colors) => rgb(colors[name][theme ? 'light' : 'dark'])
+  const root = typeof document !== 'undefined' ? document.documentElement : null
+  const theme = root?.dataset.theme === 'light' ? 'light' : 'dark'
+  const style = root ? getComputedStyle(root) : null
+  const pick = (name: keyof typeof colors) => {
+    const live = style?.getPropertyValue(`--${name}`).trim() ?? ''
+    return rgb(/^#[0-9a-f]{6}/i.test(live) ? live : colors[name][theme])
+  }
   return {
     ground: pick('surface-sunken'),
     ink: pick('ink'),

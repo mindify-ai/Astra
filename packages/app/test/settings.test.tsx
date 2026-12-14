@@ -26,6 +26,7 @@ beforeEach(() => localStorage.clear())
 afterEach(() => {
   localStorage.clear()
   delete document.documentElement.dataset.theme
+  delete document.documentElement.dataset.variant
 })
 
 describe('settings', () => {
@@ -95,6 +96,42 @@ describe('settings', () => {
     expect(localStorage.getItem('astra.theme')).toBe('light')
   })
 
+  it('offers three variants of each theme and draws the chosen one', async () => {
+    mount('/settings')
+    const user = userEvent.setup()
+    const dark = await screen.findByRole('group', { name: 'Dark theme' })
+    const light = screen.getByRole('group', { name: 'Light theme' })
+    expect(within(dark).getAllByRole('radio')).toHaveLength(3)
+    expect(within(light).getAllByRole('radio')).toHaveLength(3)
+    expect(document.documentElement.dataset.variant).toBe('frontier')
+    expect((within(dark).getByRole('radio', { name: 'Frontier' }) as HTMLInputElement).checked).toBe(true)
+
+    await user.click(within(dark).getByRole('radio', { name: 'Graphite' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.variant).toBe('graphite')
+
+    // The light variant applies once the light theme is drawn; the dark choice is kept for later.
+    await user.click(within(light).getByRole('radio', { name: 'Paper' }))
+    expect(document.documentElement.dataset.variant).toBe('graphite')
+    await user.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.variant).toBe('paper')
+    expect(JSON.parse(localStorage.getItem('astra.themeVariants') ?? '{}')).toEqual({
+      dark: 'graphite',
+      light: 'paper',
+    })
+  })
+
+  it('remembers the variants on this device and ignores unknown ones', async () => {
+    localStorage.setItem('astra.theme', 'light')
+    localStorage.setItem('astra.themeVariants', JSON.stringify({ dark: 'midnight', light: 'neon' }))
+    mount('/settings')
+    const dark = await screen.findByRole('group', { name: 'Dark theme' })
+    expect((within(dark).getByRole('radio', { name: 'Midnight' }) as HTMLInputElement).checked).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.variant).toBe('frontier')
+  })
+
   it('moves the workbench panes and turns on the browser sandbox', async () => {
     mount('/settings', { terminal: {} as HostCapabilities['terminal'] })
     const user = userEvent.setup()
@@ -120,6 +157,7 @@ describe('settings', () => {
 
     const file = exportPreferences({
       theme: 'light',
+      themeVariants: { dark: 'midnight', light: 'mist' },
       layout: {
         chat: { open: true, side: 'right' },
         browser: { open: false, side: 'left' },
@@ -132,6 +170,7 @@ describe('settings', () => {
     await user.click(screen.getByRole('button', { name: 'Import' }))
     expect(await screen.findByText('Preferences imported.')).toBeTruthy()
     expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.variant).toBe('mist')
     expect(
       (screen.getByRole('checkbox', { name: 'Open pages in the isolated sandbox' }) as HTMLInputElement)
         .checked,
@@ -141,6 +180,7 @@ describe('settings', () => {
     await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
     expect((screen.getByRole('checkbox', { name: 'Robotics' }) as HTMLInputElement).checked).toBe(true)
     expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.variant).toBe('frontier')
     expect(
       (screen.getByRole('checkbox', { name: 'Open pages in the isolated sandbox' }) as HTMLInputElement)
         .checked,
@@ -209,6 +249,7 @@ describe('features', () => {
     expect(importPreferences(file).tools.gpu).toBe(false)
     const old = JSON.stringify({ format: 'astra.preferences', version: 1, theme: 'dark' })
     expect(importPreferences(old).tools).toEqual(defaultTools)
+    expect(importPreferences(old).themeVariants).toEqual(defaultPreferences.themeVariants)
   })
 
   it('has a phone form with the tools phones show', async () => {
