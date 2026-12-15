@@ -52,6 +52,17 @@ describe('RelayBilling', () => {
     expect(await b.portal('https://app.example.com/settings')).toBe('https://billing.stripe.com/p/1')
   })
 
+  it('asks the portal for its page to switch to the plan picked', async () => {
+    const fetchImpl = reply(200, { url: 'https://billing.stripe.com/p/switch' })
+    const b = new RelayBilling('https://sync.example.com', 'tok', fetchImpl)
+    expect(await b.portal('https://app.example.com/settings', 'max')).toBe(
+      'https://billing.stripe.com/p/switch',
+    )
+    const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
+    expect(String(url)).toBe('https://sync.example.com/v1/billing/portal')
+    expect(JSON.parse(init.body)).toEqual({ returnUrl: 'https://app.example.com/settings', level: 'max' })
+  })
+
   it("maps the relay's errors", async () => {
     const cases: [number, string, string][] = [
       [503, 'notConfigured', 'notConfigured'],
@@ -152,6 +163,9 @@ describe('tauriBilling', () => {
     invoke.mockResolvedValueOnce(null)
     await billing.manage()
     expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage', level: null })
+    invoke.mockResolvedValueOnce(null)
+    await billing.manage('pro')
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage', level: 'pro' })
 
     invoke.mockRejectedValueOnce('alreadyPro')
     await expect(billing.upgrade()).rejects.toMatchObject({ name: 'BillingError', code: 'alreadyPro' })

@@ -66,6 +66,144 @@ pub fn parse_level(s: &str) -> Option<PlanLevel> {
     LEVELS.into_iter().find(|l| level_str(*l) == s)
 }
 
+/// A level's name, as the apps and Stripe's pages show it.
+pub fn level_name(level: PlanLevel) -> &'static str {
+    match level {
+        PlanLevel::Sync => "Sync",
+        PlanLevel::Pro => "Pro",
+        PlanLevel::Max => "Max",
+    }
+}
+
+/// What a membership costs, in US cents a month. The apps show these prices (`packages/client/src/billing.ts`),
+/// so the relay sells a level only when its Stripe price is exactly this ([`check_price`]).
+pub fn level_cents(level: PlanLevel) -> i64 {
+    match level {
+        PlanLevel::Sync => 1_000,
+        PlanLevel::Pro => 2_000,
+        PlanLevel::Max => 10_000,
+    }
+}
+
+/// Checks a Stripe price object against the level it is set for: active, in US dollars, charged every month per
+/// membership, at [`level_cents`]. `Err` says what is wrong, for the log.
+pub fn check_price(level: PlanLevel, price: &Value) -> Result<(), String> {
+    let id = price["id"].as_str().unwrap_or("?");
+    let name = level_name(level);
+    let want = level_cents(level);
+    if price["active"].as_bool() != Some(true) {
+        return Err(format!("{id} ({name}) is archived on Stripe"));
+    }
+    if price["currency"].as_str() != Some("usd") {
+        return Err(format!("{id} ({name}) is not in US dollars"));
+    }
+    let recurring = &price["recurring"];
+    if price["type"].as_str() != Some("recurring")
+        || recurring["interval"].as_str() != Some("month")
+        || recurring["interval_count"].as_i64() != Some(1)
+        || recurring["usage_type"]
+            .as_str()
+            .is_some_and(|u| u != "licensed")
+    {
+        return Err(format!("{id} ({name}) is not charged every month"));
+    }
+    if price["billing_scheme"]
+        .as_str()
+        .is_some_and(|b| b != "per_unit")
+    {
+        return Err(format!("{id} ({name}) is not a flat price"));
+    }
+    match price["unit_amount"].as_i64() {
+        Some(cents) if cents == want => Ok(()),
+        other => Err(format!(
+            "{id} ({name}) costs {} US cents a month on Stripe, not {want}",
+            other.map_or("an unknown number of".to_string(), |c| c.to_string())
+        )),
+    }
+}
+
+/// How long a price's check is trusted before Stripe is asked again.
+pub const PRICE_CHECK_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// The membership prices as Stripe last described them: checked at startup and before each Checkout, so a level
+/// whose price is wrong (another amount, currency or interval, or archived) is neither offered nor sold. When
+/// Stripe cannot be asked, nothing is decided and the price is sold as configured.
+#[derive(Default)]
+pub struct PriceChecks {
+    known: Mutex<HashMap<String, PriceCheck>>,
+}
+
+/// When a price was checked, and what was wrong with it.
+type PriceCheck = (Instant, Result<(), String>);
+
+impl PriceChecks {
+    /// True when Stripe has said, recently, that `price` is wrong for its level.
+    pub fn refused(&self, price: &str) -> bool {
+        self.known.lock().ok().is_some_and(|known| {
+            known
+                .get(price)
+                .is_some_and(|(at, r)| r.is_err() && at.elapsed() < PRICE_CHECK_TTL)
+        })
+    }
+    fn fresh(&self, price: &str) -> Option<bool> {
+        let known = self.known.lock().ok()?;
+        let (at, r) = known.get(price)?;
+        (at.elapsed() < PRICE_CHECK_TTL).then_some(r.is_ok())
+    }
+    fn record(&self, price: &str, result: Result<(), String>) {
+        if let Ok(mut known) = self.known.lock() {
+            known.insert(price.to_string(), (Instant::now(), result));
+        }
+    }
+}
+
+/// True unless Stripe says `price` is wrong for `level`; asks Stripe when the last answer is old.
+pub async fn price_ok(state: &AppState, level: PlanLevel, price: &str) -> bool {
+    if let Some(ok) = state.prices.fresh(price) {
+        return ok;
+    }
+    match stripe_get(state, &format!("/v1/prices/{price}"), &[]).await {
+        Ok(v) => {
+            let result = check_price(level, &v);
+            if let Err(e) = &result {
+                tracing::error!(
+                    level = level_str(level),
+                    "Astra Member {} is not sold: {e}",
+                    level_name(level)
+                );
+            }
+            let ok = result.is_ok();
+            state.prices.record(price, result);
+            ok
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, price, "could not check the membership price on Stripe");
+            true
+        }
+    }
+}
+
+/// Checks every membership price once, at startup, so a wrong one is out of the offer before anyone asks.
+pub async fn check_prices(state: AppState) {
+    for level in state.config.stripe.shared_prices() {
+        tracing::error!(
+            level = level_str(level),
+            "Astra Member {} is not sold: its Stripe price is also set for a cheaper membership",
+            level_name(level)
+        );
+    }
+    let prices: Vec<(PlanLevel, String)> = state
+        .config
+        .stripe
+        .prices()
+        .into_iter()
+        .map(|(l, p)| (l, p.to_string()))
+        .collect();
+    for (level, price) in prices {
+        price_ok(&state, level, &price).await;
+    }
+}
+
 /// The longest trial Stripe accepts (`subscription_data[trial_period_days]`).
 pub const MAX_TRIAL_DAYS: u32 = 730;
 
@@ -143,13 +281,30 @@ impl StripeConfig {
     fn price(&self) -> Option<&str> {
         set(&self.pro_price_id)
     }
-    /// The Stripe price of a membership, when this relay sells it.
-    pub fn price_for(&self, level: PlanLevel) -> Option<&str> {
+    fn configured(&self, level: PlanLevel) -> Option<&str> {
         match level {
             PlanLevel::Sync => self.price(),
             PlanLevel::Pro => set(&self.member_pro_price_id),
             PlanLevel::Max => set(&self.member_max_price_id),
         }
+    }
+    /// The Stripe price of a membership, when this relay sells it. A price set for two levels is a mistake that
+    /// would sell one level at the other's price, and leave a subscription's level unknowable: only the cheaper
+    /// level keeps it (see [`StripeConfig::shared_prices`]).
+    pub fn price_for(&self, level: PlanLevel) -> Option<&str> {
+        let price = self.configured(level)?;
+        LEVELS
+            .into_iter()
+            .take_while(|l| *l != level)
+            .all(|l| self.configured(l) != Some(price))
+            .then_some(price)
+    }
+    /// The levels not sold because their price is also set for a cheaper level, to report at startup.
+    pub fn shared_prices(&self) -> Vec<PlanLevel> {
+        LEVELS
+            .into_iter()
+            .filter(|l| self.configured(*l).is_some() && self.price_for(*l).is_none())
+            .collect()
     }
     /// Every membership price this relay knows, with its level.
     pub fn prices(&self) -> Vec<(PlanLevel, &str)> {
@@ -619,7 +774,8 @@ fn return_allowed(state: &AppState, headers: &HeaderMap, url: &str) -> bool {
 pub struct ReturnRequest {
     /// Where Stripe sends the browser afterwards: an allowed origin, loopback, or this relay's `done` page.
     pub return_url: String,
-    /// Checkout only: which membership (`sync`, `pro` or `max`); Sync when absent.
+    /// Which membership (`sync`, `pro` or `max`): the one to buy at Checkout (Sync when absent), or to switch to
+    /// in the portal.
     #[serde(default)]
     pub level: Option<String>,
 }
@@ -628,7 +784,16 @@ pub struct ReturnRequest {
 /// before anyone signs in. `{enabled, levels, trialDays}`; `trialDays` is 0 when there is no trial.
 pub async fn offer(State(state): State<AppState>) -> Response {
     let stripe = &state.config.stripe;
-    let levels: Vec<&str> = stripe.levels().into_iter().map(level_str).collect();
+    let levels: Vec<&str> = stripe
+        .levels()
+        .into_iter()
+        .filter(|l| {
+            stripe
+                .price_for(*l)
+                .is_some_and(|p| !state.prices.refused(p))
+        })
+        .map(level_str)
+        .collect();
     Json(json!({
         "enabled": !levels.is_empty(),
         "levels": levels,
@@ -660,6 +825,10 @@ pub async fn checkout(
     };
     if !return_allowed(&state, &headers, &req.return_url) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
+    }
+    // Never a Checkout page at a price other than the one the apps show for this level.
+    if !price_ok(&state, level, price).await {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     }
     let mut current = match state.billing.get(&me).await {
         Ok(c) => c,
@@ -715,6 +884,16 @@ pub async fn checkout(
             "subscription_data[metadata][astra_level]",
             level_str(level).into(),
         ),
+        ("metadata[astra_level]", level_str(level).into()),
+        // The page names the plan, whatever the Stripe product behind the price is called.
+        (
+            "custom_text[submit][message]",
+            format!(
+                "Astra Member {}, US${} a month. Change plan or cancel any time in Astra's Settings.",
+                level_name(level),
+                level_cents(level) / 100
+            ),
+        ),
     ];
     // Someone subscribing during the no-card trial keeps the days they have left: the first payment is taken
     // when the trial ends. Stripe needs that to be two days off at least; nearer than that, it starts today.
@@ -754,7 +933,9 @@ pub async fn checkout(
     }
 }
 
-/// `POST /v1/billing/portal` `{returnUrl}` → `{url}` (Stripe's billing portal: card, invoices, cancel).
+/// `POST /v1/billing/portal` `{returnUrl, level?}` → `{url}`: Stripe's billing portal (card, invoices, cancel).
+/// With `level`, a member who pays for another level gets the portal's page to switch to that one, with what
+/// changes on the next invoice; already on it, or where the portal does not allow switching, the portal's home.
 pub async fn portal(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -763,36 +944,127 @@ pub async fn portal(
     let Some(me) = person(&state, &headers) else {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     };
-    if state.config.stripe.secret().is_none() {
+    let stripe = &state.config.stripe;
+    if stripe.secret().is_none() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     }
+    let level = match req.level.as_deref() {
+        None => None,
+        Some(l) => match parse_level(l) {
+            Some(l) => Some(l),
+            None => return error(StatusCode::BAD_REQUEST, "badLevel"),
+        },
+    };
     if !return_allowed(&state, &headers, &req.return_url) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
     }
-    let customer = match state.billing.get(&me).await {
-        Ok(c) => c.and_then(|c| c.customer_id),
+    let current = match state.billing.get(&me).await {
+        Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "billing lookup failed");
             return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
         }
     };
-    let Some(customer) = customer else {
+    let Some(customer) = current.as_ref().and_then(|c| c.customer_id.clone()) else {
         return error(StatusCode::NOT_FOUND, "noSubscription");
     };
-    let mut form = vec![("customer", customer), ("return_url", req.return_url)];
-    if let Some(configuration) = state.config.stripe.portal_configuration() {
+    let mut form = vec![
+        ("customer", customer),
+        ("return_url", req.return_url.clone()),
+    ];
+    if let Some(configuration) = stripe.portal_configuration() {
         form.push(("configuration", configuration.to_string()));
     }
+    let subscription = current
+        .as_ref()
+        .filter(|c| c.tier == PlanTier::Pro)
+        .and_then(|c| c.subscription_id.clone());
+    if let (Some(level), Some(subscription)) = (level, subscription)
+        && let Some(flow) = switch_flow(&state, &subscription, level, &req.return_url).await
+    {
+        let mut switch = form.clone();
+        switch.extend(flow);
+        match stripe_post(&state, "/v1/billing_portal/sessions", &switch).await {
+            Ok(v) if v["url"].as_str().is_some() => return portal_answer(&v),
+            Ok(_) => {}
+            // Most often the portal's settings don't allow switching plans: its home still manages the rest.
+            Err(e) => tracing::warn!(
+                error = %e,
+                level = level_str(level),
+                "Stripe refused the plan switch page; check that the billing portal configuration lets members \
+                 update their subscription to every membership price"
+            ),
+        }
+    }
     match stripe_post(&state, "/v1/billing_portal/sessions", &form).await {
-        Ok(v) => match v["url"].as_str() {
-            Some(url) => Json(json!({"url": url})).into_response(),
-            None => error(StatusCode::BAD_GATEWAY, "providerError"),
-        },
+        Ok(v) => portal_answer(&v),
         Err(e) => {
             tracing::warn!(error = %e, "Stripe portal failed");
             error(StatusCode::BAD_GATEWAY, "providerError")
         }
     }
+}
+
+fn portal_answer(v: &Value) -> Response {
+    match v["url"].as_str() {
+        Some(url) => Json(json!({"url": url})).into_response(),
+        None => error(StatusCode::BAD_GATEWAY, "providerError"),
+    }
+}
+
+/// The portal flow that switches `subscription` to `level`'s price and comes back to `back`; `None` when it is
+/// already on that level, the level is not sold here, or Stripe cannot be read.
+async fn switch_flow(
+    state: &AppState,
+    subscription: &str,
+    level: PlanLevel,
+    back: &str,
+) -> Option<Vec<(&'static str, String)>> {
+    let stripe = &state.config.stripe;
+    let price = stripe.price_for(level)?;
+    if !price_ok(state, level, price).await {
+        return None;
+    }
+    let sub = match stripe_get(state, &format!("/v1/subscriptions/{subscription}"), &[]).await {
+        Ok(sub) => sub,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read the subscription to switch its plan");
+            return None;
+        }
+    };
+    let prices = stripe.prices();
+    let item = sub["items"]["data"].as_array()?.iter().find(|i| {
+        i["price"]["id"]
+            .as_str()
+            .is_some_and(|id| prices.iter().any(|(_, p)| *p == id))
+    })?;
+    if item["price"]["id"].as_str() == Some(price) {
+        return None;
+    }
+    Some(vec![
+        ("flow_data[type]", "subscription_update_confirm".into()),
+        (
+            "flow_data[subscription_update_confirm][subscription]",
+            subscription.to_string(),
+        ),
+        (
+            "flow_data[subscription_update_confirm][items][0][id]",
+            item["id"].as_str()?.to_string(),
+        ),
+        (
+            "flow_data[subscription_update_confirm][items][0][price]",
+            price.to_string(),
+        ),
+        (
+            "flow_data[subscription_update_confirm][items][0][quantity]",
+            "1".into(),
+        ),
+        ("flow_data[after_completion][type]", "redirect".into()),
+        (
+            "flow_data[after_completion][redirect][return_url]",
+            back.to_string(),
+        ),
+    ])
 }
 
 #[derive(Deserialize)]
@@ -1327,6 +1599,55 @@ pub async fn publish_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stripe_price(id: &str, cents: i64) -> Value {
+        json!({
+            "id": id, "object": "price", "active": true, "currency": "usd", "type": "recurring",
+            "billing_scheme": "per_unit", "unit_amount": cents,
+            "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}
+        })
+    }
+
+    #[test]
+    fn each_level_is_sold_only_at_its_own_monthly_price() {
+        assert!(check_price(PlanLevel::Sync, &stripe_price("price_s", 1_000)).is_ok());
+        assert!(check_price(PlanLevel::Pro, &stripe_price("price_p", 2_000)).is_ok());
+        assert!(check_price(PlanLevel::Max, &stripe_price("price_m", 10_000)).is_ok());
+        // The Sync price set for Pro: Pro would be sold for US$10.
+        let e = check_price(PlanLevel::Pro, &stripe_price("price_s", 1_000)).unwrap_err();
+        assert!(e.contains("1000 US cents") && e.contains("not 2000"), "{e}");
+        let mut yearly = stripe_price("price_y", 10_000);
+        yearly["recurring"]["interval"] = json!("year");
+        assert!(check_price(PlanLevel::Max, &yearly).is_err());
+        let mut euros = stripe_price("price_e", 2_000);
+        euros["currency"] = json!("eur");
+        assert!(check_price(PlanLevel::Pro, &euros).is_err());
+        let mut archived = stripe_price("price_a", 1_000);
+        archived["active"] = json!(false);
+        assert!(check_price(PlanLevel::Sync, &archived).is_err());
+        let mut one_off = stripe_price("price_o", 1_000);
+        one_off["type"] = json!("one_time");
+        one_off["recurring"] = Value::Null;
+        assert!(check_price(PlanLevel::Sync, &one_off).is_err());
+    }
+
+    #[test]
+    fn a_price_set_for_two_levels_stays_with_the_cheaper() {
+        let stripe = StripeConfig {
+            pro_price_id: Some("price_a".into()),
+            member_pro_price_id: Some("price_a".into()),
+            member_max_price_id: Some("price_m".into()),
+            ..Default::default()
+        };
+        assert_eq!(stripe.price_for(PlanLevel::Sync), Some("price_a"));
+        assert_eq!(stripe.price_for(PlanLevel::Pro), None);
+        assert_eq!(stripe.price_for(PlanLevel::Max), Some("price_m"));
+        assert_eq!(stripe.shared_prices(), vec![PlanLevel::Pro]);
+        assert_eq!(
+            stripe.prices(),
+            vec![(PlanLevel::Sync, "price_a"), (PlanLevel::Max, "price_m")]
+        );
+    }
 
     #[test]
     fn only_this_relays_own_done_page_is_a_return_address() {

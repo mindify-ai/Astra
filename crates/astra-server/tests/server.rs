@@ -3584,3 +3584,201 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     assert_eq!(frame["message"], "proRequired");
     let _ = s.shutdown.send(true);
 }
+
+/// A Stripe price as `GET /v1/prices/{id}` answers it: monthly, in US dollars.
+fn monthly_price(id: &str, cents: i64) -> Value {
+    json!({
+        "id": id, "object": "price", "active": true, "currency": "usd", "type": "recurring",
+        "billing_scheme": "per_unit", "unit_amount": cents,
+        "recurring": {"interval": "month", "interval_count": 1, "usage_type": "licensed"}
+    })
+}
+
+/// A request body that does not contain `0`: tells a plain portal session from a plan switch.
+struct Without(&'static str);
+
+impl wiremock::Match for Without {
+    fn matches(&self, request: &wiremock::Request) -> bool {
+        !String::from_utf8_lossy(&request.body).contains(self.0)
+    }
+}
+
+/// Each plan has its own Checkout page at its own price, a level whose Stripe price is wrong is neither offered
+/// nor sold, and a paying member who picks another plan gets the portal's page to switch to exactly that one.
+#[tokio::test]
+async fn each_plan_checks_out_at_its_own_stripe_price() {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let stripe = MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
+    for (id, cents) in [
+        ("price_sync", 1_000),
+        ("price_pro20", 2_000),
+        ("price_max", 5_000),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/prices/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(monthly_price(id, cents)))
+            .mount(&stripe)
+            .await;
+    }
+    let s = start(ServerConfig {
+        allowed_origins: Some(vec!["https://app.example.com".into()]),
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_sync".into()),
+            member_pro_price_id: Some("price_pro20".into()),
+            // Set up by mistake at US$50 a month: the apps say US$100.
+            member_max_price_id: Some("price_max".into()),
+            portal_configuration: Some("bpc_astra".into()),
+            trial_days: 0,
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        ..dev_config()
+    })
+    .await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+    let http = reqwest::Client::new();
+    let post = |route: &str, level: &str| {
+        http.post(format!("{}{route}", s.http))
+            .bearer_auth(&token)
+            .json(&json!({"returnUrl": "https://app.example.com/settings", "level": level}))
+            .send()
+    };
+
+    // Max is priced wrong on Stripe: no Checkout page for it, and it leaves the offer.
+    let r = post("/v1/billing/checkout", "max").await.expect("send");
+    assert_eq!(r.status(), 503);
+    let offer: Value = reqwest::get(format!("{}/v1/billing/offer", s.http))
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["levels"], json!(["sync", "pro"]));
+
+    // Sync and Pro each get their own page, naming the plan and its price.
+    for (level, price, words) in [
+        ("sync", "price_sync", "Astra+Member+Sync%2C+US%2410+a+month"),
+        ("pro", "price_pro20", "Astra+Member+Pro%2C+US%2420+a+month"),
+    ] {
+        let page = format!("https://checkout.stripe.com/c/pay/cs_{level}");
+        Mock::given(method("POST"))
+            .and(path("/v1/checkout/sessions"))
+            .and(body_string_contains(format!(
+                "line_items%5B0%5D%5Bprice%5D={price}&"
+            )))
+            .and(body_string_contains(format!(
+                "subscription_data%5Bmetadata%5D%5Bastra_level%5D={level}"
+            )))
+            .and(body_string_contains(format!(
+                "custom_text%5Bsubmit%5D%5Bmessage%5D={words}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"url": page})))
+            .expect(1)
+            .mount(&stripe)
+            .await;
+        let r: Value = post("/v1/billing/checkout", level)
+            .await
+            .expect("send")
+            .json()
+            .await
+            .expect("json");
+        assert_eq!(r["url"], page, "{level}");
+    }
+
+    // Mark pays for Sync.
+    let sub = json!({
+        "id": "sub_1", "object": "subscription", "customer": "cus_1", "status": "active",
+        "created": 1_700_000_000, "cancel_at_period_end": false, "cancel_at": null,
+        "metadata": {"astra_person": "p-dev-mark"},
+        "items": {"data": [{"id": "si_1", "price": {"id": "price_sync"}, "current_period_end": 1_798_761_600}]}
+    });
+    let event = json!({
+        "id": "evt_sync", "type": "customer.subscription.created",
+        "created": chrono::Utc::now().timestamp(), "data": {"object": sub.clone()}
+    })
+    .to_string();
+    let sig = astra_server::billing::sign(
+        "whsec_test",
+        event.as_bytes(),
+        chrono::Utc::now().timestamp(),
+    );
+    let r = http
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .header("stripe-signature", sig)
+        .header("content-type", "application/json")
+        .body(event)
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(r.status(), 200);
+    Mock::given(method("GET"))
+        .and(path("/v1/subscriptions/sub_1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(sub))
+        .mount(&stripe)
+        .await;
+
+    // Picking Pro: the portal's page to switch that subscription item to Pro's price, and back to Settings.
+    Mock::given(method("POST"))
+        .and(path("/v1/billing_portal/sessions"))
+        .and(body_string_contains(
+            "flow_data%5Btype%5D=subscription_update_confirm",
+        ))
+        .and(body_string_contains(
+            "flow_data%5Bsubscription_update_confirm%5D%5Bsubscription%5D=sub_1",
+        ))
+        .and(body_string_contains(
+            "flow_data%5Bsubscription_update_confirm%5D%5Bitems%5D%5B0%5D%5Bid%5D=si_1",
+        ))
+        .and(body_string_contains(
+            "flow_data%5Bsubscription_update_confirm%5D%5Bitems%5D%5B0%5D%5Bprice%5D=price_pro20",
+        ))
+        .and(body_string_contains("configuration=bpc_astra"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"url": "https://billing.stripe.com/p/session/switch"})),
+        )
+        .expect(1)
+        .mount(&stripe)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/billing_portal/sessions"))
+        .and(Without("flow_data"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"url": "https://billing.stripe.com/p/session/home"})),
+        )
+        .expect(2)
+        .mount(&stripe)
+        .await;
+    let url = |r: Value| r["url"].as_str().unwrap_or_default().to_string();
+    let r: Value = post("/v1/billing/portal", "pro")
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(url(r), "https://billing.stripe.com/p/session/switch");
+    // Already on Sync, or Max (priced wrong): the portal's home, never a switch to the wrong price.
+    for level in ["sync", "max"] {
+        let r: Value = post("/v1/billing/portal", level)
+            .await
+            .expect("send")
+            .json()
+            .await
+            .expect("json");
+        assert_eq!(
+            url(r),
+            "https://billing.stripe.com/p/session/home",
+            "{level}"
+        );
+    }
+    let r = post("/v1/billing/portal", "ultra").await.expect("send");
+    assert_eq!(r.status(), 400);
+    let _ = s.shutdown.send(true);
+}

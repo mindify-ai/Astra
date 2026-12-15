@@ -350,7 +350,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
     setBusy(true)
     setNote(null)
     telemetry.capture('billing_opened', { action, level: chosen ?? null })
-    const opened = action === 'upgrade' ? billing.upgrade(chosen) : billing.manage()
+    const opened = action === 'upgrade' ? billing.upgrade(chosen) : billing.manage(chosen)
     opened.then(
       () => {
         setBusy(false)
@@ -371,8 +371,9 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       },
     )
   }
-  // A paying member changes plan in Stripe's billing portal, so nobody holds two subscriptions.
-  const choose = (chosen: PlanLevel) => (paying ? go('manage') : go('upgrade', chosen))
+  // A paying member changes plan in Stripe's billing portal, on its page for the plan they picked, so nobody holds
+  // two subscriptions.
+  const choose = (chosen: PlanLevel) => go(paying ? 'manage' : 'upgrade', chosen)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the link this page was opened with
   useEffect(() => {
     const action = billing?.returned

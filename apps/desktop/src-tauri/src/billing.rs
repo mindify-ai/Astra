@@ -8,22 +8,27 @@ use serde_json::{Value, json};
 
 /// The relay call for `action` (`upgrade`: Stripe Checkout; `manage`: Stripe's billing portal) on the sync server
 /// at `server` (its HTTP base): the path, and the body with the address Stripe comes back to. `level` is the
-/// membership to buy with `upgrade` (`sync`, `pro`, `max`; Sync when `None`); anything else is refused.
+/// membership to buy with `upgrade` (`sync`, `pro`, `max`; Sync when `None`), or with `manage` the one to switch a
+/// paid plan to (the portal's home when `None`); anything else is refused.
 pub fn request(server: &str, action: &str, level: Option<&str>) -> Option<(&'static str, Value)> {
     let back = format!("{}/v1/billing/done", server.trim_end_matches('/'));
+    let level = match level {
+        None => None,
+        Some(l @ ("sync" | "pro" | "max")) => Some(l),
+        Some(_) => return None,
+    };
     match action {
-        "upgrade" => {
-            let level = match level {
-                None => "sync",
-                Some(l @ ("sync" | "pro" | "max")) => l,
-                Some(_) => return None,
-            };
-            Some((
-                "/v1/billing/checkout",
-                json!({ "returnUrl": back, "level": level }),
-            ))
-        }
-        "manage" => Some(("/v1/billing/portal", json!({ "returnUrl": back }))),
+        "upgrade" => Some((
+            "/v1/billing/checkout",
+            json!({ "returnUrl": back, "level": level.unwrap_or("sync") }),
+        )),
+        "manage" => Some((
+            "/v1/billing/portal",
+            match level {
+                Some(level) => json!({ "returnUrl": back, "level": level }),
+                None => json!({ "returnUrl": back }),
+            },
+        )),
         _ => None,
     }
 }
@@ -57,6 +62,12 @@ mod tests {
         let (path, body) = request("http://127.0.0.1:8080", "manage", None).expect("manage");
         assert_eq!(path, "/v1/billing/portal");
         assert_eq!(body["returnUrl"], "http://127.0.0.1:8080/v1/billing/done");
+        assert!(body.get("level").is_none());
+        let (path, body) =
+            request("https://sync.example.com", "manage", Some("pro")).expect("switch");
+        assert_eq!(path, "/v1/billing/portal");
+        assert_eq!(body["level"], "pro");
+        assert!(request("https://sync.example.com", "manage", Some("ultra")).is_none());
         assert!(request("https://sync.example.com", "refund", None).is_none());
     }
 

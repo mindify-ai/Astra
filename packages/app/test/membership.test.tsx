@@ -103,7 +103,7 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getByText(/Your free trial ended on/)).toBeTruthy()
   })
 
-  it('sends a paying member to Stripe’s portal to change plan, so nobody pays twice', async () => {
+  it('sends a paying member to Stripe’s page to switch to the plan picked, so nobody pays twice', async () => {
     const b = billing()
     const { user } = mount(withPlan('pro', { level: 'pro' }), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
@@ -111,7 +111,7 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getByText('Your plan')).toBeTruthy()
     expect(within(section).queryByRole('button', { name: 'Choose Pro' })).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Choose Max' }))
-    expect(b.manage).toHaveBeenCalledOnce()
+    expect(b.manage).toHaveBeenCalledExactlyOnceWith('max')
     expect(b.upgrade).not.toHaveBeenCalled()
   })
 
@@ -125,7 +125,7 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getByText('$10 a month (USD)')).toBeTruthy()
     expect(within(section).queryByText('Trial ends')).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Manage billing' }))
-    expect(b.manage).toHaveBeenCalledOnce()
+    expect(b.manage).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
   it('says when a cancelled subscription ends', async () => {

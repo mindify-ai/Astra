@@ -24,7 +24,9 @@ now.
   Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
   through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
 - **Astra Member (Stripe: Sync US$10, Pro US$20, Max US$100 a month).** Syncing through the sync server, remote access and monitoring, in every level: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create recurring
-  monthly USD prices of $10, $20 and $100 and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
+  monthly USD prices of exactly $10, $20 and $100 (one product per plan, named Astra Member Sync, Pro and Max,
+  reads best on the checkout page and invoices; the relay refuses a level whose Stripe price is another amount,
+  currency or interval, or archived, and logs why) and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` (that endpoint's own `whsec_…`; another endpoint's fails as `badSignature`) and `STRIPE_PRO_PRICE_ID` (the $10 Sync price; the variable keeps
   its old name), plus `STRIPE_MEMBER_PRO_PRICE_ID` (the $20 Pro price) and `STRIPE_MEMBER_MAX_PRICE_ID` (the $100
@@ -49,8 +51,10 @@ now.
     `stripe_trial_days`). Checkout has an "Add promotion code" field: make codes in the Stripe Dashboard under
     **Product catalog → Coupons**, then add a promotion code to the coupon (limit it to the membership prices,
     first-time customers, a number of redemptions or an expiry date as you like).
-  - **Changing plans.** A paying member moves between Sync, Pro and Max in the billing portal (MANAGE BILLING). Give
-    the portal configuration all three prices under **Subscriptions → Customers can switch plans**.
+  - **Changing plans.** A paying member who picks another plan in Settings lands on the billing portal's page to
+    switch to exactly that plan, with the new price and the proration shown. That needs the portal configuration
+    to allow it: **Subscriptions → Customers can switch plans** on, with all three products and their prices
+    listed. Without it the relay opens the portal's home instead and logs a warning.
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
   - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to

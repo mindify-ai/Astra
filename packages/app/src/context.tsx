@@ -217,8 +217,11 @@ export interface HostCredit {
 export interface HostBilling {
   /** Goes to Stripe Checkout for an Astra Member plan (Sync when absent); rejects with a `BillingError`. */
   upgrade: (level?: PlanLevel) => Promise<void>
-  /** Goes to Stripe's billing portal (card, invoices, cancel); rejects with a `BillingError` when it can't. */
-  manage: () => Promise<void>
+  /**
+   * Goes to Stripe's billing portal (card, invoices, cancel), or with `level` to its page to switch a paid plan to
+   * that one; rejects with a `BillingError` when it can't.
+   */
+  manage: (level?: PlanLevel) => Promise<void>
   /** What this page load came back from (Stripe's checkout, or the desktop app's link), if anything. */
   returned?: BillingReturn | null
   /** The plan the desktop app's upgrade link asked for, with `returned: 'upgrade'`. */

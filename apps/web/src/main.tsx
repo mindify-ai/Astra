@@ -348,9 +348,9 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
         clearPendingBilling()
         location.assign(await relayBilling.checkout(back(), level))
       },
-      manage: async () => {
+      manage: async (level) => {
         clearPendingBilling()
-        location.assign(await relayBilling.portal(back()))
+        location.assign(await relayBilling.portal(back(), level))
       },
       returned: billingReturned,
       returnedLevel: billingReturnedLevel,

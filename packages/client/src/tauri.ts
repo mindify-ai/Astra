@@ -299,7 +299,7 @@ export function tauriCredit(): Credit {
  */
 export function tauriBilling(): {
   upgrade(level?: PlanLevel): Promise<void>
-  manage(): Promise<void>
+  manage(level?: PlanLevel): Promise<void>
 } {
   const open = async (action: 'upgrade' | 'manage', level?: PlanLevel) => {
     const { invoke } = await import('@tauri-apps/api/core')
@@ -319,7 +319,7 @@ export function tauriBilling(): {
       throw new BillingError(known.find((k) => k === code) ?? 'server')
     }
   }
-  return { upgrade: (level) => open('upgrade', level), manage: () => open('manage') }
+  return { upgrade: (level) => open('upgrade', level), manage: (level) => open('manage', level) }
 }
 
 const workspaceInvoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {

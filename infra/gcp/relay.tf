@@ -276,6 +276,12 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra Member: stripe_member_pro_price_id and stripe_member_max_price_id need stripe_pro_price_id (Sync) and the Stripe secrets."
     }
 
+    # Each plan has its own Stripe price: one price for two plans would sell one at the other's price.
+    precondition {
+      condition     = length(compact([var.stripe_pro_price_id, var.stripe_member_pro_price_id, var.stripe_member_max_price_id])) == length(distinct(compact([var.stripe_pro_price_id, var.stripe_member_pro_price_id, var.stripe_member_max_price_id])))
+      error_message = "Astra Member: stripe_pro_price_id, stripe_member_pro_price_id and stripe_member_max_price_id must be three different Stripe prices (US$10, US$20 and US$100 a month)."
+    }
+
     # Astra credit is off without the key, so an amount set without it would quietly do nothing.
     precondition {
       condition     = local.astra_credit || var.credit_grant_usd == null && var.credit_member_monthly_usd == null && var.credit_daily_budget_usd == null

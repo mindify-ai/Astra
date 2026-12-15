@@ -358,7 +358,10 @@ Astra Member comes in three levels, billed monthly through Stripe: **Sync** (US$
 **Pro** (US$20, `STRIPE_MEMBER_PRO_PRICE_ID`) and **Max** (US$100, `STRIPE_MEMBER_MAX_PRICE_ID`). Every level
 covers syncing through the relay (the `/v1/sync` socket, see "Sync is for Astra Members") and remote access and
 monitoring (see "Remote access"); they differ in the Astra credit each adds every month (see "Credit"). A level
-whose price is not set is not sold. Signing in, the rest of the HTTP API and Astra on your own machine are not
+whose price is not set is not sold, and neither is one whose Stripe price is not exactly what the apps show:
+active, US dollars, every month, per membership, at US$10, US$20 or US$100. The relay reads each price from Stripe
+at startup and again before a Checkout (trusting an answer for ten minutes); when Stripe cannot be asked it sells
+as configured. A price set for two levels stays with the cheaper one. Signing in, the rest of the HTTP API and Astra on your own machine are not
 gated, and no level turns any agent on. The wire names (`pro`, `alreadyPro`, `proRequired`, `STRIPE_PRO_PRICE_ID`)
 predate the name and are kept: `tier: pro` means any membership, the trial included. The relay holds
 `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`; apps only ever get a Stripe page to open.
@@ -367,7 +370,7 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/billing/offer` (no sign-in)                             | `200 {enabled, levels, trialDays, trialLevel}`: the levels sold here, cheapest first (`[]` and `enabled: false` when none), the no-card trial new accounts start with (`0` when off) and its level (`pro`)                                                                                        |
 | `POST /v1/billing/checkout` `{returnUrl, level?}` (bearer token) | `200 {url}` (Stripe Checkout for the level's price; `level` defaults to `sync`); `401 {error: "unauthorized"}`; `400 {error: "badRedirect" \| "badLevel"}`; `409 {error: "alreadyPro"}`; `503 {error: "notConfigured"}` (also for a level whose price is not set); `502 {error: "providerError"}` |
-| `POST /v1/billing/portal` `{returnUrl}` (bearer token)           | `200 {url}` (Stripe's billing portal); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                                                                                                                |
+| `POST /v1/billing/portal` `{returnUrl, level?}` (bearer token)   | `200 {url}` (Stripe's billing portal; with `level`, a paying member on another level gets the portal's page to switch to it); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                         |
 | `GET /v1/billing/begin?action=upgrade\|manage&level=?`           | `303` to `<web app>/settings?astraBilling=<action>` (with `&astraLevel=<level>` for an upgrade that names one; older desktop apps open it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                             |
 | `GET /v1/billing/done?astraBilling=success\|cancelled`           | `200`: a page that says to go back to Astra. Where Stripe returns to when the desktop or phone app opened its page                                                                                                                                                                                |
 | `POST /v1/billing/webhook` (Stripe, `Stripe-Signature`)          | `200 {received: true}`; `400 {error: "badSignature" \| "badEvent"}`; `503 {error: "notConfigured"}`; `500` when applying the event failed (Stripe retries)                                                                                                                                        |
@@ -375,6 +378,13 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
 - `returnUrl` follows the redirect flow's rule (an allowed origin, or loopback). Stripe comes back to it with
   `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
   person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
+- **One page per plan.** Checkout uses the chosen level's own price, tags the session and the subscription with the
+  level (`metadata.astra_level`), and writes "Astra Member Pro, US$20 a month. …" above the pay button
+  (`custom_text.submit`), so the page names the plan whatever the Stripe product is called. A paying member who
+  picks another plan in Settings gets the portal with `flow_data.type: subscription_update_confirm` for their
+  subscription's membership item and that level's price, coming back to `returnUrl` afterwards: Stripe's page
+  shows the new price and what changes on the next invoice. Already on that level, or when Stripe refuses the
+  flow (the portal configuration does not allow switching to that price), it is the portal's home instead.
 - **From the app to Stripe.** BECOME A MEMBER (in Settings, and in the strip shown while sync is paused) calls
   checkout and opens the page it returns. The web app does it in its own tab and comes back to where it was. The
   desktop and phone apps' shell calls checkout (and the portal) with the session token it keeps, with

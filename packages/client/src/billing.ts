@@ -178,8 +178,11 @@ export interface Billing {
    * `astraBilling=success|cancelled`.
    */
   checkout(returnUrl: string, level?: PlanLevel): Promise<string>
-  /** Stripe's billing portal (card, invoices, cancel); it comes back to `returnUrl`. */
-  portal(returnUrl: string): Promise<string>
+  /**
+   * Stripe's billing portal (card, invoices, cancel); it comes back to `returnUrl`. With `level`, a paying member
+   * gets the portal's page to switch to that plan.
+   */
+  portal(returnUrl: string, level?: PlanLevel): Promise<string>
 }
 
 type Fetch = typeof fetch
@@ -225,8 +228,8 @@ export class RelayBilling implements Billing {
     return this.post('/v1/billing/checkout', { returnUrl, level })
   }
 
-  portal(returnUrl: string) {
-    return this.post('/v1/billing/portal', { returnUrl })
+  portal(returnUrl: string, level?: PlanLevel) {
+    return this.post('/v1/billing/portal', level ? { returnUrl, level } : { returnUrl })
   }
 }
 

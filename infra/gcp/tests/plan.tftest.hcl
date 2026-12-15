@@ -231,6 +231,19 @@ run "astra_member_levels" {
   }
 }
 
+run "each_level_has_its_own_price" {
+  command = plan
+
+  variables {
+    stripe_secret_key          = "not-a-real-secret"
+    stripe_webhook_secret      = "not-a-real-secret-either"
+    stripe_pro_price_id        = "price_sync"
+    stripe_member_pro_price_id = "price_sync"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
 run "pro_and_max_need_sync" {
   command = plan
 
