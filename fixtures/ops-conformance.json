@@ -911,66 +911,6 @@
       ]
     },
     {
-      "name": "opencode adapter: Astra Code, the agent that runs on OpenCode, round-trips; the node connects it",
-      "initial": [],
-      "ops": [
-        {
-          "id": "01J0000000000000000000CD01",
-          "hlc": "0001732180000100:000000:n1",
-          "actor": "p-mark",
-          "body": {
-            "type": "put",
-            "entity": {
-              "kind": "agent",
-              "id": "a-astra-code",
-              "name": "Astra Code",
-              "vendor": "MINDIFY AI",
-              "category": "codingAgent",
-              "transport": "Built in · runs on OpenCode",
-              "adapter": {
-                "type": "opencode",
-                "model": null
-              },
-              "runsOn": "local",
-              "nodeId": null,
-              "commandPolicy": "askMe",
-              "status": "settingUp",
-              "requiresNetwork": true
-            }
-          }
-        },
-        {
-          "id": "01J0000000000000000000CD02",
-          "hlc": "0001732180000200:000000:n-desk",
-          "actor": "n-desk",
-          "body": {
-            "type": "patch",
-            "entityKind": "agent",
-            "id": "a-astra-code",
-            "fields": {
-              "status": "connected",
-              "nodeId": "n-desk"
-            }
-          }
-        }
-      ],
-      "expect": [
-        {
-          "kind": "agent",
-          "id": "a-astra-code",
-          "fields": {
-            "adapter": {
-              "type": "opencode",
-              "model": null
-            },
-            "status": "connected",
-            "nodeId": "n-desk",
-            "vendor": "MINDIFY AI"
-          }
-        }
-      ]
-    },
-    {
       "name": "disconnectAgent: the command changes nothing; the client's and the node's patches do, and nodeId stays",
       "initial": [
         {

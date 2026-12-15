@@ -148,8 +148,8 @@ All three settings go together: a plan with only some of them fails.
 
 ## Optional: Astra credit
 
-Astra credit lets Astra Code, the built-in coding agent, work before a person has an API key: the relay sends
-their Claude requests to Anthropic with Astra's own key and counts the cost against that account's credit. It is
+Astra credit is Claude usage that Astra pays for: the relay sends a person's Claude requests to Anthropic with
+Astra's own key and counts the cost against that account's credit. No agent in the apps spends it today. It is
 off unless you set the key. The endpoints, limits and prices are in [`docs/PROTOCOL.md`](PROTOCOL.md), "Credit and
 the Claude gateway".
 

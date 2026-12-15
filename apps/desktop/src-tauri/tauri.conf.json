@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Astra",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "identifier": "ai.mindify.astra",
   "build": {
-    "beforeDevCommand": "pnpm opencode:fetch && pnpm dev",
+    "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "pnpm opencode:fetch && pnpm build",
+    "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

@@ -76,7 +76,7 @@ describe('MockSshHost', () => {
       'connecting',
       'starting',
       'installing',
-      'installing: Compiling astrad v0.2.7',
+      'installing: Compiling astrad v0.2.8',
       'starting',
       'connected',
     ])

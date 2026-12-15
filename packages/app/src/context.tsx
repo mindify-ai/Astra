@@ -176,7 +176,7 @@ export interface HostCapabilities {
   }
   /** Astra Member through the sync server's Stripe billing (signed in to a sync server). */
   billing?: HostBilling
-  /** Astra credit for the built-in agent, kept by the sync server. */
+  /** Astra credit, kept by the sync server. */
   credit?: HostCredit
   /**
    * Remote access and monitoring (Astra Member): offer this computer's workspace to your phone, or open one of
@@ -201,7 +201,7 @@ export interface WorkspacesHost {
   join: (linkOrCode: string) => Promise<void>
 }
 
-/** Astra credit: what the built-in agent spends on Claude before you have a key of your own. */
+/** Astra credit: Claude usage Astra pays for, kept by the sync server. */
 export interface HostCredit {
   /** The signed-in person's balance; absent until signed in. Rejects with a `CreditError`. */
   balance?: () => Promise<CreditBalance>
@@ -534,7 +534,7 @@ export function AstraProvider({
         <HostContext.Provider value={host}>
           <TelemetryContext.Provider value={telemetry}>
             <UiContext.Provider value={ui}>
-              <CreditProvider credit={host.credit} secrets={host.agentSecrets} client={client}>
+              <CreditProvider credit={host.credit}>
                 <SshProvider ssh={host.ssh}>
                   <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
                 </SshProvider>

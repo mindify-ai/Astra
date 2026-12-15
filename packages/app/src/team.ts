@@ -1,7 +1,7 @@
 import type { AgentConnection, MissionMode, Role, State } from '@astra/client'
+import { connectedAgents } from './select'
 
 const preferred: Record<string, Role> = {
-  'Astra Code': 'builder',
   'Astra Agent': 'planner',
   'Claude Code': 'planner',
   Codex: 'builder',
@@ -15,7 +15,7 @@ const fallback: Role[] = ['planner', 'builder', 'tester', 'reviewer']
  * are three or more. An agent on its own builds: a planner alone would write a plan and change nothing.
  */
 export function defaultTeam(state: State, mode: MissionMode): { agent: AgentConnection; role: Role }[] {
-  const connected = Object.values(state.agents).filter((a) => a.status === 'connected')
+  const connected = connectedAgents(state)
   if (connected.length === 1) return [{ agent: connected[0]!, role: 'builder' }]
   if (mode === 'race') {
     const reviewer =

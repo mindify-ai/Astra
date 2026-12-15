@@ -3,7 +3,6 @@ import { buttonClass } from '@astra/ui'
 import { Link, Navigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useHost } from '../context'
-import { offerWords, useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
 import { SignIn } from './SignIn'
 
@@ -28,8 +27,6 @@ const localFolder = (
  */
 export function AccountSignIn({ provider }: { provider?: Provider }) {
   const { account, openUrl, copy, focusWindow } = useHost()
-  // What the sync server this app would sign in to gives a new account, when it gives anything.
-  const { offer } = useCredit()
   const [server, setServer] = useState(account?.server || DEFAULT_SYNC_SERVER)
   const base = serverBaseUrl(server)
   const auth = useMemo(() => (account && base ? account.auth(base) : null), [account, base])
@@ -38,18 +35,14 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
     <SignIn
       auth={auth ?? noServer}
       server={{ value: server, onChange: setServer, valid: auth !== null }}
-      lead={
-        offer
-          ? `Sign in with your Astra account. It is free, and comes with ${offerWords(offer)} for the built-in agent: no card. Astra Members also sync this workspace with their team, the web app and their phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
-          : 'Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.'
-      }
+      lead="Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine."
       openUrl={openUrl}
       copyText={copy}
       onSignedIn={(session) => {
         focusWindow?.()
         return account.signIn(base ?? '', session)
       }}
-      header={<AppHeader border={false} byline={offer ? 'YOUR ASTRA ACCOUNT' : 'SIGN IN TO SYNC'} />}
+      header={<AppHeader border={false} byline="SIGN IN TO SYNC" />}
       // An Astra account, in the browser. GitHub is not offered here: it is its own sign-in (`GithubSignIn`).
       member={{ kind: 'browser' }}
       localAction={localFolder}

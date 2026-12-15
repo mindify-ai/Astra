@@ -1,6 +1,6 @@
 import {
+  type Adapter,
   type AgentSecretName,
-  BUILTIN_AGENT_ID,
   type Connectivity,
   type CreditBalance,
   CreditError,
@@ -96,88 +96,74 @@ function mount(setup: Setup = {}) {
   return { client, credit, agentSecrets, pickFolder, unmount, user: userEvent.setup() }
 }
 
-const builtin = (client: MockClient) => client.getState().agents[BUILTIN_AGENT_ID]
+/** A workspace with an agent connected on this machine. */
+const oneAgentSeed: SeedFile = {
+  ...firstRunSeed,
+  entities: firstRunSeed.entities.map((e) =>
+    e.kind === 'agent' && e.id === 'a-claude-code'
+      ? { ...e, status: 'connected' as const, nodeId: 'n-browser' }
+      : e,
+  ),
+}
 
 describe('first launch', () => {
-  it('offers an account first where its credit runs the built-in agent', async () => {
+  it('opens on signing in to sync, with no credit to promise', async () => {
     mount()
-    const start = await screen.findByRole('link', { name: 'Start free →' })
-    expect(start.getAttribute('href')).toMatch(/\/signin$/)
-    expect(screen.getByText(/\$5 of Claude credit for the built-in agent\. No card\./)).toBeTruthy()
+    const signIn = await screen.findByRole('link', { name: 'Sign in to sync →' })
+    expect(signIn.getAttribute('href')).toMatch(/\/signin$/)
+    expect(screen.queryByText(/Start free/)).toBeNull()
+    expect(screen.queryByText(/Claude credit/)).toBeNull()
     // A folder without an account is still one click away, and GitHub is not the headline.
     expect(screen.getByRole('button', { name: 'Open a local folder' })).toBeTruthy()
     expect(screen.queryByText(/Continue with GitHub/)).toBeNull()
   })
 
-  it('promises no credit on a sync server that gives none', async () => {
-    mount({ offer: false })
-    await screen.findByRole('link', { name: 'Sign in to sync →' })
-    expect(screen.queryByText('Start free →')).toBeNull()
-    expect(screen.queryByText(/Claude credit/)).toBeNull()
-  })
-
-  it('says what the account comes with on the sign-in screen', async () => {
+  it('names no agent on the sign-in screen', async () => {
     mount({ path: '/signin' })
-    expect(await screen.findByText(/comes with \$5 of Claude credit for the built-in agent/)).toBeTruthy()
+    expect(await screen.findByText(/Sign in with your Astra account to sync this workspace/)).toBeTruthy()
+    expect(screen.queryByText(/built-in agent/)).toBeNull()
   })
 
-  it('signed in: a folder is all it takes to reach the goal box with the agent connected', async () => {
+  it('signed in: a folder leads to Connect, with Astra Agent open', async () => {
     const { client, pickFolder, user } = mount({ signedIn: true })
-    expect(await screen.findByText('Astra credit: $5.00 of $5.00')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Open a local folder →' }))
+    await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
     expect(pickFolder).toHaveBeenCalledOnce()
 
-    // Home, on the goal box, with the built-in agent connected by itself.
-    const goal = await screen.findByRole('textbox', { name: 'Goal' })
-    await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
+    expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
     expect(Object.values(client.getState().repositories).map((r) => r.name)).toEqual(['~/code/gateway'])
+    // Nothing is connected for you: an agent is yours to pick.
+    expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(0)
+  })
+
+  it('with an agent already connected, a folder leads to the goal box', async () => {
+    const { client, user } = mount({ signedIn: true, seed: oneAgentSeed })
+    await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
+
+    const goal = await screen.findByRole('textbox', { name: 'Goal' })
     await waitFor(() => expect(document.activeElement).toBe(goal))
     expect(screen.queryByText('No agent is connected')).toBeNull()
-    expect(screen.getByRole('meter', { name: 'Astra credit' }).getAttribute('aria-valuetext')).toBe(
-      '$5.00 of $5.00',
-    )
 
     // One agent on its own builds: a planner alone would change nothing.
     await user.type(goal, 'Add a health check')
     await user.click(screen.getByRole('button', { name: 'Start mission →' }))
     await waitFor(() => expect(Object.keys(client.getState().missions)).toHaveLength(1))
     const agents = Object.values(client.getState().missionAgents)
-    expect(agents.map((ma) => [ma.agentId, ma.role])).toEqual([[BUILTIN_AGENT_ID, 'builder']])
+    expect(agents.map((ma) => [ma.agentId, ma.role])).toEqual([['a-claude-code', 'builder']])
   })
 
   it('closing the folder dialog changes nothing', async () => {
     const { client, user } = mount({ signedIn: true, folder: null })
     await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
     expect(Object.keys(client.getState().repositories)).toHaveLength(0)
-    expect(builtin(client)?.status ?? 'notConnected').toBe('notConnected')
     expect(screen.getByRole('button', { name: 'Open a local folder →' })).toBeTruthy()
   })
 
-  it('without credit or a key, a folder leads to Connect with the built-in agent open', async () => {
-    const { client, user } = mount()
-    await user.click(await screen.findByRole('button', { name: 'Open a local folder' }))
-    expect(await screen.findByRole('heading', { name: 'Astra Code' })).toBeTruthy()
-    expect(builtin(client)?.status ?? 'notConnected').toBe('notConnected')
-    // The two ways to pay for it are in front of you.
-    expect(screen.getByRole('link', { name: 'Sign in with an Astra account' })).toBeTruthy()
-    expect(screen.getByLabelText('Your Anthropic API key (optional)')).toBeTruthy()
-  })
-
-  it('a key of your own runs the built-in agent without an account', async () => {
-    const { client, user } = mount({ keys: { anthropic_api_key: 'sk-ant-test' } })
-    await user.click(await screen.findByRole('button', { name: 'Open a local folder' }))
-    await screen.findByRole('textbox', { name: 'Goal' })
-    await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
-    expect(await screen.findByText('Astra Code · paid by your Anthropic key')).toBeTruthy()
-  })
-
   it('choosing a repository from the list goes on the same way', async () => {
-    const { client, user } = mount({ signedIn: true, path: '/setup/repo' })
+    const { user } = mount({ signedIn: true, path: '/setup/repo', seed: oneAgentSeed })
     await screen.findByRole('heading', { name: 'Select a repository' })
     expect(screen.queryByText(/STEP 1 OF 2/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Open a local folder' }))
     await screen.findByRole('textbox', { name: 'Goal' })
-    await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
   })
 })
 
@@ -199,7 +185,7 @@ const repoOnlySeed: SeedFile = {
 }
 
 describe('Home with no agent connected', () => {
-  it('does not start a mission nobody would work on, and offers the built-in agent', async () => {
+  it('does not start a mission nobody would work on, and points at Connect', async () => {
     const { client, user } = mount({ signedIn: true, seed: repoOnlySeed })
     const goal = await screen.findByRole('textbox', { name: 'Goal' })
     await user.type(goal, 'Add a health check')
@@ -208,25 +194,10 @@ describe('Home with no agent connected', () => {
     await user.keyboard('{Control>}{Enter}{/Control}')
     expect(Object.keys(client.getState().missions)).toHaveLength(0)
 
-    await user.click(await screen.findByRole('button', { name: 'Use Astra Code' }))
-    await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
-    await waitFor(() => expect(start.disabled).toBe(false))
-    expect(screen.queryByText('No agent is connected')).toBeNull()
-    await user.click(start)
-    await waitFor(() => expect(Object.keys(client.getState().missions)).toHaveLength(1))
-  })
-
-  it('points at an account or Connect when the built-in agent cannot be paid for', async () => {
-    mount({ seed: repoOnlySeed })
-    expect(await screen.findByText('No agent is connected')).toBeTruthy()
-    expect(
-      (await screen.findByRole('link', { name: 'Start free: $5 of Claude credit →' })).getAttribute('href'),
-    ).toMatch(/\/signin$/)
     const notice = screen.getByText('No agent is connected').closest('[role="status"]') as HTMLElement
     expect(within(notice).getByRole('link', { name: 'Connect an agent →' }).getAttribute('href')).toMatch(
       /\/setup\/agents$/,
     )
-    expect(screen.queryByRole('button', { name: 'Use Astra Code' })).toBeNull()
   })
 
   it('offers goals to try until there is a mission', async () => {
@@ -251,85 +222,39 @@ describe('Home with no agent connected', () => {
   })
 })
 
-describe('the built-in agent on Connect', () => {
-  it('is the agent open on arrival, with its models and what pays for it', async () => {
-    mount({
-      signedIn: true,
-      seed: repoOnlySeed,
-      path: '/setup/agents',
-      balance: { balanceMicros: 4_120_000, usedMicros: 880_000 },
-    })
-    expect(await screen.findByRole('heading', { name: 'Astra Code' })).toBeTruthy()
-    const model = screen.getByLabelText('Model') as HTMLSelectElement
-    expect([...model.options].map((o) => o.textContent)).toEqual(DEFAULT_CREDIT_MODELS.map((m) => m.name))
-    expect(model.value).toBe(DEFAULT_CREDIT_MODELS.find((m) => m.default)?.id)
-    const paid = screen.getByRole('group', { name: 'Paid by' })
-    expect(
-      (await within(paid).findByRole('meter', { name: 'Astra credit' })).getAttribute('aria-valuetext'),
-    ).toBe('$4.12 of $5.00')
+describe('Astra Code, which is gone', () => {
+  /** A workspace made before: it still holds the old row, connected, with an adapter no one can read now. */
+  const oldSeed: SeedFile = {
+    ...repoOnlySeed,
+    entities: [
+      ...repoOnlySeed.entities,
+      {
+        kind: 'agent',
+        id: 'a-astra-code',
+        name: 'Astra Code',
+        vendor: 'MINDIFY AI',
+        category: 'codingAgent',
+        transport: 'Built in · runs on OpenCode',
+        adapter: { type: 'opencode', model: null } as unknown as Adapter,
+        runsOn: 'local',
+        nodeId: 'n-browser',
+        commandPolicy: 'askMe',
+        status: 'connected',
+        requiresNetwork: true,
+      },
+    ],
+  }
+
+  it('is not offered on Connect, and Astra Agent is the one open', async () => {
+    mount({ signedIn: true, seed: oldSeed, path: '/setup/agents' })
+    expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
+    expect(screen.queryByText('Astra Code')).toBeNull()
   })
 
-  it('saves the model you choose and your own key, which never goes into an op', async () => {
-    const { client, agentSecrets, user } = mount({ seed: repoOnlySeed, path: '/setup/agents' })
-    await screen.findByRole('heading', { name: 'Astra Code' })
-    await user.selectOptions(screen.getByLabelText('Model'), 'claude-opus-5-5')
-    await user.type(screen.getByLabelText('Your Anthropic API key (optional)'), 'sk-ant-secret-value')
-    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
-    await waitFor(() => expect(builtin(client)?.status).toBe('connected'))
-    expect(builtin(client)?.adapter).toEqual({ type: 'opencode', model: 'claude-opus-5-5' })
-    expect(agentSecrets.saved).toEqual(['anthropic_api_key'])
-    expect(await agentSecrets.has('anthropic_api_key')).toBe(true)
-    expect(JSON.stringify(client.getState())).not.toContain('sk-ant-secret-value')
-    expect(client.sent.length).toBeGreaterThan(0)
-    expect(JSON.stringify(client.sent)).not.toContain('sk-ant-secret-value')
-    expect(await screen.findByText('Your Anthropic key, saved on this machine')).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: 'Forget the key' }))
-    await waitFor(async () => expect(await agentSecrets.has('anthropic_api_key')).toBe(false))
-    await waitFor(() => expect(screen.queryByText('Your Anthropic key, saved on this machine')).toBeNull())
-  })
-})
-
-/** The built-in agent connected on this machine. */
-const connectedSeed: SeedFile = {
-  ...repoOnlySeed,
-  entities: repoOnlySeed.entities.map((e) =>
-    e.kind === 'agent' && e.id === BUILTIN_AGENT_ID
-      ? { ...e, status: 'connected' as const, nodeId: 'n-browser' }
-      : e,
-  ),
-}
-
-describe('when the credit runs out', () => {
-  const spent = { balanceMicros: 0, usedMicros: 5_000_000 }
-
-  it('says so under the header, with the two ways on', async () => {
-    mount({ signedIn: true, seed: connectedSeed, balance: spent })
-    const strip = (await screen.findByText('Astra credit used up')).closest('[role="status"]') as HTMLElement
-    expect(within(strip).getByText(/become an Astra Member for \$5 of credit each month/)).toBeTruthy()
-    expect(
-      within(strip).getByRole('link', { name: 'Add your Anthropic key →' }).getAttribute('href'),
-    ).toMatch(/\/setup\/agents$/)
-    expect(within(strip).getByRole('link', { name: 'Become a member →' }).getAttribute('href')).toMatch(
-      /\/settings#membership$/,
-    )
-  })
-
-  it('stays quiet while there is credit, or a key of your own', async () => {
-    const first = mount({ signedIn: true, seed: connectedSeed })
-    await screen.findByRole('meter', { name: 'Astra credit' })
-    expect(screen.queryByText('Astra credit used up')).toBeNull()
-    first.unmount()
-
-    mount({ signedIn: true, seed: connectedSeed, balance: spent, keys: { anthropic_api_key: 'sk-ant-test' } })
-    await screen.findByText('Astra Code · paid by your Anthropic key')
-    expect(screen.queryByText('Astra credit used up')).toBeNull()
-  })
-
-  it('tells a paused grant from a spent one', async () => {
-    mount({ signedIn: true, seed: connectedSeed, balance: { paused: true } })
-    expect(await screen.findByText('Free credit paused today')).toBeTruthy()
-    expect(screen.queryByText('Astra credit used up')).toBeNull()
+  it('is not put to work: the workspace counts as having no agent', async () => {
+    const { client } = mount({ signedIn: true, seed: oldSeed })
+    expect(await screen.findByText('No agent is connected')).toBeTruthy()
+    expect(defaultTeam(client.getState(), 'split')).toEqual([])
   })
 })
 
@@ -337,7 +262,7 @@ describe('credit in Settings', () => {
   it('shows the balance, and a member’s allowance for the month', async () => {
     mount({
       signedIn: true,
-      seed: connectedSeed,
+      seed: repoOnlySeed,
       path: '/settings',
       balance: {
         balanceMicros: 7_500_000,
@@ -353,15 +278,13 @@ describe('credit in Settings', () => {
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(await within(section).findByText('$7.50 of $10.00 left')).toBeTruthy()
     expect(within(section).getByText(/\$3\.50 of \$5\.00 allowance, renews/)).toBeTruthy()
-    expect(
-      within(section).getByText(/Astra credit: \$5 of Claude credit for the built-in agent each month/),
-    ).toBeTruthy()
+    expect(within(section).getByText(/Astra credit: \$5 of Claude credit each month/)).toBeTruthy()
   })
 
   it('says nothing about credit on a sync server that has none', async () => {
     mount({
       signedIn: true,
-      seed: connectedSeed,
+      seed: repoOnlySeed,
       path: '/settings',
       offer: false,
       creditError: new CreditError('notConfigured'),

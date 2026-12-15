@@ -477,7 +477,7 @@ const firstRunSeed: SeedFile = {
 
 /**
  * `?firstrun`: the desktop app's first launch, in the browser, to try and to screenshot the way in. Nothing is
- * real: signing in is a click, the folder picker answers with a made-up path, and the credit is a mock.
+ * real: signing in is a click, and the folder picker answers with a made-up path.
  * `?firstrun=in` starts signed in.
  */
 function FirstRun() {
@@ -487,7 +487,6 @@ function FirstRun() {
     [],
   )
   const host = useMemo<HostCapabilities>(() => {
-    const mock = new MockCredit({ balanceMicros: 5_000_000, usedMicros: 0 })
     const account: HostAccount = {
       server: 'goastra.cloud.run',
       person: signedIn ? { kind: 'person', id: starterSeed.me, name: 'You', initials: 'ME' } : null,
@@ -498,7 +497,6 @@ function FirstRun() {
       account,
       pickFolder: async () => '/Users/you/code/gateway',
       agentSecrets: new MockAgentSecrets(),
-      credit: { balance: signedIn ? () => mock.balance() : undefined, offer: async () => DEMO_OFFER },
       appVersion: __ASTRA_VERSION__,
     }
   }, [signedIn])

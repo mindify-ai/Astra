@@ -4,10 +4,7 @@
 //!
 //! Env: `FAKE_ACP_FILE` (default `hello.txt`), `FAKE_ACP_CONTENT` (default `hello from the fake agent\n`).
 //! Args: `--dump-session <path>` writes the `session/new` request's params there as JSON; `--mcp-http` says the
-//! agent takes MCP servers over HTTP. With `acp` as its first argument (how the Astra agent starts OpenCode) it
-//! first writes what it was started with to `$XDG_STATE_HOME/fake-acp-agent.json`: its arguments, OpenCode's
-//! config from the environment, and the environment variables that setup is about. The `session/new` params
-//! then go to `fake-acp-session.json` beside it.
+//! agent takes MCP servers over HTTP.
 
 use std::io::{BufRead, Write};
 
@@ -54,35 +51,6 @@ impl Io {
     }
 }
 
-/// The environment variables the Astra agent's setup is about (`null` in the dump when unset).
-const DUMPED_ENV: [&str; 5] = [
-    "OPENCODE_DISABLE_PROJECT_CONFIG",
-    "OPENCODE_DISABLE_AUTOUPDATE",
-    "XDG_DATA_HOME",
-    "XDG_STATE_HOME",
-    "ASTRA_TOKEN",
-];
-
-fn dump_start(args: &[String]) {
-    let Ok(state) = std::env::var("XDG_STATE_HOME") else {
-        return;
-    };
-    let config = std::env::var("OPENCODE_CONFIG_CONTENT").ok();
-    let env: serde_json::Map<String, Value> = DUMPED_ENV
-        .iter()
-        .map(|name| (name.to_string(), json!(std::env::var(name).ok())))
-        .collect();
-    let dump = json!({
-        "args": args,
-        "config": config.and_then(|c| serde_json::from_str::<Value>(&c).ok()),
-        "env": env,
-    });
-    let _ = std::fs::write(
-        std::path::Path::new(&state).join("fake-acp-agent.json"),
-        dump.to_string(),
-    );
-}
-
 fn main() {
     let stdin: &'static std::io::Stdin = Box::leak(Box::new(std::io::stdin()));
     let mut io = Io {
@@ -99,16 +67,6 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned();
     let mcp_http = args.iter().any(|a| a == "--mcp-http");
-    let dump_session = if args.first().is_some_and(|a| a == "acp") {
-        dump_start(&args);
-        dump_session.or_else(|| {
-            let state = std::env::var("XDG_STATE_HOME").ok()?;
-            let path = std::path::Path::new(&state).join("fake-acp-session.json");
-            Some(path.to_string_lossy().into_owned())
-        })
-    } else {
-        dump_session
-    };
     let mut cwd = String::new();
     let mut turns = 0;
     while let Some(Ok(line)) = io.lines.next() {

@@ -348,6 +348,11 @@ database), side-channel testing, and a desktop-shell build (needs webkit2gtk; on
 
 ## Astra credit gateway (2026-12-14)
 
+> **Update (2026-12-15):** Astra Code, the one agent that spent this credit, and the bundled OpenCode binary were
+> removed. The runner-node parts below (`adapters/opencode.rs`, the OpenCode configuration and binary) and the
+> residual risks CG-01 and CG-03 no longer apply. The relay's ledger and gateway are unchanged and still off
+> unless `ASTRA_ANTHROPIC_API_KEY` is set. The text is kept as it was written.
+
 **Baseline:** the change that adds Astra credit, on top of `9643a98` · **Scope:** the relay's credit ledger and
 Claude gateway (`crates/astra-server/src/llm.rs`, the scoped tokens in `auth.rs`, `migrations/0003_credit.sql`),
 the runner node's side (`crates/astra-runtime/src/gateway.rs`, `adapters/opencode.rs`), the desktop shell's key
