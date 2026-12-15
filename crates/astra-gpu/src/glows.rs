@@ -175,6 +175,23 @@ impl SpecDto {
             .unwrap_or_else(|| self.max_available_units.is_none_or(|units| units > 0))
     }
 
+    /// Narrows the runtimes to the one this spec was listed for (`0` container, `1` virtual machine), and says
+    /// whether it still counts. A spec that names its own runtimes must name that one; one that names none
+    /// takes the listed one.
+    fn only_runtime(&mut self, listed: &str) -> bool {
+        let wanted = if listed == "1" {
+            Runtime::Vm
+        } else {
+            Runtime::Container
+        };
+        let own = self.runtimes();
+        if !own.is_empty() && !own.contains(&wanted) {
+            return false;
+        }
+        self.instance_categories = vec![json!(if wanted == Runtime::Vm { 1 } else { 0 })];
+        true
+    }
+
     fn runtimes(&self) -> Vec<Runtime> {
         self.instance_categories
             .iter()
@@ -957,25 +974,35 @@ impl Glows {
                 (image.id, image.name)
             }
         };
+        // Whether an image boots a machine depends on how it runs (container or VM), so each way is listed on
+        // its own: a machine only offers a runtime that Glows.AI lists for this image. Launching one it does
+        // not is refused as "machine and image not matched".
         let mut specs = Vec::new();
-        for page in 1..=MAX_PAGES {
-            let list: SpecList = self
-                .call(
-                    Method::GET,
-                    "/spec/list",
-                    &[
-                        ("machine_category", category(query.kind).1),
-                        ("from_image_id", &image_id),
-                        ("page", &page.to_string()),
-                        ("per_page", "20"),
-                    ],
-                    None,
-                )
-                .await?;
-            let more = more_pages(page, list.pagination.num_pages, list.specs.len());
-            specs.extend(list.specs);
-            if !more {
-                break;
+        for runtime in ["0", "1"] {
+            for page in 1..=MAX_PAGES {
+                let list: SpecList = self
+                    .call(
+                        Method::GET,
+                        "/spec/list",
+                        &[
+                            ("machine_category", category(query.kind).1),
+                            ("from_image_id", &image_id),
+                            ("instance_category", runtime),
+                            ("page", &page.to_string()),
+                            ("per_page", "20"),
+                        ],
+                        None,
+                    )
+                    .await?;
+                let more = more_pages(page, list.pagination.num_pages, list.specs.len());
+                specs.extend(
+                    list.specs
+                        .into_iter()
+                        .filter_map(|mut spec| spec.only_runtime(runtime).then_some(spec)),
+                );
+                if !more {
+                    break;
+                }
             }
         }
         Ok(to_offers(&label, query.kind, specs))
@@ -1311,7 +1338,7 @@ mod tests {
                 ],
                 "regions": [],
             })))
-            .expect(1)
+            .expect(2)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -1328,7 +1355,7 @@ mod tests {
                 ],
                 "regions": [],
             })))
-            .expect(1)
+            .expect(2)
             .mount(&server)
             .await;
 
@@ -1631,6 +1658,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_machine_only_offers_the_runtimes_listed_for_the_image() {
+        let server = MockServer::start().await;
+        mount_images(&server).await;
+        // The 4090 boots the image as a container only; the H100 only as a VM.
+        for (runtime, gpu) in [("0", "NVIDIA GeForce RTX 4090"), ("1", "NVIDIA H100")] {
+            Mock::given(method("GET"))
+                .and(path("/spec/list"))
+                .and(query_param("instance_category", runtime))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "code": 0,
+                    "pagination": { "numPages": 1 },
+                    "specs": [spec("Region-01", gpu, 1, 100_000, true)],
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let offers = client(&server)
+            .offers(&OfferQuery::default())
+            .await
+            .unwrap();
+        let runtimes = |gpu: &str| {
+            offers
+                .iter()
+                .find(|o| o.gpu == gpu)
+                .map(|o| o.runtimes.clone())
+        };
+        assert_eq!(
+            runtimes("NVIDIA GeForce RTX 4090"),
+            Some(vec![Runtime::Container])
+        );
+        assert_eq!(runtimes("NVIDIA H100"), Some(vec![Runtime::Vm]));
+    }
+
+    #[tokio::test]
     async fn offers_are_listed_for_the_chosen_image_and_kind() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -1642,7 +1704,7 @@ mod tests {
                 "pagination": { "numPages": 1 },
                 "specs": [spec("Region-01", "Ascend 910B", 1, 90_000, true)],
             })))
-            .expect(1)
+            .expect(2)
             .mount(&server)
             .await;
         let offers = client(&server)
