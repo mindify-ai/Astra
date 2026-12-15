@@ -970,6 +970,10 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::ssh_statuses,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::codespaces_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::codespace_stop,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_providers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_key_set,

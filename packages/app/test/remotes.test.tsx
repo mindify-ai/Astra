@@ -257,3 +257,96 @@ describe('Remote hosts screen: groups, retry, focus', () => {
     expect(screen.queryByRole('textbox', { name: 'Filter hosts' })).toBeNull()
   })
 })
+
+describe('GitHub Codespaces on the Remote hosts screen', () => {
+  const space = async (name: string) => {
+    const list = await screen.findByRole('list', { name: 'Codespaces' })
+    const cell = await within(list).findByText(name)
+    return cell.closest('li') as HTMLElement
+  }
+
+  it('lists your codespaces with their repository, branch and state', async () => {
+    mount('/remotes', { ssh: new MockSshHost() })
+    expect(await screen.findByRole('heading', { name: 'GitHub Codespaces' })).toBeTruthy()
+    const running = await space('fuzzy train')
+    expect(within(running).getByText('mindify-ai/astra · main')).toBeTruthy()
+    expect(within(running).getByText('Running')).toBeTruthy()
+    expect(within(running).getByRole('button', { name: 'Connect fuzzy train' }).textContent).toBe('Connect')
+    const stopped = await space('zany fish')
+    expect(within(stopped).getByText('Stopped')).toBeTruthy()
+    expect(within(stopped).getByRole('button', { name: 'Connect zany fish' }).textContent).toBe(
+      'Start and connect',
+    )
+    expect(within(stopped).queryByRole('button', { name: 'Stop codespace zany fish' })).toBeNull()
+  })
+
+  it('CONNECT makes a codespace a runner node, and STOP CODESPACE stops it on GitHub', async () => {
+    const ssh = new MockSshHost()
+    mount('/remotes', { ssh })
+    const user = userEvent.setup()
+    await user.click(within(await space('zany fish')).getByRole('button', { name: 'Connect zany fish' }))
+    expect(await within(await space('zany fish')).findByText('Connected')).toBeTruthy()
+    expect(ssh.calls).toContain('connect codespace:zany-fish-x2v4')
+
+    await user.click(
+      await within(await space('zany fish')).findByRole('button', { name: 'Stop codespace zany fish' }),
+    )
+    expect(await within(await space('zany fish')).findByText('Stopped')).toBeTruthy()
+    expect(ssh.calls).toContain('stop-codespace zany-fish-x2v4')
+  })
+
+  it('a codespace without an SSH server says how to add one', async () => {
+    const ssh = new MockSshHost()
+    vi.spyOn(ssh, 'codespaces').mockResolvedValue([
+      {
+        name: 'nossh-1',
+        displayName: 'no ssh',
+        repository: 'me/app',
+        branch: null,
+        state: 'Available',
+        machine: null,
+        alias: 'codespace:nossh-1',
+        nodeId: 'n-ssh-1',
+      },
+    ])
+    mount('/remotes', { ssh })
+    const user = userEvent.setup()
+    await user.click(within(await space('no ssh')).getByRole('button', { name: 'Connect no ssh' }))
+    expect(await within(await space('no ssh')).findByText(/devcontainers\/features\/sshd/)).toBeTruthy()
+  })
+
+  it('when gh cannot list them, says why and how to sign it in', async () => {
+    const ssh = new MockSshHost()
+    ssh.codespaceError = 'The GitHub CLI is not signed in. Run `gh auth login` in a terminal, then try again.'
+    mount('/remotes', { ssh })
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText(/is not signed in/)).toBeTruthy()
+    expect(within(alert).getByText(/gh auth refresh -h github.com -s codespace/)).toBeTruthy()
+
+    ssh.codespaceError = null
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await space('fuzzy train')).toBeTruthy()
+  })
+})
+
+it('lists codespaces once, not again on every connection change', async () => {
+  const ssh = new MockSshHost()
+  mount('/remotes', { ssh })
+  const user = userEvent.setup()
+  await screen.findByRole('list', { name: 'Codespaces' })
+  const listed = ssh.codespaceLists
+  await user.click(within(await row('build-box')).getByRole('button', { name: 'Connect build-box' }))
+  expect(await within(await row('build-box')).findByText('Connected')).toBeTruthy()
+  expect(ssh.codespaceLists).toBe(listed)
+})
+
+it('the header names a connected codespace as a codespace', async () => {
+  const ssh = new MockSshHost()
+  mount('/remotes', { ssh })
+  const user = userEvent.setup()
+  const list = await screen.findByRole('list', { name: 'Codespaces' })
+  await user.click(within(list).getByRole('button', { name: 'Connect fuzzy train' }))
+  expect(
+    await screen.findByRole('button', { name: 'CODESPACE fuzzy-train-4j7q9w: Connected. Remote commands' }),
+  ).toBeTruthy()
+})

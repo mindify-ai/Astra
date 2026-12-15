@@ -8,6 +8,10 @@
 //! - **Signed in** ([`Upstream::Relay`]): the host's `astrad` syncs with the sync server on its own, so any
 //!   number of hosts can run at once, and they keep running when this app closes.
 //!
+//! GitHub Codespaces connect the same way ([`codespaces`]): `codespace:<name>` is reached through your own
+//! `gh codespace ssh`, which starts the codespace and tunnels `ssh` to it, and becomes a runner node like any
+//! other host.
+//!
 //! Nothing here asks for a password: `ssh` runs with `BatchMode=yes`, using your keys, agent and config.
 //! A host without `astrad` is an error ([`SshStatus::missing`] says what the host runs), unless the connect
 //! may install it ([`Remotes::connect_with`]): then Astra builds it there first, in your home directory.
@@ -22,11 +26,15 @@ use astra_node::noise::{self, NoiseWsConnector, StaticKey};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
+pub mod codespaces;
 mod desktop;
 mod hosts;
 mod script;
 mod transport;
 
+pub use codespaces::{
+    CodespaceEntry, Gh, SystemGh, codespace_alias, codespace_name, valid_codespace_name,
+};
 pub use desktop::{DEFAULT_DESKTOP_PORT, DesktopView, Desktops};
 pub use hosts::{
     Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
@@ -61,6 +69,8 @@ pub enum Source {
     Config,
     /// Added in Astra.
     Saved,
+    /// A GitHub codespace, from `gh codespace list`.
+    Codespace,
 }
 
 /// A host you can connect to (`SshHostEntry` in `@astra/client`).
@@ -168,6 +178,8 @@ struct Inner {
     config: RemotesConfig,
     node: Node,
     transport: Arc<dyn Transport>,
+    /// The GitHub CLI, for listing codespaces and reading their state.
+    gh: Arc<dyn Gh>,
     listener: Listener,
     conns: Mutex<HashMap<String, Conn>>,
     /// The host whose tunnel this node syncs through (peer mode).
@@ -210,11 +222,29 @@ impl Remotes {
         transport: Arc<dyn Transport>,
         listener: impl Fn(&SshStatus) + Send + Sync + 'static,
     ) -> Remotes {
+        Self::with_parts(
+            config,
+            node,
+            transport,
+            Arc::new(SystemGh::default()),
+            listener,
+        )
+    }
+
+    /// Like [`Remotes::with_transport`], with the GitHub CLI that lists codespaces and reads their state.
+    pub fn with_parts(
+        config: RemotesConfig,
+        node: Node,
+        transport: Arc<dyn Transport>,
+        gh: Arc<dyn Gh>,
+        listener: impl Fn(&SshStatus) + Send + Sync + 'static,
+    ) -> Remotes {
         Remotes {
             inner: Arc::new(Inner {
                 config,
                 node,
                 transport,
+                gh,
                 listener: Box::new(listener),
                 conns: Mutex::new(HashMap::new()),
                 peer: Mutex::new(None),
@@ -262,6 +292,12 @@ impl Remotes {
     }
 
     fn host_ref(&self, alias: &str) -> Result<HostRef> {
+        if let Some(name) = codespace_name(alias) {
+            return Ok(HostRef::codespace(alias, name));
+        }
+        if alias.starts_with(codespaces::CODESPACE_PREFIX) {
+            return Err(RemoteError::Invalid(alias.into()));
+        }
         if self.config_aliases().iter().any(|a| a == alias) {
             return Ok(HostRef::config(alias));
         }
@@ -272,6 +308,26 @@ impl Remotes {
                 .ok_or_else(|| RemoteError::Invalid(alias.into()));
         }
         Err(RemoteError::Unknown(alias.into()))
+    }
+
+    /// Your GitHub codespaces, through `gh codespace list` (any of them can be connected by its `alias`).
+    /// Fails with what to do when `gh` is missing or not signed in with access to codespaces.
+    pub async fn codespaces(&self) -> Result<Vec<CodespaceEntry>> {
+        let out = self.inner.gh.run(&codespaces::list_args()).await?;
+        let workspace = self.inner.config.workspace_id.clone();
+        codespaces::parse_list(&out, |alias| ssh_node_id(alias, &workspace))
+    }
+
+    /// Stops a codespace on GitHub (it stops billing for compute; its disk is kept), disconnecting it first.
+    pub async fn stop_codespace(&self, name: &str) -> Result<()> {
+        if !valid_codespace_name(name) {
+            return Err(RemoteError::Invalid(name.into()));
+        }
+        if let Some(task) = self.close(&codespace_alias(name)) {
+            let _ = task.await;
+        }
+        self.inner.gh.run(&codespaces::stop_args(name)).await?;
+        Ok(())
     }
 
     /// Saves `user@host[:port]` (or an alias). A host already in your ssh config is returned as it is.
@@ -285,6 +341,10 @@ impl Remotes {
     /// still refused, and a host from your ssh config keeps whatever your config says.
     pub fn add_with(&self, destination: &str, accept_new_host_key: bool) -> Result<SshHostEntry> {
         let alias = destination.trim();
+        if codespace_name(alias).is_some() {
+            // A codespace is listed by `gh`, not saved: it connects as it is.
+            return Ok(self.entry(alias, Source::Codespace));
+        }
         if !valid_destination(alias) {
             return Err(RemoteError::Invalid(if alias.is_empty() {
                 "(empty)".into()
@@ -497,6 +557,20 @@ impl Inner {
         Ok(k)
     }
 
+    /// Why a codespace should not be reconnected: GitHub stopped it (its idle timeout, or someone stopped it),
+    /// and `gh codespace ssh` would start it again, and bill it, without anyone asking. `None` when it is not a
+    /// codespace, is running, or its state could not be read (then reconnecting goes ahead as for any host).
+    async fn codespace_stopped(&self, host: &HostRef) -> Option<String> {
+        let name = host.codespace.as_deref()?;
+        let out = self.gh.run(&codespaces::state_args(name)).await.ok()?;
+        let state = codespaces::parse_state(&out)?;
+        codespaces::asleep(&state).then(|| {
+            format!(
+                "The codespace {name} stopped on GitHub (it was idle, or was stopped). Connect again to start it."
+            )
+        })
+    }
+
     /// Connects and keeps the host connected: after a dropped link it retries with backoff until a newer
     /// connect or a disconnect takes over. Failing before ever connecting is an error you can act on instead.
     async fn run(self: Arc<Self>, host: HostRef, node_id: String, epoch: u64, install: bool) {
@@ -504,6 +578,15 @@ impl Inner {
         let mut connected_once = false;
         let mut backoff = Duration::from_secs(2);
         loop {
+            if connected_once && let Some(why) = self.codespace_stopped(&host).await {
+                self.release_peer(&alias);
+                self.set(
+                    &alias,
+                    epoch,
+                    SshStatus::new(&alias, SshState::Error).detail(why),
+                );
+                return;
+            }
             match self.attempt(&host, &node_id, epoch, install).await {
                 Attempt::Held(why) => {
                     connected_once = true;

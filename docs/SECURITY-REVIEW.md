@@ -158,6 +158,8 @@ security impact or no action needed.
   - provider clients are HTTPS-only with no redirects, and keys go only in the Authorization header;
   - for SSH, `--` comes before the destination, and the token travels on stdin or in the environment, never in
     argv.
+  - for codespaces, Astra runs your own `gh` and holds no GitHub token; names are checked (letters, digits
+    and `-`, not starting with `-`) before they become an argument, and `gh` places the destination itself.
 - **File confinement:** desktop `files.rs` (symlinks and `.git` blocked), `Workspace::resolve`, the thermal
   tool's root, and ACP `fs/*`.
 - **Web client:**
