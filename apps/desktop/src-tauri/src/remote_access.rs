@@ -232,7 +232,6 @@ pub async fn open_viewer(root: &Path, node_id: &str, viewing: &Viewing) -> Resul
         relay: None,
         seed_if_empty: None,
         name: None,
-        opencode_bin: None,
         llm_session: None,
     })
     .await

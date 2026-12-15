@@ -50,7 +50,7 @@ export const mcpSecrets = (transport: McpTransport): string[] =>
 export function takesMcpServers(agent: Pick<AgentConnection, 'adapter'>): boolean {
   const a = agent.adapter
   if (!a) return false
-  return a.type === 'acp' || a.type === 'opencode' || (a.type === 'command' && speaksAcp(a.command, a.args))
+  return a.type === 'acp' || (a.type === 'command' && speaksAcp(a.command, a.args))
 }
 
 /** Why a server can't be saved as it is, or null. The runner node leaves such a server out too. */

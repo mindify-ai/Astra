@@ -77,12 +77,9 @@ pub struct NodeConfig {
     pub seed_if_empty: Option<PathBuf>,
     /// The name a runner node shows under in the workspace (default: this machine's host name).
     pub name: Option<String>,
-    /// The OpenCode binary the Astra agent runs on (the desktop app ships one). `None`: the one on `PATH`,
-    /// else where OpenCode's install script puts it.
-    pub opencode_bin: Option<PathBuf>,
-    /// Who to ask for Astra credit: the relay this person is signed in to, asked each time an Astra agent
+    /// The relay that runs Astra Agent: the one this person is signed in to, asked each time the agent
     /// starts, so signing in or out needs no new node. `None`: `relay`, when set, is used; a node with
-    /// neither offers no Astra credit, and the Astra agent needs the person's own Anthropic key.
+    /// neither does not run Astra Agent.
     pub llm_session: Option<RelaySession>,
 }
 
@@ -103,7 +100,6 @@ impl NodeConfig {
             relay: None,
             seed_if_empty: None,
             name: None,
-            opencode_bin: None,
             llm_session: None,
         }
     }
@@ -396,8 +392,7 @@ impl Node {
         });
         let config = &self.inner.config;
         let mut runtime = astra_runtime::OrchestratorConfig::new(config.data_dir.clone(), secrets);
-        runtime.opencode_bin = config.opencode_bin.clone();
-        // Astra credit comes from the relay the node was told about, else the one it syncs with.
+        // Astra Agent runs on the relay the node was told about, else the one it syncs with.
         let session = config.llm_session.clone().or_else(|| {
             let relay = config.relay.as_ref()?;
             let base = http_base(&relay.url)?;

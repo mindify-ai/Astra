@@ -370,9 +370,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
   const includes = [
     ...ASTRA_MEMBER.includes,
     ...(monthlyMicros > 0
-      ? [
-          `Astra credit: ${formatCredit(monthlyMicros, { whole: true })} of Claude credit for the built-in agent each month`,
-        ]
+      ? [`Astra credit: ${formatCredit(monthlyMicros, { whole: true })} of Claude credit each month`]
       : []),
   ]
 
@@ -432,8 +430,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       />
       {balance ? (
         <Spec as="p" className="m-0 max-w-[640px]">
-          Astra credit pays for Claude in Astra Code, the built-in coding agent, at Anthropic’s list price.
-          With your own Anthropic key saved in Connect, none is used.
+          Astra credit pays for Claude requests that Astra makes for you, at Anthropic’s list price.
         </Spec>
       ) : null}
       <div className="flex flex-wrap gap-3">

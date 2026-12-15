@@ -38,9 +38,8 @@ Value types:
   address and run key; see "Astra Agent on Astra Cloud") |
   `{type:"command", command, args: string[]}` |
   `{type:"builtin", provider: auto|cloud|local, model: string|null}` |
-  `{type:"opencode", model: string|null}` (Astra Code: the runner node runs the OpenCode CLI itself, as an
-  ACP agent, on Astra credit through the relay or on the node's own Anthropic key; `model: null` is the default
-  model)
+  An agent row written by an earlier version with `{type:"opencode", model}` (Astra Code, now removed) is read
+  with `adapter: null`, and clients do not offer it. Connect OpenCode as an ACP agent (`opencode acp`) instead.
 - `McpTransport` =
   `{type:"stdio", command, args: string[], env: McpValue[]}` |
   `{type:"http", url, headers: McpValue[]}`
@@ -173,8 +172,8 @@ When to use: <description>        (left out when the description is empty)
 
 ## MCP servers
 
-An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (`acp` and `opencode`
-adapters, and `command` adapters that start an ACP server). LangGraph, Viorant, Astra Agent, plain commands and the
+An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (the `acp`
+adapter, and `command` adapters that start an ACP server). LangGraph, Viorant, Astra Agent, plain commands and the
 built-in agent get none.
 When a session starts, the node sends Astra's own server (`astra-thermal`, when the host serves it) and then the
 workspace's enabled servers, by name, as the `mcpServers` of ACP `session/new`:
@@ -434,13 +433,12 @@ HTTP API and Astra on your own machine are not gated, and it does not turn any a
   every workspace they belong to, and puts it again into the workspace they sign in to. A pushed op that puts,
   patches or deletes a `plan` is refused like an op with the wrong actor (`error` frame, socket closed).
 - **No agent is part of the plan.** Clients no longer connect `a-astra` (now named "Astra local") because of a
-  plan; people connect it on the Connect screen like any other agent. The built-in "Astra Code" is another row,
-  `a-astra-code`, and a plan does not connect it either: what a member gets for it is a monthly credit allowance
-  (see "Credit and the Claude gateway").
+  plan; people connect it on the Connect screen like any other agent. Astra Agent comes with the plan, as its own
+  check at the relay (see "Astra Agent on Astra Cloud"), not by a client connecting it.
 
 ## Credit and the Claude gateway (relay HTTP API)
 
-Astra credit lets the built-in agent work before anyone has an API key. Every Astra account gets US$5 once, and an
+Astra credit is Claude usage that Astra pays for. Every Astra account gets US$5 once, and an
 Astra Member gets US$5 each calendar month (UTC), spent before the one-time grant and not carried over. The relay
 holds one provider key, Astra's own (`ASTRA_ANTHROPIC_API_KEY`), and pays Anthropic with it; a person's own keys
 stay on their runner node and never come here. Amounts are micro-USD (a millionth of a US dollar). Without the

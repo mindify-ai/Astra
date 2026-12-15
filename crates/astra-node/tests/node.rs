@@ -163,38 +163,35 @@ async fn runtime_executes_commands_addressed_to_this_node() {
     );
 }
 
-/// Connects the Astra agent on a node set up by `configure`, against a relay that offers Astra credit to the
-/// session `session-1`. Returns the agent's status and the command's error.
+/// Connects Astra Agent on a node set up by `configure`, against a relay that runs it for the session
+/// `session-1`. Returns the agent's status and the command's error.
 async fn connect_astra_agent(
     relay: &wiremock::MockServer,
     configure: impl FnOnce(&mut NodeConfig),
 ) -> (AgentStatus, Option<String>) {
     use wiremock::matchers::{header, method, path};
     wiremock::Mock::given(method("GET"))
-        .and(path("/v1/credit"))
+        .and(path("/v1/agent"))
         .and(header("authorization", "Bearer session-1"))
         .respond_with(
             wiremock::ResponseTemplate::new(200)
-                .set_body_json(serde_json::json!({"enabled": true, "balanceMicros": 5_000_000})),
+                .set_body_json(serde_json::json!({"enabled": true})),
         )
         .mount(relay)
         .await;
     let tmp = tempfile::tempdir().expect("tmp");
     let mut cfg = NodeConfig::new(tmp.path(), "n-desk", "ws", "p-me");
     cfg.runtime = true;
-    // Any file that is there stands in for the binary: the check only looks for it.
-    cfg.opencode_bin = Some(std::env::current_exe().expect("this test program"));
     configure(&mut cfg);
-    // No key from this machine's environment.
     let secrets = std::sync::Arc::new(astra_runtime::MemorySecrets::new());
     let node = Node::open_with_secrets(cfg, secrets).await.expect("open");
     let agent = Agent {
-        id: "a-astra-code".into(),
-        name: "Astra Code".into(),
+        id: "a-astra-agent".into(),
+        name: "Astra Agent".into(),
         vendor: "MINDIFY AI".into(),
-        category: AgentCategory::CodingAgent,
-        transport: "Built in · runs on OpenCode".into(),
-        adapter: Some(Adapter::Opencode { model: None }),
+        category: AgentCategory::Harness,
+        transport: "Built in · on Astra Cloud".into(),
+        adapter: Some(Adapter::AstraAgent),
         runs_on: RunsOn::Local,
         node_id: None,
         command_policy: CommandPolicy::AskMe,
@@ -206,7 +203,7 @@ async fn connect_astra_agent(
         OpBody::Command {
             node: "n-desk".into(),
             command: Command::ConnectAgent {
-                agent_id: "a-astra-code".into(),
+                agent_id: "a-astra-agent".into(),
             },
         },
     );
@@ -227,7 +224,7 @@ async fn connect_astra_agent(
                 _ => None,
             });
         if let Some(error) = result {
-            let status = node.with_state(|s| s.agents["a-astra-code"].status);
+            let status = node.with_state(|s| s.agents["a-astra-agent"].status);
             return (status, error);
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -236,7 +233,7 @@ async fn connect_astra_agent(
 }
 
 #[tokio::test]
-async fn astra_credit_comes_from_the_relay_the_node_syncs_with() {
+async fn astra_agent_runs_on_the_relay_the_node_syncs_with() {
     let relay = wiremock::MockServer::start().await;
     let sync_url = format!("{}/v1/sync", relay.uri().replacen("http://", "ws://", 1));
     let (status, error) = connect_astra_agent(&relay, |cfg| {
@@ -250,7 +247,7 @@ async fn astra_credit_comes_from_the_relay_the_node_syncs_with() {
 }
 
 #[tokio::test]
-async fn astra_credit_comes_from_the_session_the_node_is_given() {
+async fn astra_agent_runs_on_the_session_the_node_is_given() {
     let relay = wiremock::MockServer::start().await;
     let base = relay.uri();
     let (status, error) = connect_astra_agent(&relay, |cfg| {
@@ -270,18 +267,18 @@ async fn astra_credit_comes_from_the_session_the_node_is_given() {
     assert_eq!(status, AgentStatus::NotConnected);
     assert_eq!(
         error.as_deref(),
-        Some("Sign in to Astra to use your free credit, or add an Anthropic API key.")
+        Some("Sign in to Astra to use Astra Agent. It comes with Astra Member and its free trial.")
     );
 }
 
 #[tokio::test]
-async fn a_node_without_a_relay_offers_no_astra_credit() {
+async fn a_node_without_a_relay_does_not_run_astra_agent() {
     let relay = wiremock::MockServer::start().await;
     let (status, error) = connect_astra_agent(&relay, |_| {}).await;
     assert_eq!(status, AgentStatus::NotConnected);
     assert_eq!(
         error.as_deref(),
-        Some("Sign in to Astra to use your free credit, or add an Anthropic API key.")
+        Some("Sign in to Astra to use Astra Agent. It comes with Astra Member and its free trial.")
     );
     assert!(
         relay

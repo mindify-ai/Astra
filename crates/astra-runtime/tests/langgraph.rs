@@ -67,8 +67,6 @@ async fn streams_values_into_text() {
             logs: LogRing::new(10),
             mcp_servers: vec![],
             llm_gateway: None,
-            opencode_bin: None,
-            data_dir: tmp.path().to_path_buf(),
         })
         .expect("start");
     let mut text = String::new();

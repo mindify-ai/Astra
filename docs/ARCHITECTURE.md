@@ -33,7 +33,6 @@ It works remotely or fully locally, with or without internet.
                            ▼     credit gateway     ▼
  Desktop (Tauri)  /  astrad  =  RUNNER NODE
    store + sync + agent runtime + git worktrees + OS keychain
-   ├─ Astra Code: OpenCode over ACP, on Astra credit (relay gateway) or your Anthropic key
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
    ├─ Astra Agent: each task to the relay, which runs the hosted agent with Astra's own key
    ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
@@ -192,7 +191,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 | `packages/app`          | Routes and screens: every artboard, desktop and phone. Depends only on `AstraClient`.                         |
 | `packages/thermal`      | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
 | `apps/web`              | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
-| `apps/desktop`          | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`. Desktop builds bundle OpenCode.    |
+| `apps/desktop`          | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`.                                    |
 | `crates/astra-protocol` | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
 | `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
@@ -256,24 +255,6 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - **Custom command**: prompt on stdin, text on stdout. A command line that starts an ACP server
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
-  - **OpenCode**: the catalog's _Astra Code_ (`a-astra-code`, "Built in · runs on OpenCode"). The runner starts
-    `opencode acp` itself and speaks ACP to it, so approvals, worktree confinement and MCP servers work as for
-    any ACP agent (`adapters/opencode.rs`).
-    - **The binary.** Desktop installers bundle OpenCode as a Tauri sidecar, `astra-opencode`. Its version and
-      each platform's sha512 are pinned in `apps/desktop/opencode.lock.json`;
-      `apps/desktop/scripts/fetch-opencode.mjs` downloads it at build time and keeps nothing that does not match.
-      `astrad` downloads nothing: it uses `--opencode <path>` or `ASTRA_OPENCODE`, else the `opencode` on `PATH`.
-    - **Its setup.** The runner gives OpenCode its whole configuration for the session in the environment
-      (`OPENCODE_CONFIG_CONTENT`): the model, Anthropic as the only provider it may use, and updates off. A
-      repository's own OpenCode config is turned off, so a repository cannot point the provider somewhere else.
-      OpenCode's data and state live under the node's data directory, apart from an OpenCode the person uses
-      themselves.
-    - **Who pays** is decided on the runner node when a session starts. With an `anthropic_api_key` in that
-      machine's secret store (typed on the Connect screen, or `ASTRA_SECRET_ANTHROPIC_API_KEY` for `astrad`),
-      OpenCode talks straight to Anthropic with it and Astra credit is not used. Otherwise the node trades its
-      relay session for a 24-hour gateway token (`gateway.rs`) and points OpenCode at the relay's Claude gateway,
-      which meters the requests against that person's Astra credit. With neither, the agent does not start and
-      says what is missing. The model is Claude Sonnet 5.5 unless the agent is set to Opus 5.5 or Haiku 5.5.
   - **Built-in loop**: the catalog's _Astra local_ (`a-astra`). `astra-llm`'s tool loop runs inside the runner,
     on Claude online and a local model offline (see "Astra local models" below).
 - **Connecting and disconnecting.** An agent is connected on the Agents screen (`connectAgent`: the node checks
@@ -319,7 +300,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Thermal design tools** ([THERMAL.md](THERMAL.md)).
   - Agents can run and lighten fluid and heat cases (`*.thermal.json`) in their worktree. The solver is
     `crates/astra-thermal`; it runs on the runner node and needs no network.
-  - Astra local has it as its `simulate_thermal` tool. ACP agents (Astra Code included) are offered it as an
+  - Astra local has it as its `simulate_thermal` tool. ACP agents are offered it as an
     MCP server in `session/new`: the runner's own executable, started as `<exe> thermal-mcp --root <worktree>`, so
     nothing extra is installed (`crates/astra-runtime/src/thermal.rs`). A host opts in by calling
     `serve_mcp_if_asked()` first in `main`; `astrad` and the desktop app do.
