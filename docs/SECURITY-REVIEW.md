@@ -160,6 +160,8 @@ security impact or no action needed.
     argv.
   - for codespaces, Astra runs your own `gh` and holds no GitHub token; names are checked (letters, digits
     and `-`, not starting with `-`) before they become an argument, and `gh` places the destination itself.
+  - forwarded ports bind `127.0.0.1` only, take a port number checked as 1–65535, need the host connected, and
+    the webview can open only an address the Rust side forwarded (`port_open`), never one it names.
 - **File confinement:** desktop `files.rs` (symlinks and `.git` blocked), `Workspace::resolve`, the thermal
   tool's root, and ACP `fs/*`.
 - **Web client:**

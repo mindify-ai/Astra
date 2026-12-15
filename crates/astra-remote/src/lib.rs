@@ -12,6 +12,10 @@
 //! `gh codespace ssh`, which starts the codespace and tunnels `ssh` to it, and becomes a runner node like any
 //! other host.
 //!
+//! Once a host is connected, its ports can be forwarded here ([`ports`]): Astra lists what listens on the
+//! host's `localhost`, and forwards one to the same port on this machine's loopback, so a dev server running in
+//! a codespace opens in this machine's browser at `http://localhost:<port>`.
+//!
 //! Nothing here asks for a password: `ssh` runs with `BatchMode=yes`, using your keys, agent and config.
 //! A host without `astrad` is an error ([`SshStatus::missing`] says what the host runs), unless the connect
 //! may install it ([`Remotes::connect_with`]): then Astra builds it there first, in your home directory.
@@ -30,6 +34,7 @@ pub mod codespaces;
 mod desktop;
 pub mod files;
 mod hosts;
+pub mod ports;
 mod script;
 mod transport;
 
@@ -41,6 +46,7 @@ pub use files::{RemoteEntry, RemoteKind, Session};
 pub use hosts::{
     Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
 };
+pub use ports::{ForwardedPort, ListeningPort};
 pub use script::{ASTRAD_SOURCE, Upstream};
 pub use transport::{CommandLine, HostRef, SystemSsh, Transport, Tunnel};
 
@@ -189,6 +195,13 @@ struct Inner {
     key: Mutex<Option<StaticKey>>,
     /// Each connected host's file session for the code editor, opened on first use.
     sessions: Mutex<HashMap<String, SessionSlot>>,
+    /// Ports forwarded from connected hosts, by alias and port on the host.
+    forwards: Mutex<HashMap<(String, u16), Forward>>,
+}
+
+/// An open port forward: dropping it closes its `ssh`.
+struct Forward {
+    tunnel: Box<dyn Tunnel>,
 }
 
 /// A host's file session: one request at a time; `None` until opened, and again after it failed.
@@ -257,6 +270,7 @@ impl Remotes {
                 peer: Mutex::new(None),
                 key: Mutex::new(None),
                 sessions: Mutex::new(HashMap::new()),
+                forwards: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -519,8 +533,18 @@ impl Remotes {
             (conn.epoch, task)
         };
         self.inner.release_peer(alias);
-        // Its file session ends with it (dropping it kills its `ssh`).
+        // Its file session and forwarded ports end with it (dropping them kills their `ssh`).
         lock(&self.inner.sessions).remove(alias);
+        let closed: Vec<Forward> = {
+            let mut forwards = lock(&self.inner.forwards);
+            let keys: Vec<(String, u16)> = forwards
+                .keys()
+                .filter(|(a, _)| a == alias)
+                .cloned()
+                .collect();
+            keys.iter().filter_map(|k| forwards.remove(k)).collect()
+        };
+        drop(closed);
         self.inner
             .set(alias, epoch, SshStatus::new(alias, SshState::Idle));
         task
@@ -658,6 +682,90 @@ impl Remotes {
         )?;
         Ok(files::parse_base(&out)?.and_then(|b| String::from_utf8(b).ok()))
     }
+
+    // ── Forwarded ports ─────────────────────────────────────────────────────────────────────────────────────
+
+    /// The TCP ports listening on a connected host that a forward can reach (on its loopback or on every
+    /// address), by number. Read through the host's file session, so asking often costs no new connection.
+    pub async fn listening_ports(&self, alias: &str) -> Result<Vec<ListeningPort>> {
+        let reply = self.file_request(alias, ports::LISTENING_SCRIPT).await?;
+        Ok(ports::parse_listening(&String::from_utf8_lossy(&reply.out)))
+    }
+
+    /// Forwards `localhost:<remote_port>` on a connected host to this machine's loopback, on the same port
+    /// when it is free here, or reuses the forward already open. Refused while the host isn't connected, so it
+    /// never starts a stopped codespace.
+    pub async fn forward_port(&self, alias: &str, remote_port: u16) -> Result<ForwardedPort> {
+        if remote_port == 0 {
+            return Err(RemoteError::Invalid("port 0".into()));
+        }
+        let host = self.connected(alias)?;
+        let key = (alias.to_string(), remote_port);
+        let existing = lock(&self.inner.forwards)
+            .get(&key)
+            .map(|f| f.tunnel.local_port());
+        if let Some(local) = existing {
+            if accepts(local).await {
+                return Ok(ForwardedPort::new(alias, remote_port, local));
+            }
+            // Its ssh is gone (the link dropped): open a new one.
+            lock(&self.inner.forwards).remove(&key);
+        }
+        let taken: Vec<u16> = lock(&self.inner.forwards)
+            .values()
+            .map(|f| f.tunnel.local_port())
+            .collect();
+        let want = (!taken.contains(&remote_port) && ports::local_port_free(remote_port))
+            .then_some(remote_port);
+        let tunnel = self
+            .inner
+            .transport
+            .forward_on(&host, want, remote_port)
+            .await?;
+        // Disconnected while the forward opened: it closes with the connection.
+        self.connected(alias)?;
+        let local = tunnel.local_port();
+        lock(&self.inner.forwards).insert(key, Forward { tunnel });
+        Ok(ForwardedPort::new(alias, remote_port, local))
+    }
+
+    /// Stops forwarding a port. False when it wasn't forwarded.
+    pub fn close_port(&self, alias: &str, remote_port: u16) -> bool {
+        let closed = lock(&self.inner.forwards).remove(&(alias.to_string(), remote_port));
+        closed.is_some()
+    }
+
+    /// Every port forwarded now, by host and port. A forward whose `ssh` has gone (the link dropped) is
+    /// closed and left out.
+    pub async fn forwarded_ports(&self) -> Vec<ForwardedPort> {
+        let open: Vec<((String, u16), u16)> = lock(&self.inner.forwards)
+            .iter()
+            .map(|(k, f)| (k.clone(), f.tunnel.local_port()))
+            .collect();
+        let mut out = Vec::new();
+        for ((alias, remote), local) in open {
+            if accepts(local).await {
+                out.push(ForwardedPort::new(&alias, remote, local));
+            } else {
+                let mut forwards = lock(&self.inner.forwards);
+                if forwards
+                    .get(&(alias.clone(), remote))
+                    .is_some_and(|f| f.tunnel.local_port() == local)
+                {
+                    forwards.remove(&(alias, remote));
+                }
+            }
+        }
+        out.sort_by(|a, b| (&a.alias, a.remote_port).cmp(&(&b.alias, b.remote_port)));
+        out
+    }
+}
+
+/// Whether something accepts connections on this machine's loopback at `port`.
+async fn accepts(port: u16) -> bool {
+    tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .is_ok()
 }
 
 impl Inner {

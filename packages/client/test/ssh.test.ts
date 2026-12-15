@@ -5,6 +5,7 @@ import {
   codespaceAlias,
   codespaceName,
   MockSshHost,
+  parsePort,
   type SshStatus,
   sshDenied,
   sshKeyCopyCommand,
@@ -174,5 +175,49 @@ describe('a connected host’s files', () => {
     const ssh = new MockSshHost()
     await ssh.connect(codespaceAlias('fuzzy-train-4j7q9w'))
     expect(await ssh.home(codespaceAlias('fuzzy-train-4j7q9w'))).toBe('/workspaces/astra')
+  })
+})
+
+describe('parsePort', () => {
+  it.each([
+    ['3000', 3000],
+    [' :5173 ', 5173],
+    ['65535', 65535],
+  ] as const)('reads %j', (input, port) => {
+    expect(parsePort(input)).toBe(port)
+  })
+
+  it.each(['0', '65536', 'abc', '30.5', '', '-1', '123456'])('rejects %j', (input: string) => {
+    expect(parsePort(input)).toBeNull()
+  })
+})
+
+describe('MockSshHost ports', () => {
+  it('forwards a connected host’s ports, on the same number when it is free, and closes them with it', async () => {
+    const ssh = new MockSshHost()
+    await expect(ssh.ports.forward('build-box', 5173)).rejects.toThrow('not connected')
+    await ssh.connect('build-box')
+    expect((await ssh.ports.listening('build-box')).map((p) => p.port)).toEqual([5173, 8000])
+
+    const vite = await ssh.ports.forward('build-box', 5173)
+    expect(vite).toEqual({
+      alias: 'build-box',
+      remotePort: 5173,
+      localPort: 5173,
+      url: 'http://localhost:5173/',
+    })
+    expect(await ssh.ports.forward('build-box', 5173)).toEqual(vite)
+
+    ssh.takenLocal.add(8000)
+    const api = await ssh.ports.forward('build-box', 8000)
+    expect(api.localPort).toBe(49152)
+    await ssh.ports.open('build-box', 8000)
+    expect(ssh.opened).toEqual(['http://localhost:49152/'])
+    await expect(ssh.ports.open('build-box', 9999)).rejects.toThrow('not forwarded')
+
+    await ssh.ports.close('build-box', 8000)
+    expect((await ssh.ports.forwarded()).map((f) => f.remotePort)).toEqual([5173])
+    await ssh.disconnect('build-box', false)
+    expect(await ssh.ports.forwarded()).toEqual([])
   })
 })

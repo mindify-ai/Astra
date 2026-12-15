@@ -202,8 +202,8 @@ describe('ADD SSH HOST on the Connect screen', () => {
 
 describe('Remote hosts screen: groups, retry, focus', () => {
   const hostNames = (list: HTMLElement) =>
-    within(list)
-      .getAllByRole('listitem')
+    // The host rows only, not the port rows nested under a connected host.
+    [...list.querySelectorAll(':scope > li')]
       .map((li) => li.querySelector('.font-mono.text-data')?.textContent)
       .filter(Boolean)
 

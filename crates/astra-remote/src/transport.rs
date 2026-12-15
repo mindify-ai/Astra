@@ -25,6 +25,19 @@ pub trait Transport: Send + Sync + 'static {
         host: &HostRef,
         remote_port: u16,
     ) -> Result<Box<dyn Tunnel>, RemoteError>;
+    /// Like [`Transport::forward`], for a forwarded port ([`crate::ports`]): on `local_port` here when one is
+    /// given, and to `localhost:<remote_port>` over there, so a server listening on the host's IPv6 loopback
+    /// only is reached too. Transports that can't choose (test fakes) leave the default, which forwards like
+    /// [`Transport::forward`] on any free port.
+    async fn forward_on(
+        &self,
+        host: &HostRef,
+        local_port: Option<u16>,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError> {
+        let _ = local_port;
+        self.forward(host, remote_port).await
+    }
     /// The program and arguments that run `command` on `host`, for a process this side keeps open: the code
     /// editor's file session (`sh`), or a terminal's shell (`tty`: ask the host for a terminal). Transports
     /// that can't (test fakes) leave the default, which refuses.
@@ -310,12 +323,48 @@ impl Transport for SystemSsh {
         host: &HostRef,
         remote_port: u16,
     ) -> Result<Box<dyn Tunnel>, RemoteError> {
-        let local_port = free_port()?;
+        self.open_forward(host, free_port()?, "127.0.0.1", remote_port)
+            .await
+    }
+
+    async fn forward_on(
+        &self,
+        host: &HostRef,
+        local_port: Option<u16>,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError> {
+        if let Some(port) = local_port {
+            // The port can be taken between the check and ssh binding it: ssh then exits at once
+            // (`ExitOnForwardFailure`), and the OS picks another.
+            match self
+                .open_forward(host, port, "localhost", remote_port)
+                .await
+            {
+                Ok(tunnel) => return Ok(tunnel),
+                Err(e) if !bind_failed(&e.to_string()) => return Err(e),
+                Err(_) => {}
+            }
+        }
+        self.open_forward(host, free_port()?, "localhost", remote_port)
+            .await
+    }
+}
+
+impl SystemSsh {
+    /// `ssh -L 127.0.0.1:<local_port>:<target>:<remote_port>`, resolved once the local end accepts connections.
+    /// `target` is resolved on the host; ssh tries each of its addresses (`localhost`: `::1`, then `127.0.0.1`).
+    async fn open_forward(
+        &self,
+        host: &HostRef,
+        local_port: u16,
+        target: &str,
+        remote_port: u16,
+    ) -> Result<Box<dyn Tunnel>, RemoteError> {
         let extra = vec![
             "-o".into(),
             "ExitOnForwardFailure=yes".into(),
             "-L".into(),
-            format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}"),
+            format!("127.0.0.1:{local_port}:{target}:{remote_port}"),
         ];
         // The remote command reads stdin until it closes: if this app goes away without closing the tunnel, the
         // pipe closes with it and the session (and the forward) ends instead of lingering.
@@ -366,6 +415,11 @@ impl Transport for SystemSsh {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+}
+
+/// Whether ssh gave up because the local end of a forward could not be bound (the port was taken).
+fn bind_failed(why: &str) -> bool {
+    why.contains("Address already in use") || why.contains("Could not request local forwarding")
 }
 
 /// A free loopback port (the OS picks it; ssh binds it right after).
@@ -465,6 +519,19 @@ mod tests {
         let ssh = SystemSsh::default();
         assert!(ssh.timeout_for(&host) > ssh.timeout);
         assert_eq!(ssh.timeout_for(&HostRef::config("box")), ssh.timeout);
+    }
+
+    #[test]
+    fn a_taken_local_port_is_told_from_other_failures() {
+        let taken = explain(
+            "box",
+            "bind [127.0.0.1]:3000: Address already in use\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 3000\nCould not request local forwarding.\n",
+        );
+        assert!(bind_failed(&taken), "{taken}");
+        assert!(!bind_failed(&explain(
+            "box",
+            "me@box: Permission denied (publickey).\n"
+        )));
     }
 
     #[test]
