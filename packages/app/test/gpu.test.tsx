@@ -24,14 +24,11 @@ const machineRow = async (name: string) => {
 }
 
 describe('GPU compute (desktop app)', () => {
-  it('lists the three providers with what each still needs', async () => {
+  it('lists the providers with what each still needs', async () => {
     mount('/gpu', { gpu: new MockGpuHost() })
     expect(await screen.findByRole('heading', { name: 'Rent a GPU and train on it' })).toBeTruthy()
     expect(within(await providerRow('Lambda')).getByText('Ready')).toBeTruthy()
-    const gcp = await providerRow('Google Cloud')
-    expect(within(gcp).getByText('Needs gcloud')).toBeTruthy()
-    expect(within(gcp).getByText(/gcloud is not installed on this machine\./)).toBeTruthy()
-    expect(within(gcp).queryByLabelText(/key|token/i)).toBeNull()
+    expect(screen.queryByText('Google Cloud')).toBeNull()
     const glows = await providerRow('Glows.AI')
     expect(within(glows).getByText('No key')).toBeTruthy()
     expect(within(glows).getByLabelText('Glows.AI SDK token')).toBeTruthy()

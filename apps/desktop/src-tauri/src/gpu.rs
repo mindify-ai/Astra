@@ -1,15 +1,14 @@
 //! Cloud GPU machines (desktop only), for `tauriGpu` in `@astra/client`. The work is in `astra-gpu`: it rents
-//! a machine from Lambda, Glows.AI or Google Cloud, and the webview then adds the machine's address as an SSH
-//! host (`ssh.rs`), which makes it a runner node.
+//! a machine from Lambda or Glows.AI, and the webview then adds the machine's address as an SSH host
+//! (`ssh.rs`), which makes it a runner node.
 //!
 //! Lambda and Glows.AI keys live in the OS keychain. The webview may save one or forget it, and is told
-//! whether one is saved; no command returns a key, and a key is only ever sent to its own provider. Google
-//! Cloud goes through your own `gcloud` and its sign-in, so there is no Google credential here at all.
+//! whether one is saved; no command returns a key, and a key is only ever sent to its own provider.
 
 use std::sync::Arc;
 
 use astra_gpu::{
-    Gcloud, Glows, Image, Instance, Lambda, Launch, Offer, OfferQuery, Provider, ProviderStatus,
+    Glows, Image, Instance, Lambda, Launch, Offer, OfferQuery, Provider, ProviderStatus,
 };
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
@@ -27,14 +26,11 @@ pub struct Gpu {
     lambda: Mutex<Option<(String, Arc<Lambda>)>>,
 }
 
-/// The keychain entry a provider's key is saved under, or why it has none.
-fn key_entry_name(provider: Provider) -> Result<&'static str, String> {
+/// The keychain entry a provider's key is saved under.
+fn key_entry_name(provider: Provider) -> &'static str {
     match provider {
-        Provider::Lambda => Ok("gpu_lambda_api_key"),
-        Provider::Glows => Ok("gpu_glows_token"),
-        Provider::Gcp => {
-            Err("Google Cloud signs in through gcloud, so there is no key to save.".into())
-        }
+        Provider::Lambda => "gpu_lambda_api_key",
+        Provider::Glows => "gpu_glows_token",
     }
 }
 
@@ -55,7 +51,7 @@ fn clean_key(key: &str) -> Result<Option<&str>, String> {
 }
 
 fn entry(provider: Provider) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, key_entry_name(provider)?).map_err(|e| e.to_string())
+    keyring::Entry::new(SERVICE, key_entry_name(provider)).map_err(|e| e.to_string())
 }
 
 /// The saved key, or `None` when there is none. The keychain can block (it may ask to be unlocked), so this
@@ -136,13 +132,6 @@ pub async fn gpu_ssh_key_create(app: AppHandle) -> Result<String, String> {
     Ok(shown(&home, &path))
 }
 
-/// This machine's user name, which Google Cloud makes the machine's user too.
-fn local_user() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_default()
-}
-
 /// Whether each provider can be used now, in the order the screen lists them.
 #[tauri::command]
 pub async fn gpu_providers() -> Result<Vec<ProviderStatus>, String> {
@@ -150,7 +139,6 @@ pub async fn gpu_providers() -> Result<Vec<ProviderStatus>, String> {
     let glows = saved_key(Provider::Glows).await?.is_some();
     Ok(vec![
         ProviderStatus::keyed(Provider::Lambda, lambda),
-        Gcloud::new().status().await,
         ProviderStatus::keyed(Provider::Glows, glows),
     ])
 }
@@ -162,8 +150,6 @@ pub async fn gpu_key_set(
     provider: Provider,
     key: String,
 ) -> Result<(), String> {
-    // Checked before the keychain is touched, so Google Cloud is refused whatever was typed.
-    key_entry_name(provider)?;
     let key = clean_key(&key)?.map(str::to_string);
     tauri::async_runtime::spawn_blocking(move || {
         let entry = entry(provider)?;
@@ -196,7 +182,6 @@ pub async fn gpu_offers(
     match provider {
         Provider::Lambda => gpu.lambda().await?.offers().await,
         Provider::Glows => glows().await?.offers(&query).await,
-        Provider::Gcp => Gcloud::new().offers().await,
     }
     .map_err(|e| e.to_string())
 }
@@ -206,7 +191,7 @@ pub async fn gpu_offers(
 pub async fn gpu_images(provider: Provider) -> Result<Vec<Image>, String> {
     match provider {
         Provider::Glows => glows().await?.images().await.map_err(|e| e.to_string()),
-        Provider::Lambda | Provider::Gcp => Ok(Vec::new()),
+        Provider::Lambda => Ok(Vec::new()),
     }
 }
 
@@ -226,7 +211,7 @@ pub async fn gpu_image_add(provider: Provider, link: String) -> Result<Image, St
             .add_image(&link)
             .await
             .map_err(|e| e.to_string()),
-        Provider::Lambda | Provider::Gcp => Err(no_images(provider)),
+        Provider::Lambda => Err(no_images(provider)),
     }
 }
 
@@ -239,7 +224,7 @@ pub async fn gpu_image_remove(provider: Provider, id: String) -> Result<(), Stri
             .remove_image(&id)
             .await
             .map_err(|e| e.to_string()),
-        Provider::Lambda | Provider::Gcp => Err(no_images(provider)),
+        Provider::Lambda => Err(no_images(provider)),
     }
 }
 
@@ -251,7 +236,6 @@ pub async fn gpu_instances(
     match provider {
         Provider::Lambda => gpu.lambda().await?.instances().await,
         Provider::Glows => glows().await?.instances().await,
-        Provider::Gcp => Gcloud::new().instances(&local_user()).await,
     }
     .map_err(|e| e.to_string())
 }
@@ -273,10 +257,6 @@ pub async fn gpu_launch(
             let key = public_key(&app).ok();
             glows().await?.launch(&request, key.as_deref()).await
         }
-        Provider::Gcp => {
-            let key = public_key(&app)?;
-            Gcloud::new().launch(&request, &local_user(), &key).await
-        }
     }
     .map_err(|e| e.to_string())
 }
@@ -291,7 +271,6 @@ pub async fn gpu_terminate(
     match provider {
         Provider::Lambda => gpu.lambda().await?.terminate(&id).await,
         Provider::Glows => glows().await?.terminate(&id).await,
-        Provider::Gcp => Gcloud::new().terminate(&id).await,
     }
     .map_err(|e| e.to_string())
 }
@@ -301,13 +280,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_key_providers_have_a_keychain_entry() {
-        assert_eq!(
-            key_entry_name(Provider::Lambda).unwrap(),
-            "gpu_lambda_api_key"
-        );
-        assert_eq!(key_entry_name(Provider::Glows).unwrap(), "gpu_glows_token");
-        assert!(key_entry_name(Provider::Gcp).is_err());
+    fn each_provider_has_its_own_keychain_entry() {
+        assert_eq!(key_entry_name(Provider::Lambda), "gpu_lambda_api_key");
+        assert_eq!(key_entry_name(Provider::Glows), "gpu_glows_token");
     }
 
     #[test]

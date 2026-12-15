@@ -7,7 +7,6 @@ import {
   type GpuExtra,
   type GpuImage,
   type GpuInstance,
-  type GpuKeyProvider,
   type GpuMachineKind,
   type GpuOffer,
   type GpuOfferFilter,
@@ -98,14 +97,13 @@ function ProviderPanel({
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const keyed = info.keyLabel !== null
-  const showForm = keyed && (status.state === 'needsKey' || editing)
+  const showForm = status.state === 'needsKey' || editing
 
   const save = async (value: string) => {
     setBusy(true)
     setError(null)
     try {
-      await gpu.setKey(status.provider as GpuKeyProvider, value)
+      await gpu.setKey(status.provider, value)
       setKey('')
       setEditing(false)
     } catch (e) {
@@ -132,7 +130,7 @@ function ProviderPanel({
           <Spec className="flex-[1_1_160px]">{status.detail}</Spec>
         ) : null}
         <span className="flex flex-[0_0_auto] items-center justify-end gap-4">
-          {keyed && status.state === 'ready' && !editing ? (
+          {status.state === 'ready' && !editing ? (
             <>
               <Button
                 variant="text"
@@ -167,12 +165,7 @@ function ProviderPanel({
           ) : null}
         </span>
       </div>
-      {status.state !== 'ready' ? (
-        <p className="m-0 max-w-[640px] text-ink-muted">
-          {status.state === 'needsCli' && status.detail ? `${status.detail} ` : ''}
-          {info.setup}
-        </p>
-      ) : null}
+      {status.state !== 'ready' ? <p className="m-0 max-w-[640px] text-ink-muted">{info.setup}</p> : null}
       {status.state !== 'ready' || editing ? (
         <div className="flex flex-wrap items-center gap-3">
           <code className="font-mono text-code text-ink-muted">{info.keyUrl}</code>
@@ -242,17 +235,10 @@ function ProviderPanel({
           ) : null}
         </form>
       ) : null}
-      {keyed && showForm ? (
+      {showForm ? (
         <Spec as="p" className="m-0">
           Kept in this machine's keychain. Astra never shows it again or syncs it.
         </Spec>
-      ) : null}
-      {status.provider === 'gcp' && status.state !== 'ready' ? (
-        <div>
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void gpu.refresh()}>
-            Check again
-          </Button>
-        </div>
       ) : null}
       <div role="status" className="text-[13px]">
         {error ? <Status tone="danger">{error}</Status> : null}
@@ -815,7 +801,7 @@ function Configure({
         units: count,
         extraId,
         // Glows.AI is always told: a machine that only runs as a VM is refused when launched as the default
-        // container. Lambda and Google Cloud have the one way to run, so they are not asked.
+        // container. Lambda has the one way to run, so it is not asked.
         runtime: offer.runtimes.length > (offer.provider === 'glows' ? 0 : 1) ? runtime : null,
         command: command.trim() || null,
         env: env.env,
@@ -1191,12 +1177,6 @@ function Offers({ gpu, provider }: { gpu: GpuApi; provider: GpuProvider }) {
           ) : null}
         </div>
       ) : null}
-      {provider === 'gcp' ? (
-        <Spec as="p" className="m-0 px-3 pt-1">
-          Zones are where the GPU type exists; Google Cloud checks capacity and your quota when the machine
-          starts.
-        </Spec>
-      ) : null}
       {provider === 'glows' ? (
         <Spec as="p" className="m-0 px-3 pt-1">
           Astra signs in with your SSH key, never a password. It puts your public key from ~/.ssh on each
@@ -1457,10 +1437,10 @@ function Intro({ children }: { children?: ReactNode }) {
       <Eyebrow>GPU compute</Eyebrow>
       <h1 className="m-0 text-title">Rent a GPU and train on it</h1>
       <p className="m-0 text-ink-muted">
-        Rent a machine from Lambda, Google Cloud or Glows.AI: compare models, regions and prices, choose the
-        image it boots, how many units, extra resources and what it runs at start. Once it is running, attach
-        it: Astra connects over SSH, installs astrad there if the machine has none, starts it, and the machine
-        shows under Runs on when you set up an agent.
+        Rent a machine from Lambda or Glows.AI: compare models, regions and prices, choose the image it boots,
+        how many units, extra resources and what it runs at start. Once it is running, attach it: Astra
+        connects over SSH, installs astrad there if the machine has none, starts it, and the machine shows
+        under Runs on when you set up an agent.
       </p>
       {children}
     </div>
