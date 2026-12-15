@@ -34,8 +34,9 @@ It works remotely or fully locally, with or without internet.
                            ▼     credit gateway     ▼
  Desktop (Tauri)  /  astrad  =  RUNNER NODE
    store + sync + agent runtime + git worktrees + OS keychain
-   ├─ Astra agent: OpenCode over ACP, on Astra credit (relay gateway) or your Anthropic key
+   ├─ Astra Code: OpenCode over ACP, on Astra credit (relay gateway) or your Anthropic key
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
+   ├─ Astra Agent: each task to the relay, which runs the hosted agent with Astra's own key
    ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
    └─ Astra local: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
 ```
@@ -57,8 +58,12 @@ connects the agent with its own keys. A mission runs on the node of its first en
 remote-SSH extension does (`crates/astra-remote`, the _Remote hosts_ screen). Pick a `Host` from `~/.ssh/config`
 or add `user@host[:port]`. The app then uses the system `ssh` (`BatchMode=yes`, with your keys and agent, and it
 never asks for a password) to start the host's `astrad` and keep it connected, reconnecting after a dropped link.
-`astrad` must already be installed on the host; if it isn't, the screen says what OS the host runs and how to
-install it. Hosts are also reachable from anywhere: in the command palette (⌘K / Ctrl+K), type _ssh_ to
+A host without `astrad` says so, and _Install astrad_ builds it there: Astra installs Rust when the host has
+none and runs `cargo install` from Astra's public source, in your home directory on the host and never as root
+(about ten minutes on a small machine). The build is detached and polled with short `ssh` runs, so a dropped
+link does not lose it, and the host connects once it is done. The same command is shown to run by hand. A host
+that refuses your key (`Permission denied`) shows the `ssh-copy-id` command that puts the key on it, since
+Astra never types a password. Hosts are also reachable from anywhere: in the command palette (⌘K / Ctrl+K), type _ssh_ to
 connect, switch, disconnect or stop `astrad` on a host, or `ssh user@host[:port]` to add one and connect. While a
 host is connected, connecting or failed, the header shows its status; clicking it opens the palette on those
 commands.
@@ -105,7 +110,14 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Attach.** Once the machine is running, _Attach_ adds its address as an SSH host and connects, exactly as the
   _Remote hosts_ screen does, so it shows under _Runs on_ on the Connect screen. A machine rented here has a host
   key nobody has seen, so its entry alone connects with `StrictHostKeyChecking=accept-new`: the first key is
-  saved, and a key that later changes is still refused. `astrad` must be installed on the machine, as on any host.
+  saved, and a key that later changes is still refused. A rented machine starts without `astrad`, so _Attach_
+  installs it there first when it is missing (as _Install astrad_ does on any host) and says so while it builds.
+- **SSH key.** A provider puts your SSH public key on the machine, and it is the only way Astra signs in. A
+  computer with no key in `~/.ssh` is told so on the screen before anything is rented, and _Create SSH key_
+  makes `~/.ssh/id_ed25519` with the system `ssh-keygen` (no passphrase; a key that exists is never replaced).
+  A machine that was rented without the key, or outside Astra, refuses the sign-in: the machine's row and the
+  desktop viewer then show the `ssh-copy-id` command that puts the key on it with the machine's password, and
+  for Glows.AI a link to its page on where that password is shown.
 - **Desktop.** A running machine's _Desktop_ opens its streamed desktop inside the app (`/gpu/desktop`): the
   Selkies web client the machine serves, NVENC video at up to 240 fps over WebSockets, in a frame that takes the
   keyboard, mouse, pointer lock, gamepads and the clipboard but never the app's origin. The desktop app reaches it
@@ -212,21 +224,27 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
     permission requests become Astra approvals, and its file and terminal calls are confined to the agent's
     worktree.
   - **LangGraph** over HTTP.
-  - **Viorant**: hosted agents (the catalog's _Astra_ agent). Each turn is one `POST {endpoint}/run` with
-    `{"task"}` and a bearer run key. The key is the runner node's secret `viorant_run_key`: typed on the Connect
-    screen it goes to the desktop app's keychain, and `astrad` reads `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent
-    check needs the key and reaches the endpoint without starting a run. Any workspace member can edit the
-    endpoint, so the runner treats it as untrusted: both a run and the check refuse anything but
-    `https://<name>.agents.viorant.io` on the default port, with no user info, query or fragment, and send with
-    redirects off (`check_endpoint` in `adapters/viorant.rs`). The Connect screen explains a refused endpoint.
-    Without a run key of its own, and with its person signed in, the runner sends the run to the relay instead
-    (`POST <relay>/v1/agents/viorant/run` with the gateway token and `{endpoint, task}`): the relay hosts one
-    Viorant agent (`ASTRA_VIORANT_ENDPOINT`) with Astra's own run key and charges each run to Astra credit. Only
-    that endpoint is accepted (`404 notHosted` otherwise), and the run key never leaves the relay.
+  - **Astra Agent** (`a-astra-agent`, `{type:"astraAgent"}`, "Built in · on Astra Cloud"): Mindify AI hosts it, and
+    the relay holds both its address (fixed in `crates/astra-server/src/agent.rs`) and Astra's own Viorant run key
+    (`ASTRA_VIORANT_RUN_KEY`). Neither is in the agent entity, a client or a runner node. Each turn the runner sends
+    `{"task"}` to `POST /v1/agent/run` on the relay it is signed in to, with its session; the relay checks that the
+    person is an Astra Member (the free trial included) and passes the agent's reply back
+    (`adapters/astra_agent.rs`). The reply is the run's event stream: its final output becomes the message and its
+    tool calls the message's log. The agent check asks `GET /v1/agent` and starts no run.
+    A workspace made before this still holds the earlier built-in row, a Viorant adapter at Astra's own agent.
+    No runner node has a key for that address, so the runner runs such a row as Astra Agent (`resolve` in
+    `adapters/mod.rs`), and the Connect screen shows it as Astra Agent and saves it that way when it is connected again.
+  - **Viorant**: your own agents hosted on Viorant (the catalog's _Viorant agent_). Each turn is one `POST {endpoint}/run` with `{"task"}` and a bearer run key. The reply's `outputs` (a string, or its `output`/`result`/… field)
+    becomes the agent's message; a run event stream is read as for Astra Agent. The key, issued with `vio run-key <agent id>`, is the runner node's secret
+    `viorant_run_key`: typed on the Connect screen it goes to the desktop app's keychain, and `astrad` reads
+    `ASTRA_SECRET_VIORANT_RUN_KEY`. The agent check needs the key and reaches the endpoint without starting a run.
+    Any workspace member can edit the endpoint, so the runner treats it as untrusted: both a run and the check
+    refuse anything but `https://<name>.agents.viorant.io` on the default port, with no user info, query or
+    fragment, and send with redirects off (`check_endpoint` in `adapters/viorant.rs`). The Connect screen explains a refused endpoint.
   - **Custom command**: prompt on stdin, text on stdout. A command line that starts an ACP server
     (`opencode acp`, `gemini --experimental-acp`, a `*-acp` bridge) runs as ACP even when it was saved as a
     plain command (`speaks_acp` in `process.rs`, `speaksAcp` in `@astra/client`), and empty arguments are dropped.
-  - **OpenCode**: the catalog's _Astra agent_ (`a-astra-code`, "Built in · runs on OpenCode"). The runner starts
+  - **OpenCode**: the catalog's _Astra Code_ (`a-astra-code`, "Built in · runs on OpenCode"). The runner starts
     `opencode acp` itself and speaks ACP to it, so approvals, worktree confinement and MCP servers work as for
     any ACP agent (`adapters/opencode.rs`).
     - **The binary.** Desktop installers bundle OpenCode as a Tauri sidecar, `astra-opencode`. Its version and
@@ -292,7 +310,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Thermal design tools** ([THERMAL.md](THERMAL.md)).
   - Agents can run and lighten fluid and heat cases (`*.thermal.json`) in their worktree. The solver is
     `crates/astra-thermal`; it runs on the runner node and needs no network.
-  - Astra local has it as its `simulate_thermal` tool. ACP agents (the Astra agent included) are offered it as an
+  - Astra local has it as its `simulate_thermal` tool. ACP agents (Astra Code included) are offered it as an
     MCP server in `session/new`: the runner's own executable, started as `<exe> thermal-mcp --root <worktree>`, so
     nothing extra is installed (`crates/astra-runtime/src/thermal.rs`). A host opts in by calling
     `serve_mcp_if_asked()` first in `main`; `astrad` and the desktop app do.

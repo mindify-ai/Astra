@@ -44,7 +44,7 @@ resource "google_secret_manager_secret_iam_member" "relay_anthropic" {
 }
 
 resource "google_secret_manager_secret_iam_member" "relay_viorant" {
-  count     = local.hosted_viorant ? 1 : 0
+  count     = local.astra_agent ? 1 : 0
   secret_id = google_secret_manager_secret.viorant_run_key[0].id
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.relay.member
@@ -176,9 +176,9 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
-      # The hosted Viorant agent: Astra's own run key, from Secret Manager.
+      # Astra Agent on Astra Cloud: Astra's own Viorant run key, from Secret Manager.
       dynamic "env" {
-        for_each = local.hosted_viorant ? ["ASTRA_VIORANT_RUN_KEY"] : []
+        for_each = local.astra_agent ? ["ASTRA_VIORANT_RUN_KEY"] : []
         content {
           name = env.value
           value_source {
@@ -231,9 +231,7 @@ resource "google_cloud_run_v2_service" "relay" {
           ASTRA_CREDIT_PRO_MONTHLY_USD    = var.credit_pro_monthly_usd == null ? "" : tostring(var.credit_pro_monthly_usd)
           ASTRA_CREDIT_MAX_MONTHLY_USD    = var.credit_max_monthly_usd == null ? "" : tostring(var.credit_max_monthly_usd)
           ASTRA_CREDIT_DAILY_BUDGET_USD   = var.credit_daily_budget_usd == null ? "" : tostring(var.credit_daily_budget_usd)
-          # The hosted Viorant agent's address and price (its run key is a secret, above).
-          ASTRA_VIORANT_ENDPOINT = var.viorant_endpoint
-          ASTRA_VIORANT_RUN_USD  = var.viorant_run_usd == null ? "" : tostring(var.viorant_run_usd)
+          ASTRA_AGENT_DAILY_RUNS          = var.agent_daily_runs == null ? "" : tostring(var.agent_daily_runs)
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }
@@ -278,22 +276,22 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra Member: stripe_member_pro_price_id and stripe_member_max_price_id need stripe_pro_price_id (Sync) and the Stripe secrets."
     }
 
-    # The hosted Viorant agent needs both its address and Astra's run key.
-    precondition {
-      condition     = (var.viorant_endpoint == "") == !local.hosted_viorant
-      error_message = "Hosted Viorant agent: set viorant_endpoint and viorant_run_key together, or neither."
-    }
-
     # Astra credit is off without the key, so an amount set without it would quietly do nothing.
     precondition {
       condition     = local.astra_credit || var.credit_grant_usd == null && var.credit_member_monthly_usd == null && var.credit_daily_budget_usd == null
       error_message = "Astra credit: credit_grant_usd, credit_member_monthly_usd and credit_daily_budget_usd need anthropic_api_key. Set the key, or leave the amounts unset."
     }
 
-    # Monthly allowances pay for the Astra agent on Astra Cloud or hosted on Viorant: with neither, they do nothing.
+    # Pro and Max allowances pay for the Claude gateway: without its key they do nothing.
     precondition {
-      condition     = local.astra_credit || local.hosted_viorant || var.credit_pro_monthly_usd == null && var.credit_max_monthly_usd == null
-      error_message = "Astra credit: credit_pro_monthly_usd and credit_max_monthly_usd need anthropic_api_key or viorant_run_key. Set one, or leave the amounts unset."
+      condition     = local.astra_credit || var.credit_pro_monthly_usd == null && var.credit_max_monthly_usd == null
+      error_message = "Astra credit: credit_pro_monthly_usd and credit_max_monthly_usd need anthropic_api_key. Set the key, or leave the amounts unset."
+    }
+
+    # Astra Agent is off without the run key, so a cap set without it would quietly do nothing.
+    precondition {
+      condition     = local.astra_agent || var.agent_daily_runs == null
+      error_message = "Astra Agent: agent_daily_runs needs viorant_run_key. Set the key, or leave the cap unset."
     }
 
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.

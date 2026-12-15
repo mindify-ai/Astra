@@ -138,14 +138,14 @@ resource "google_secret_manager_secret_version" "anthropic_api_key" {
   secret_data = var.anthropic_api_key
 }
 
-# The hosted Viorant agent, only when Astra's own run key is given: the relay runs it for signed-in people and charges
-# each run to their Astra credit. People's own run keys never come here.
+# Astra Agent on Astra Cloud, only when Astra's own Viorant run key is given: the relay runs the hosted Astra Agent
+# with it (its address is fixed in the relay's code) for Astra Members and their free trial.
 locals {
-  hosted_viorant = nonsensitive(var.viorant_run_key != "")
+  astra_agent = nonsensitive(var.viorant_run_key != "")
 }
 
 resource "google_secret_manager_secret" "viorant_run_key" {
-  count     = local.hosted_viorant ? 1 : 0
+  count     = local.astra_agent ? 1 : 0
   secret_id = "${var.name}-viorant-run-key"
   labels    = local.labels
 
@@ -157,7 +157,7 @@ resource "google_secret_manager_secret" "viorant_run_key" {
 }
 
 resource "google_secret_manager_secret_version" "viorant_run_key" {
-  count       = local.hosted_viorant ? 1 : 0
+  count       = local.astra_agent ? 1 : 0
   secret      = google_secret_manager_secret.viorant_run_key[0].id
   secret_data = var.viorant_run_key
 }

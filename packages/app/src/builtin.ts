@@ -1,4 +1,4 @@
-// The built-in Astra agent in the UI: whether it can run here, and the shortest way from nothing to a first
+// Astra Code, the built-in coding agent, in the UI: whether it can run here, and the shortest way from nothing to a first
 // mission (a folder, the agent connected by itself, Home).
 
 import {
@@ -56,10 +56,10 @@ export function useBuiltinAgent(): BuiltinAgent {
   }
 }
 
-/** The catalog's Astra agent hosted on Viorant: run on Astra credit through the sync server, no run key needed. */
-export const HOSTED_AGENT_ID = 'a-astra-viorant'
+/** Astra Agent on Astra Cloud: Astra's own agent, hosted on Viorant and run by the sync server, no key needed. */
+export const HOSTED_AGENT_ID = 'a-astra-agent'
 
-/** Where the Astra agent runs: Astra Cloud (Claude through the sync server's credit) or hosted on Viorant. */
+/** Which of Astra's agents starts on your code: Astra Code on Astra credit, or Astra Agent on Astra Cloud. */
 export type AstraAgentChoice = 'cloud' | 'viorant'
 
 const CHOICE_KEY = 'astra.agentChoice'
@@ -73,23 +73,22 @@ export const storeAgentChoice = (choice: AstraAgentChoice): void => writeStored(
 export interface HostedAgent {
   agent: AgentConnection | undefined
   connected: boolean
-  /** The sync server hosts it on Astra credit (its offer says `viorant`). */
+  /** The sync server offers Astra Agent (its credit offer says `astraAgent`). */
   offered: boolean
-  /** It would run on Astra credit right now: offered here, signed in, with credit left. */
+  /** It could start now: offered here and a runner node on this device. The relay checks the membership. */
   canRun: boolean
   connect: () => Promise<CommandOutcome | null>
 }
 
-/** The Astra agent hosted on Viorant, as this app can use it now. */
+/** Astra Agent on Astra Cloud, as this app can use it now. */
 export function useHostedAgent(): HostedAgent {
   const state = useAstraState()
   const client = useClient()
-  const { hosted, balance } = useCredit()
+  const { astraAgent } = useCredit()
   const agent = useMemo(
     () => agentCatalog(state.agents).find((a) => a.id === HOSTED_AGENT_ID),
     [state.agents],
   )
-  const offered = hosted.includes('viorant')
   const here = !!client.nodeId && !!state.nodes[client.nodeId]
   const connect = useCallback(
     async () => (agent ? connectAgent(client, agent.id, {}, agent) : null),
@@ -98,8 +97,8 @@ export function useHostedAgent(): HostedAgent {
   return {
     agent,
     connected: agent?.status === 'connected',
-    offered,
-    canRun: !!agent && here && offered && balance !== null && creditSpendable(balance),
+    offered: astraAgent,
+    canRun: !!agent && here && astraAgent,
     connect,
   }
 }
@@ -114,9 +113,9 @@ export interface GetStarted {
    */
   openFolder: (() => Promise<string | null>) | null
   /**
-   * Goes on from a chosen repository. With no agent connected yet, the Astra agent connects itself when it can
-   * run (on Astra Cloud, or hosted on Viorant with `choice`), and Home opens on the goal box; when it cannot,
-   * Connect opens so you can pick an agent.
+   * Goes on from a chosen repository. With no agent connected yet, Astra's own agent connects itself when it can
+   * run (Astra Code on Astra credit, or Astra Agent on Astra Cloud with `choice`), and Home opens on the goal box;
+   * when it cannot, Connect opens so you can pick an agent.
    */
   begin: (choice?: AstraAgentChoice) => void
   /** Where `begin` goes: Home, or Connect while nothing can run. */

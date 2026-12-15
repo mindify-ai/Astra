@@ -250,6 +250,24 @@ variable "anthropic_api_key" {
   sensitive   = true
 }
 
+variable "viorant_run_key" {
+  description = "Astra's own Viorant run key (`vio run-key <agent id>`): turns on Astra Agent on Astra Cloud, which the relay runs with this key for Astra Members and their free trial. The agent's address is fixed in the relay. Empty: no Astra Agent on Astra Cloud. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "agent_daily_runs" {
+  description = "The most Astra Agent runs all people together may start in one UTC day. Unset: no cap. Needs viorant_run_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.agent_daily_runs == null ? true : var.agent_daily_runs >= 0 && floor(var.agent_daily_runs) == var.agent_daily_runs
+    error_message = "A run cap is a whole number, and can't be negative."
+  }
+}
+
 variable "credit_grant_usd" {
   description = "Astra credit each new account gets once, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
   type        = number
@@ -273,7 +291,7 @@ variable "credit_member_monthly_usd" {
 }
 
 variable "credit_pro_monthly_usd" {
-  description = "Astra credit a Pro member gets each month, in US dollars. Unset: the relay's default (15). Needs anthropic_api_key or viorant_run_key."
+  description = "Astra credit a Pro member gets each month, in US dollars. Unset: the relay's default (15). Needs anthropic_api_key."
   type        = number
   default     = null
 
@@ -284,41 +302,12 @@ variable "credit_pro_monthly_usd" {
 }
 
 variable "credit_max_monthly_usd" {
-  description = "Astra credit a Max member gets each month, in US dollars. Unset: the relay's default (90). Needs anthropic_api_key or viorant_run_key."
+  description = "Astra credit a Max member gets each month, in US dollars. Unset: the relay's default (90). Needs anthropic_api_key."
   type        = number
   default     = null
 
   validation {
     condition     = var.credit_max_monthly_usd == null ? true : var.credit_max_monthly_usd >= 0
-    error_message = "A credit amount is in US dollars and can't be negative."
-  }
-}
-
-variable "viorant_endpoint" {
-  description = "The Viorant agent the relay hosts on Astra credit (https://<name>.agents.viorant.io). Needs viorant_run_key."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.viorant_endpoint == "" || startswith(var.viorant_endpoint, "https://")
-    error_message = "The hosted Viorant agent is reached over https://."
-  }
-}
-
-variable "viorant_run_key" {
-  description = "Astra's own run key for the hosted Viorant agent: signed-in people run it on their Astra credit, without a key of their own. Never a person's key. Empty: no hosted agent. Kept in Secret Manager."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "viorant_run_usd" {
-  description = "What one run of the hosted Viorant agent costs, in US dollars. Unset: the relay's default (0.05)."
-  type        = number
-  default     = null
-
-  validation {
-    condition     = var.viorant_run_usd == null ? true : var.viorant_run_usd >= 0
     error_message = "A credit amount is in US dollars and can't be negative."
   }
 }

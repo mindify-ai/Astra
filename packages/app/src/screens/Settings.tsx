@@ -321,7 +321,7 @@ let continued = false
 
 /**
  * Astra Member: Sync ($10 a month), Pro ($20) or Max ($100) through Stripe. Every plan syncs through the sync
- * server and opens remote access and monitoring, and adds Astra credit for the Astra agent each month where the
+ * server and opens remote access and monitoring, and adds Astra credit for Astra Code each month where the
  * sync server gives credit (more with Pro and Max). New accounts start on a free trial of Pro, no card; choosing a
  * plan during it pays from the day it ends.
  */
@@ -391,10 +391,10 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
     <Section id="membership" title={ASTRA_MEMBER.name}>
       <p className="m-0 max-w-[640px] text-ink-muted">
         {trial && current
-          ? `You are on a free trial of ${current.name}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left, no card on file. Choose a plan to keep syncing and the Astra agent when it ends; you pay from the day it ends, and can cancel any time.`
+          ? `You are on a free trial of ${current.name}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left, no card on file. Choose a plan to keep syncing and Astra Agent when it ends; you pay from the day it ends, and can cancel any time.`
           : paying && current
             ? `You are an Astra Member on ${current.name}. Sync, remote access and monitoring are on for your account. Change or cancel your plan in Manage billing.`
-            : `${trialEnded ? `Your free trial ended on ${day(trialEnded)}. ` : ''}Choose Sync, Pro or Max, billed monthly in US dollars through Stripe. Every plan syncs your workspace across devices and teammates, and lets you reach and monitor your computers from anywhere${givesCredit ? '; each adds Astra credit for the Astra agent on Astra Cloud and Viorant, more with Pro and Max' : ''}. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
+            : `${trialEnded ? `Your free trial ended on ${day(trialEnded)}. ` : ''}Choose Sync, Pro or Max, billed monthly in US dollars through Stripe. Every plan syncs your workspace across devices and teammates, and lets you reach and monitor your computers from anywhere${givesCredit ? '; each comes with Astra Agent on Astra Cloud and adds Astra credit for Astra Code, more with Pro and Max' : ''}. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
       </p>
       <KVList
         dense
@@ -455,8 +455,9 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       />
       {balance ? (
         <Spec as="p" className="m-0 max-w-[640px]">
-          Astra credit pays for the Astra agent: Claude on Astra Cloud at Anthropic’s list price, and runs of
-          the agent hosted on Viorant. With your own key saved in Connect, none is used.
+          Astra credit pays for Claude in Astra Code, the built-in coding agent, at Anthropic’s list price.
+          Astra Agent on Astra Cloud comes with the membership and its free trial. With your own Anthropic key
+          saved in Connect, no credit is used.
         </Spec>
       ) : null}
       <div className="flex flex-wrap gap-3">

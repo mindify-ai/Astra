@@ -13,7 +13,7 @@ import type {
   State,
   TaskColumn,
 } from '@astra/client'
-import { mayDecide, maySteer, starterSeed } from '@astra/client'
+import { astraHostedEndpoint, mayDecide, maySteer, starterSeed } from '@astra/client'
 import type { Tone } from '@astra/ui'
 
 export const roleName: Record<Role, string> = {
@@ -164,7 +164,38 @@ const catalog = starterSeed.entities.filter((e): e is AgentConnection => e.kind 
  */
 export function agentCatalog(agents: State['agents']): AgentConnection[] {
   const known = new Set(catalog.map((a) => a.id))
-  return [...catalog.map((a) => agents[a.id] ?? a), ...Object.values(agents).filter((a) => !known.has(a.id))]
+  const extra = Object.values(agents)
+    .filter((a) => !known.has(a.id))
+    .map(asAstraAgent)
+  // An earlier Astra Agent row stands in for the catalog's until the workspace has the new one.
+  const earlier = extra.some((a) => a.adapter?.type === 'astraAgent')
+  return [
+    ...catalog
+      .filter((a) => !(earlier && a.id === ASTRA_CLOUD_AGENT_ID && !agents[a.id]))
+      .map((a) => asAstraAgent(agents[a.id] ?? a)),
+    ...extra,
+  ]
+}
+
+/** The catalog's Astra Agent: it runs on Astra Cloud. */
+const ASTRA_CLOUD_AGENT_ID = 'a-astra-agent'
+
+/**
+ * Workspaces made before Astra Agent moved to Astra Cloud hold its earlier row: a Viorant adapter at Astra's
+ * own agent, which wants a run key no runner node has. The runner runs it as Astra Agent, so show it as that;
+ * connecting it again saves it that way.
+ */
+function asAstraAgent(a: AgentConnection): AgentConnection {
+  if (a.adapter?.type !== 'viorant' || !astraHostedEndpoint(a.adapter.endpoint)) return a
+  const now = catalog.find((c) => c.id === ASTRA_CLOUD_AGENT_ID)
+  if (!now?.adapter) return a
+  return {
+    ...a,
+    name: a.name === 'Astra' ? now.name : a.name,
+    vendor: now.vendor,
+    transport: now.transport,
+    adapter: now.adapter,
+  }
 }
 
 const platformName: Record<string, string> = { macos: 'MACOS', linux: 'LINUX', windows: 'WINDOWS' }

@@ -15,8 +15,11 @@ export interface SshHostEntry {
   nodeId: string
 }
 
-/** Where a connection is. `idle` means not connected (and not trying). */
-export type SshState = 'idle' | 'connecting' | 'starting' | 'connected' | 'error'
+/**
+ * Where a connection is. `idle` means not connected (and not trying). `installing`: the host had no `astrad`
+ * and Astra is building it there, with what the build is doing in `detail`.
+ */
+export type SshState = 'idle' | 'connecting' | 'installing' | 'starting' | 'connected' | 'error'
 
 /** `astrad` is not installed on the host: what it runs, for the install hint. */
 export interface SshMissing {
@@ -43,6 +46,16 @@ export interface SshAddOptions {
   acceptNewHostKey?: boolean
 }
 
+/** How a host is connected. */
+export interface SshConnectOptions {
+  /**
+   * Install `astrad` on a host that has none, then connect: Astra installs Rust there when the host has none
+   * and builds `astrad` from its public source, in your home directory on the host (about ten minutes on a
+   * small machine). Without it, such a host ends in an error with `missing` set.
+   */
+  install?: boolean
+}
+
 export interface SshHost {
   /**
    * True in a local-only workspace: the desktop syncs through the one host it is connected to, so only one
@@ -56,7 +69,7 @@ export interface SshHost {
   /** Forgets a host you added (disconnecting it first). Hosts from `~/.ssh/config` stay. */
   remove(alias: string): Promise<void>
   /** Starts connecting; progress arrives through `subscribe`. */
-  connect(alias: string): Promise<void>
+  connect(alias: string, options?: SshConnectOptions): Promise<void>
   /** Closes the connection; `stopRemote` also stops `astrad` on the host. */
   disconnect(alias: string, stopRemote: boolean): Promise<void>
   /** The status of every host that is not idle. */
@@ -65,9 +78,38 @@ export interface SshHost {
   subscribe(listener: (status: SshStatus) => void): () => void
 }
 
-/** The command that installs `astrad` on a host that has none (until release builds publish binaries). */
+/** Where `astrad` is built from on a host that has none (`ASTRAD_SOURCE` in `astra-remote`). */
+export const ASTRAD_SOURCE = 'https://github.com/mindify-ai/Astra'
+
+/**
+ * The command that installs `astrad` by hand on a host that has none (until release builds publish binaries):
+ * what connecting with `install` runs for you. It fetches Rust first, so it works on a bare machine.
+ */
 export function astradInstallCommand(_missing: SshMissing | null): string {
-  return 'cargo install --locked --git https://github.com/mindify-ai/Astra astrad'
+  return `command -v cargo >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; cargo install --locked --git ${ASTRAD_SOURCE} astrad`
+}
+
+/** Whether `ssh` was refused for want of a key the host knows (its `Permission denied (publickey…)`). */
+export function sshDenied(detail: string | null | undefined): boolean {
+  return !!detail && /Permission denied/i.test(detail)
+}
+
+/**
+ * The command that puts your SSH public key on a host, to run once in a terminal: it asks for the host's
+ * password, and after it Astra can sign in with the key. `windows`: PowerShell, which has no `ssh-copy-id`.
+ * Null when `destination` is not one (`validDestination`).
+ */
+export function sshKeyCopyCommand(destination: string, windows = false): string | null {
+  const d = destination.trim()
+  if (!validDestination(d)) return null
+  // `user@host`, `host`, `user@host:port` or `[v6]:port`; ssh takes the address without its brackets.
+  const m = /^((?:[^@]+@)?)(?:\[([^\]]+)\]|([^:]+))(?::(\d{1,5}))?$/.exec(d)
+  if (!m) return null
+  const target = `${m[1]}${m[2] ?? m[3]}`
+  const p = m[4] ? `-p ${m[4]} ` : ''
+  return windows
+    ? `type $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh ${p}${target} "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`
+    : `ssh-copy-id ${p}${target}`
 }
 
 /** Checks a destination typed by hand: `user@host`, `host`, `user@host:port` or `[v6]:port`. */
@@ -110,7 +152,7 @@ export function tauriSsh(single: boolean): SshHost {
         acceptNewHostKey: options?.acceptNewHostKey ?? false,
       }),
     remove: (alias) => invoke<void>('ssh_host_remove', { alias }),
-    connect: (alias) => invoke<void>('ssh_connect', { alias }),
+    connect: (alias, options) => invoke<void>('ssh_connect', { alias, install: options?.install ?? false }),
     disconnect: (alias, stopRemote) => invoke<void>('ssh_disconnect', { alias, stopRemote }),
     statuses: () => invoke<SshStatus[]>('ssh_statuses'),
     subscribe(listener) {
@@ -130,14 +172,20 @@ export function tauriSsh(single: boolean): SshHost {
   }
 }
 
+/** Whether a mock host's name starts with `prefix`, with or without a `user@` before it. */
+const named = (alias: string, prefix: string) => alias.startsWith(prefix) || alias.includes(`@${prefix}`)
+
 /**
  * SSH hosts for tests and the demo: two hosts from `~/.ssh/config`. Connecting walks through `connecting` and
- * `starting` to `connected`; a host named `bare*` has no `astrad`, and one named `down*` cannot be reached.
+ * `starting` to `connected`; a host named `bare*` has no `astrad` (connecting with `install` builds it, and it
+ * stays installed), one named `down*` cannot be reached, and one named `locked*` refuses your key.
  */
 export class MockSshHost implements SshHost {
   private saved: string[] = []
   private status = new Map<string, SshStatus>()
   private listeners = new Set<(s: SshStatus) => void>()
+  /** Hosts `astrad` was installed on. */
+  private installed = new Set<string>()
   /** Calls made, for assertions. */
   readonly calls: string[] = []
 
@@ -174,28 +222,46 @@ export class MockSshHost implements SshHost {
     this.saved = this.saved.filter((a) => a !== alias)
   }
 
-  async connect(alias: string) {
-    this.calls.push(`connect ${alias}`)
+  async connect(alias: string, options?: SshConnectOptions) {
+    this.calls.push(`connect ${alias}${options?.install ? ' install' : ''}`)
     if (this.single)
       for (const s of this.status.values())
         if (s.alias !== alias && s.state !== 'idle')
           this.set({ alias: s.alias, state: 'idle', detail: null, missing: null })
     this.set({ alias, state: 'connecting', detail: null, missing: null })
     await this.wait()
-    if (alias.startsWith('down')) {
+    if (named(alias, 'down')) {
       this.set({ alias, state: 'error', detail: `ssh: Could not resolve hostname ${alias}`, missing: null })
+      return
+    }
+    if (named(alias, 'locked')) {
+      this.set({
+        alias,
+        state: 'error',
+        detail: `${alias}: Permission denied (publickey,password). Astra signs in with your SSH keys and agent only: add your key (\`ssh-add\`) or set IdentityFile for ${alias} in ~/.ssh/config.`,
+        missing: null,
+      })
       return
     }
     this.set({ alias, state: 'starting', detail: null, missing: null })
     await this.wait()
-    if (alias.startsWith('bare')) {
-      this.set({
-        alias,
-        state: 'error',
-        detail: `astrad is not installed on ${alias}`,
-        missing: { os: 'linux', arch: 'x86_64' },
-      })
-      return
+    if (named(alias, 'bare') && !this.installed.has(alias)) {
+      if (!options?.install) {
+        this.set({
+          alias,
+          state: 'error',
+          detail: `astrad is not installed on ${alias}`,
+          missing: { os: 'linux', arch: 'x86_64' },
+        })
+        return
+      }
+      this.set({ alias, state: 'installing', detail: null, missing: null })
+      await this.wait()
+      this.set({ alias, state: 'installing', detail: 'Compiling astrad v0.2.8', missing: null })
+      await this.wait()
+      this.installed.add(alias)
+      this.set({ alias, state: 'starting', detail: null, missing: null })
+      await this.wait()
     }
     this.set({ alias, state: 'connected', detail: null, missing: null })
   }

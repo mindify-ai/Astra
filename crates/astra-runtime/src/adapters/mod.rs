@@ -12,6 +12,7 @@ use crate::process::LogRing;
 use crate::secrets::SecretStore;
 
 pub mod acp;
+pub mod astra_agent;
 pub mod builtin;
 pub mod command;
 pub mod langgraph;
@@ -80,7 +81,8 @@ pub struct AgentContext {
     /// The workspace's MCP servers for this session, values filled in (see `crate::mcp`). Only adapters whose
     /// agents take MCP servers (ACP) use them.
     pub mcp_servers: Vec<crate::mcp::McpLaunch>,
-    /// Astra credit, for the Astra agent when the person has no key of their own. `None`: not offered here.
+    /// The relay this node is signed in to: Astra credit, for Astra Code when the person has no key of their own,
+    /// and Astra Agent on Astra Cloud. `None`: not offered here.
     pub llm_gateway: Option<Arc<dyn LlmGateway>>,
     /// The OpenCode binary the node was given (the desktop app's own copy). `None`: look on the machine.
     pub opencode_bin: Option<PathBuf>,
@@ -106,6 +108,16 @@ pub enum AdapterError {
 /// Starts agent sessions.
 pub trait AgentAdapter: Send + Sync {
     fn start(&self, ctx: AgentContext) -> Result<AgentSession, AdapterError>;
+}
+
+/// The adapter a runner node uses for an agent's configured one. Workspaces made before Astra Agent moved to
+/// Astra Cloud still hold its earlier row, a Viorant adapter at Astra's own agent, which no runner has a key
+/// for: it runs as Astra Agent. Every other adapter is used as it is.
+pub fn resolve(adapter: Adapter) -> Adapter {
+    match adapter {
+        Adapter::Viorant { ref endpoint } if viorant::astra_hosted(endpoint) => Adapter::AstraAgent,
+        other => other,
+    }
 }
 
 /// The adapter implementation for a protocol `Adapter` config.
@@ -134,6 +146,7 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
             endpoint: endpoint.clone(),
             hosts: viorant::ViorantHosts::Viorant,
         }),
+        Adapter::AstraAgent => Box::new(astra_agent::AstraAgentAdapter),
         Adapter::Builtin { provider, model } => Box::new(builtin::BuiltinAdapter {
             policy: *provider,
             model: model.clone(),

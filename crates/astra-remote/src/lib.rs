@@ -9,7 +9,8 @@
 //!   number of hosts can run at once, and they keep running when this app closes.
 //!
 //! Nothing here asks for a password: `ssh` runs with `BatchMode=yes`, using your keys, agent and config.
-//! `astrad` must already be installed on the host ([`SshStatus::missing`] says what the host runs).
+//! A host without `astrad` is an error ([`SshStatus::missing`] says what the host runs), unless the connect
+//! may install it ([`Remotes::connect_with`]): then Astra builds it there first, in your home directory.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,11 +31,11 @@ pub use desktop::{DEFAULT_DESKTOP_PORT, DesktopView, Desktops};
 pub use hosts::{
     Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
 };
-pub use script::Upstream;
+pub use script::{ASTRAD_SOURCE, Upstream};
 pub use transport::{HostRef, SystemSsh, Transport, Tunnel};
 
 use hosts::SavedHosts;
-use script::{Start, StartResult};
+use script::{InstallResult, Start, StartResult};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteError {
@@ -77,6 +78,8 @@ pub struct SshHostEntry {
 pub enum SshState {
     Idle,
     Connecting,
+    /// Building `astrad` on a host that has none; `detail` says what it is doing.
+    Installing,
     Starting,
     Connected,
     Error,
@@ -127,6 +130,10 @@ pub struct RemotesConfig {
     pub upstream: Upstream,
     /// How long to wait for the host's `astrad` to answer through the tunnel.
     pub online_timeout: Duration,
+    /// How often a host that is installing `astrad` is asked how far it is.
+    pub install_poll: Duration,
+    /// How long an install may take before Astra stops waiting for it.
+    pub install_timeout: Duration,
 }
 
 impl RemotesConfig {
@@ -143,6 +150,8 @@ impl RemotesConfig {
             me: me.into(),
             upstream,
             online_timeout: Duration::from_secs(20),
+            install_poll: Duration::from_secs(5),
+            install_timeout: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -329,8 +338,16 @@ impl Remotes {
     }
 
     /// Starts connecting `alias` (in peer mode, closing any other host first). Progress arrives through the
-    /// listener. Must be called inside a tokio runtime.
+    /// listener. Must be called inside a tokio runtime. A host without `astrad` ends in an error that says so.
     pub fn connect(&self, alias: &str) -> Result<()> {
+        self.connect_with(alias, false)
+    }
+
+    /// Like [`Remotes::connect`]. With `install`, a host without `astrad` gets it first: Astra installs Rust
+    /// there when the host has none, builds `astrad` from its public source (about ten minutes on a small
+    /// machine, reported as [`SshState::Installing`]), then connects. Everything goes into the signed-in
+    /// user's home directory; nothing runs as root.
+    pub fn connect_with(&self, alias: &str, install: bool) -> Result<()> {
         let host = self.host_ref(alias)?;
         let node_id = ssh_node_id(alias, &self.inner.config.workspace_id);
         for v in [
@@ -369,7 +386,7 @@ impl Remotes {
             .set(alias, epoch, SshStatus::new(alias, SshState::Connecting));
         let inner = self.inner.clone();
         let task = tokio::spawn(async move {
-            inner.run(host, node_id, epoch).await;
+            inner.run(host, node_id, epoch, install).await;
         });
         let mut conns = lock(&self.inner.conns);
         match conns.get_mut(alias) {
@@ -482,12 +499,12 @@ impl Inner {
 
     /// Connects and keeps the host connected: after a dropped link it retries with backoff until a newer
     /// connect or a disconnect takes over. Failing before ever connecting is an error you can act on instead.
-    async fn run(self: Arc<Self>, host: HostRef, node_id: String, epoch: u64) {
+    async fn run(self: Arc<Self>, host: HostRef, node_id: String, epoch: u64, install: bool) {
         let alias = host.alias.clone();
         let mut connected_once = false;
         let mut backoff = Duration::from_secs(2);
         loop {
-            match self.attempt(&host, &node_id, epoch).await {
+            match self.attempt(&host, &node_id, epoch, install).await {
                 Attempt::Held(why) => {
                     connected_once = true;
                     backoff = Duration::from_secs(2);
@@ -532,7 +549,64 @@ impl Inner {
         }
     }
 
-    async fn attempt(&self, host: &HostRef, node_id: &str, epoch: u64) -> Attempt {
+    /// Installs `astrad` on a host that has none and waits for it: `Ok(true)` once it is there, `Ok(false)`
+    /// when a newer connect or a disconnect took over (the host finishes the build on its own), and the reason
+    /// when it failed. Each step is a short `ssh` run, so a link that drops mid-build costs nothing.
+    async fn install(&self, host: &HostRef, epoch: u64) -> std::result::Result<bool, String> {
+        let alias = host.alias.as_str();
+        let installing = |detail: Option<String>| {
+            let mut s = SshStatus::new(alias, SshState::Installing);
+            s.detail = detail;
+            s
+        };
+        if !self.set(alias, epoch, installing(None)) {
+            return Ok(false);
+        }
+        let out = self
+            .transport
+            .run(host, &script::install_start())
+            .await
+            .map_err(|e| e.to_string())?;
+        match script::parse_install(&out) {
+            InstallResult::Installed => return Ok(true),
+            InstallResult::Failed(why) => return Err(why),
+            InstallResult::Running(_) => {}
+        }
+        let deadline = tokio::time::Instant::now() + self.config.install_timeout;
+        let mut misses = 0;
+        loop {
+            tokio::time::sleep(self.config.install_poll).await;
+            match self.transport.run(host, &script::install_poll()).await {
+                Ok(out) => {
+                    misses = 0;
+                    match script::parse_install(&out) {
+                        InstallResult::Installed => return Ok(true),
+                        InstallResult::Failed(why) => return Err(why),
+                        InstallResult::Running(line) => {
+                            if !self.set(alias, epoch, installing(line)) {
+                                return Ok(false);
+                            }
+                        }
+                    }
+                }
+                // The build runs on the host whether or not this desktop can see it: a few misses are a
+                // flaky link, not a failed install.
+                Err(e) => {
+                    misses += 1;
+                    if misses >= 5 {
+                        return Err(e.to_string());
+                    }
+                }
+            }
+            if tokio::time::Instant::now() > deadline {
+                return Err(format!(
+                    "astrad was still installing on {alias} when Astra stopped waiting. Connect again to pick it up."
+                ));
+            }
+        }
+    }
+
+    async fn attempt(&self, host: &HostRef, node_id: &str, epoch: u64, install: bool) -> Attempt {
         let alias = host.alias.as_str();
         // Reach the host first, so "can't connect" and "can't start astrad" read differently.
         match self.transport.run(host, "echo ASTRA_OK\n").await {
@@ -544,33 +618,50 @@ impl Inner {
             }
             Err(e) => return Attempt::Failed(e.to_string()),
         }
-        if !self.set(alias, epoch, SshStatus::new(alias, SshState::Starting)) {
-            return Attempt::Done;
-        }
         let script = script::start(&Start {
             node_id,
             workspace_id: &self.config.workspace_id,
             me: &self.config.me,
             upstream: &self.config.upstream,
         });
-        let out = match self.transport.run(host, &script).await {
-            Ok(out) => out,
-            Err(e) => return Attempt::Failed(e.to_string()),
-        };
-        let pairing = match script::parse_start(&out) {
-            StartResult::Missing { os, arch } => {
-                let mut s = SshStatus::new(alias, SshState::Error)
-                    .detail(format!("astrad is not installed on {alias}"));
-                s.missing = Some(SshMissing { os, arch });
-                return Attempt::Fatal(s);
-            }
-            StartResult::Failed(why) => return Attempt::Failed(why),
-            StartResult::Started => {
-                // Signed in: the host syncs with the server on its own; there is nothing to hold open.
-                self.set(alias, epoch, SshStatus::new(alias, SshState::Connected));
+        // Installing happens at most once an attempt: a host still without `astrad` afterwards is an error.
+        let mut may_install = install;
+        let pairing = loop {
+            if !self.set(alias, epoch, SshStatus::new(alias, SshState::Starting)) {
                 return Attempt::Done;
             }
-            StartResult::Paired(p) => p,
+            let out = match self.transport.run(host, &script).await {
+                Ok(out) => out,
+                Err(e) => return Attempt::Failed(e.to_string()),
+            };
+            match script::parse_start(&out) {
+                StartResult::Missing { os, arch } => {
+                    let missing = |detail: String| {
+                        let mut s = SshStatus::new(alias, SshState::Error).detail(detail);
+                        s.missing = Some(SshMissing {
+                            os: os.clone(),
+                            arch: arch.clone(),
+                        });
+                        Attempt::Fatal(s)
+                    };
+                    if !may_install {
+                        return missing(format!("astrad is not installed on {alias}"));
+                    }
+                    may_install = false;
+                    match self.install(host, epoch).await {
+                        Ok(true) => continue,
+                        Ok(false) => return Attempt::Done,
+                        Err(why) => return missing(why),
+                    }
+                }
+                StartResult::Failed(why) => return Attempt::Failed(why),
+                StartResult::Started => {
+                    // Signed in: the host syncs with the server on its own; there is nothing to hold open.
+                    self.set(alias, epoch, SshStatus::new(alias, SshState::Connected));
+                    return Attempt::Done;
+                }
+                StartResult::Paired(p) => break p,
+            }
         };
         let mut tunnel = match self.transport.forward(host, pairing.port).await {
             Ok(t) => t,

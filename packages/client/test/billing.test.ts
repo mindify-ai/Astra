@@ -174,7 +174,7 @@ describe('isMember', () => {
     expect(isMember(new MockClient({ seed: starterSeed, latency: 0 }).getState())).toBe(false)
   })
 
-  it('no longer connects the Astra agent on its own', async () => {
+  it('no longer connects Astra Code on its own', async () => {
     const client = new MockClient({ seed: demoSeed, latency: 0 })
     await new Promise((r) => setTimeout(r, 10))
     expect(client.getState().agents['a-astra']?.status).toBe('notConnected')

@@ -53,10 +53,8 @@ export interface CreditOffer {
   memberMonthlyMicros: number
   /** Each membership's monthly allowance; absent from relays before levels. */
   levels?: Record<PlanLevel, { monthlyMicros: number }>
-  /** Agents Astra hosts that the credit also pays for (`viorant`: the Astra agent on Viorant). */
-  hosted?: string[]
-  /** What one run of the hosted Viorant agent costs. */
-  viorantRunMicros?: number
+  /** Astra Agent on Astra Cloud is offered here, for Astra Members and their free trial. */
+  astraAgent?: boolean
   models: CreditModel[]
 }
 
@@ -160,12 +158,10 @@ function levels(v: unknown): CreditOffer['levels'] {
 /** An offer from the relay's JSON; nothing on offer when it is not one. */
 export function parseCreditOffer(json: unknown): CreditOffer {
   const o = (json ?? {}) as Record<string, unknown>
-  const hosted = Array.isArray(o.hosted) ? o.hosted.filter((h): h is string => typeof h === 'string') : []
+  const astraAgent = o.astraAgent === true
   if (o.enabled !== true) {
-    // The hosted agent can be on where Claude credit is not.
-    return hosted.length
-      ? { ...NO_OFFER, hosted, viorantRunMicros: Math.max(0, micros(o.viorantRunMicros)) }
-      : NO_OFFER
+    // Astra Agent can be on where Claude credit is not.
+    return astraAgent ? { ...NO_OFFER, astraAgent } : NO_OFFER
   }
   const lv = levels(o.levels)
   return {
@@ -173,7 +169,7 @@ export function parseCreditOffer(json: unknown): CreditOffer {
     grantMicros: Math.max(0, micros(o.grantMicros)),
     memberMonthlyMicros: Math.max(0, micros(o.memberMonthlyMicros)),
     ...(lv ? { levels: lv } : {}),
-    ...(hosted.length ? { hosted, viorantRunMicros: Math.max(0, micros(o.viorantRunMicros)) } : {}),
+    ...(astraAgent ? { astraAgent } : {}),
     models: models(o.models),
   }
 }

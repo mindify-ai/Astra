@@ -13,6 +13,7 @@ import {
   disconnectAgent,
   formatCommandLine,
   type Id,
+  isMember,
   missionsUsingAgent,
   parseCommandLine,
   type RunnerNode,
@@ -292,7 +293,13 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
     }
     setNote({ tone: 'working', text: checkingText(adapter, name) })
     report(
-      await connectAgent(client, agent.id, { name, adapter, nodeId, commandPolicy: policy }, agent),
+      await connectAgent(
+        client,
+        agent.id,
+        // The vendor and transport go along, so an earlier Astra Agent row is saved as it is shown.
+        { name, adapter, nodeId, commandPolicy: policy, vendor: agent.vendor, transport: agent.transport },
+        agent,
+      ),
       nodeId,
       remote ? `Connected on ${remote}` : 'Connected',
     )
@@ -340,7 +347,9 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
           <AgentStatus agent={agent} />
         </div>
         <h2 className="m-0 text-title">{agent.name}</h2>
-        <p className="m-0 text-[13px] text-ink-muted">{intro(agent, adapter.type)}</p>
+        {intro(agent, adapter.type) ? (
+          <p className="m-0 text-[13px] text-ink-muted">{intro(agent, adapter.type)}</p>
+        ) : null}
       </div>
 
       {adapter.type === 'langgraph' ? (
@@ -410,6 +419,20 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
             </Spec>
           )}
         </>
+      ) : null}
+      {adapter.type === 'astraAgent' ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-ink-muted">
+            Astra Agent runs on Astra Cloud. Mindify AI hosts it and keeps its key, so there is nothing to set
+            up. It comes with Astra Member and its free trial, for the Astra account{' '}
+            {remoteName(nodeId) ?? 'this machine'} is signed in to.
+          </p>
+          {isMember(state) ? null : (
+            <Link to="/settings" className={inlineLinkClass}>
+              Start the free trial in Settings →
+            </Link>
+          )}
+        </div>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
         <>
@@ -675,15 +698,22 @@ function checkingText(adapter: Adapter, name: string): string {
       return 'Checking the agent answers'
     case 'opencode':
       return 'Checking OpenCode and how it is paid for'
+    case 'astraAgent':
+      return 'Asking Astra Cloud whether Astra Agent is yours to run'
     default:
       return 'Checking'
   }
 }
 
+/** Where an agent sits in the list to add from: Astra Code, then Astra Agent, then the rest as they come. */
+function firstness(agent: AgentConnection): number {
+  return agent.id === BUILTIN_AGENT_ID ? 2 : agent.adapter?.type === 'astraAgent' ? 1 : 0
+}
+
 /** "CODING AGENT · ANTHROPIC". */
 function kindLabel(agent: AgentConnection): string {
   const kind =
-    agent.id === BUILTIN_AGENT_ID || agent.category === 'local'
+    agent.id === BUILTIN_AGENT_ID || agent.category === 'local' || agent.adapter?.type === 'astraAgent'
       ? 'BUILT IN'
       : agent.category === 'codingAgent'
         ? 'CODING AGENT'
@@ -697,7 +727,10 @@ function kindLabel(agent: AgentConnection): string {
 function intro(agent: AgentConnection, type: Adapter['type']): string {
   switch (type) {
     case 'opencode':
-      return 'Astra’s own agent. Pick a model and connect: it runs on Astra credit, or your own Anthropic key.'
+      return 'Astra’s own coding agent. Pick a model and connect: it runs on Astra credit, or your own Anthropic key.'
+    case 'astraAgent':
+      // The form says it all: nothing to set up.
+      return ''
     case 'viorant':
       return 'A hosted agent. Give its endpoint and run key, then connect.'
     case 'langgraph':
@@ -714,7 +747,7 @@ function intro(agent: AgentConnection, type: Adapter['type']): string {
 
 /**
  * 3 · Agents. One tab at a time: the agents themselves (yours first, then a searchable list to add from, with the
- * built-in Astra agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the
+ * built-in Astra Code and Astra Agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the
  * list; only what connecting needs is shown, the rest is under MORE OPTIONS.
  */
 export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
@@ -739,8 +772,8 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
     .filter((a) => !isSetUp(a))
     .filter((a) => kind === 'all' || a.category === kind)
     .filter((a) => !words || [a.name, a.vendor, a.transport].some((t) => t.toLowerCase().includes(words)))
-    // The built-in agent first: it needs no key.
-    .sort((a, b) => Number(b.id === BUILTIN_AGENT_ID) - Number(a.id === BUILTIN_AGENT_ID))
+    // Astra's own agents first: they need no key.
+    .sort((a, b) => firstness(b) - firstness(a))
   const custom = agents.find((a) => a.id === 'a-custom')
 
   return (
@@ -790,7 +823,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
                   </ul>
                 ) : (
                   <p className="m-0 border-t border-line px-3 pt-3 text-ink-muted">
-                    No agent yet. The Astra agent below needs no key: pick it and connect.
+                    No agent yet. Astra Code and Astra Agent below need no key: pick one and connect.
                   </p>
                 )}
               </section>

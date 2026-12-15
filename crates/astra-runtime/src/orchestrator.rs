@@ -1167,7 +1167,8 @@ impl Orchestrator {
     async fn check_agent(&self, agent_id: &str, connect: bool) -> CmdResult {
         let agent = read(self.host(), |s| s.agents.get(agent_id).cloned())
             .ok_or_else(|| format!("unknown agent {agent_id}"))?;
-        let check: Result<(), String> = match &agent.adapter {
+        let adapter = agent.adapter.clone().map(adapters::resolve);
+        let check: Result<(), String> = match &adapter {
             None => Err("no adapter configured".into()),
             Some(Adapter::Acp { command, args }) => {
                 match crate::process::resolve_program(command, args) {
@@ -1197,22 +1198,11 @@ impl Orchestrator {
                     .secrets
                     .get(crate::secrets::names::VIORANT_RUN_KEY)
                     .is_some_and(|k| !k.trim().is_empty());
-                let hosted = match (&self.inner.config.llm_gateway, has_key) {
-                    // No run key, but signed in to Astra: the relay runs Astra's hosted agent on credit, if it
-                    // hosts one. Whether it hosts this endpoint is the relay's to say at the first run.
-                    (Some(gateway), false) => Some(gateway.check_hosted_viorant().await),
-                    _ => None,
-                };
-                if let Some(check) = hosted {
-                    check
-                } else if !has_key {
+                if !has_key {
                     let id = self.host().node_id();
                     let name = read(self.host(), |s| s.nodes.get(&id).map(|n| n.name.clone()))
                         .unwrap_or(id);
-                    Err(format!(
-                        "No Viorant run key on {name}. Sign in to Astra to run the hosted Astra agent on your \
-                         credit, or add a run key in Connect."
-                    ))
+                    Err(format!("No Viorant run key on {name}. Add it in Connect."))
                 } else {
                     // The same allowlist as a run: the endpoint is editable by any member, so never let it
                     // point this node's requests elsewhere. Never call `/run` here: that would start (and bill)
@@ -1230,6 +1220,11 @@ impl Orchestrator {
                     }
                 }
             }
+            // Astra Agent runs on the relay: ask it, without starting a run.
+            Some(Adapter::AstraAgent) => match self.inner.config.llm_gateway.as_deref() {
+                Some(gateway) => gateway.agent_check().await,
+                None => Err(crate::gateway::AGENT_SIGN_IN.to_string()),
+            },
             Some(Adapter::Builtin { provider, model }) => {
                 let b = adapters::builtin::BuiltinAdapter {
                     policy: *provider,
@@ -1447,6 +1442,7 @@ impl Orchestrator {
         let (agent_id, policy) = (agent.id, agent.command_policy);
         let adapter = agent
             .adapter
+            .map(adapters::resolve)
             .ok_or_else(|| format!("agent {agent_id} has no adapter configured"))?;
         let approver = Arc::new(MissionApprover {
             orch: self.clone(),
@@ -2895,7 +2891,7 @@ fn disconnected_message(agent: &str) -> String {
 /// A side session for this agent, or `None` when it has no adapter or is built in (the model answers then).
 fn side_snapshot(s: &State, mission: &Mission, ma: &MissionAgent) -> Option<SideSnapshot> {
     let agent = s.agents.get(&ma.agent_id)?;
-    let adapter = agent.adapter.clone()?;
+    let adapter = adapters::resolve(agent.adapter.clone()?);
     // A disconnected agent is never started, not even to answer on the side.
     if matches!(adapter, Adapter::Builtin { .. }) || agent.status == AgentStatus::NotConnected {
         return None;

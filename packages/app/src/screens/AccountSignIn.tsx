@@ -50,7 +50,7 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
       server={{ value: server, onChange: setServer, valid: auth !== null }}
       lead={
         trialDays > 0
-          ? `Sign up with your Astra account and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: the Astra agent works on your code at once, on Astra Cloud or hosted on Viorant${offer ? `, with ${offerWords(offer)}` : ''}, and this workspace syncs with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
+          ? `Sign up with your Astra account and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra’s own agents work on your code at once, Astra Code and Astra Agent on Astra Cloud${offer ? `, with ${offerWords(offer)}` : ''}, and this workspace syncs with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
           : offer
             ? `Sign in with your Astra account. It is free, and comes with ${offerWords(offer)} for the built-in agent: no card. Astra Members also sync this workspace with their team, the web app and their phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
             : 'Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.'

@@ -1,4 +1,5 @@
 export * from './actions'
+export * from './agentReply'
 export * from './agentSecrets'
 export * from './auth'
 export { fromBase64, toBase64 } from './base64'
@@ -45,14 +46,18 @@ export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export * from './skills'
 export {
+  ASTRAD_SOURCE,
   astradInstallCommand,
   MockSshHost,
   type SshAddOptions,
+  type SshConnectOptions,
   type SshHost,
   type SshHostEntry,
   type SshMissing,
   type SshState,
   type SshStatus,
+  sshDenied,
+  sshKeyCopyCommand,
   sshNodeId,
   tauriSsh,
   validDestination,

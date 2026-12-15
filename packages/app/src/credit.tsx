@@ -39,8 +39,8 @@ export interface CreditState {
   offer: CreditOffer | null
   /** The memberships the sync server sells and its trial; null until it has answered, and where it sells none. */
   members: MemberOffer | null
-  /** The agents the sync server hosts on Astra credit (`viorant`), even where it gives no Claude credit. */
-  hosted: readonly string[]
+  /** The sync server offers Astra Agent on Astra Cloud, even where it gives no Claude credit. */
+  astraAgent: boolean
   /** An Anthropic key of your own is saved on this machine: the built-in agent uses it, not credit. */
   ownKey: boolean
   /** Reads the balance and the saved key again (after saving a key, after a mission). */
@@ -52,7 +52,7 @@ const none: CreditState = {
   error: null,
   offer: null,
   members: null,
-  hosted: [],
+  astraAgent: false,
   ownKey: false,
   refresh: () => {},
 }
@@ -84,7 +84,7 @@ export function CreditProvider({
   const [error, setError] = useState<CreditError | null>(null)
   const [offer, setOffer] = useState<CreditOffer | null>(null)
   const [members, setMembers] = useState<MemberOffer | null>(null)
-  const [hosted, setHosted] = useState<readonly string[]>([])
+  const [astraAgent, setAstraAgent] = useState(false)
   const [ownKey, setOwnKey] = useState(false)
   const readBalance = credit?.balance
   const readOffer = credit?.offer
@@ -133,7 +133,7 @@ export function CreditProvider({
   useEffect(() => {
     if (!readOffer) {
       setOffer(null)
-      setHosted([])
+      setAstraAgent(false)
       return
     }
     let live = true
@@ -141,7 +141,7 @@ export function CreditProvider({
       (o) => {
         if (!live) return
         setOffer(o.enabled ? o : null)
-        setHosted(o.hosted ?? [])
+        setAstraAgent(o.astraAgent === true)
       },
       () => {},
     )
@@ -181,8 +181,8 @@ export function CreditProvider({
   }, [working, readBalance, refresh])
 
   const value = useMemo<CreditState>(
-    () => ({ balance, error, offer, members, hosted, ownKey, refresh }),
-    [balance, error, offer, members, hosted, ownKey, refresh],
+    () => ({ balance, error, offer, members, astraAgent, ownKey, refresh }),
+    [balance, error, offer, members, astraAgent, ownKey, refresh],
   )
   return <CreditContext.Provider value={value}>{children}</CreditContext.Provider>
 }

@@ -116,13 +116,13 @@ describe('disconnecting an agent from Astra', () => {
   })
 })
 
-describe('the Astra agent on OpenCode', () => {
+describe('Astra Code on OpenCode', () => {
   it('is the first agent of both catalogs, and the local one keeps its own name', () => {
     for (const file of [starter, seed] as SeedFile[]) {
       const agents = file.entities.filter((e) => e.kind === 'agent')
       expect(agents[0]).toMatchObject({
         id: 'a-astra-code',
-        name: 'Astra agent',
+        name: 'Astra Code',
         category: 'codingAgent',
         adapter: { type: 'opencode', model: null },
         status: 'notConnected',

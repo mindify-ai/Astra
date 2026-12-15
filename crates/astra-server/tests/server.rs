@@ -2787,7 +2787,6 @@ async fn credit_scenario(config: ServerConfig, anthropic: &wiremock::MockServer)
                 {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "default": false},
                 {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "default": false},
             ],
-            "hosted": [],
         })
     );
 
@@ -3094,9 +3093,8 @@ async fn credit_without_a_provider_key_is_not_configured() {
     assert_eq!(
         offer,
         json!({
-            "enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": [],
+            "enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": [], "astraAgent": false,
             "levels": {"sync": {"monthlyMicros": 0}, "pro": {"monthlyMicros": 0}, "max": {"monthlyMicros": 0}},
-            "hosted": [], "viorantRunMicros": 0,
         })
     );
     assert_eq!(
@@ -3141,6 +3139,238 @@ async fn a_refused_relay_key_is_not_shown_to_the_caller() {
     let _ = s.shutdown.send(true);
 }
 
+// ------------------------------------------------------------------------------- Astra Agent on Astra Cloud
+
+const VIORANT_KEY: &str = "vio-relay-run-key-0000";
+
+fn agent_config(viorant: &str) -> ServerConfig {
+    ServerConfig {
+        agent: astra_server::agent::AgentConfig {
+            run_key: Some(VIORANT_KEY.into()),
+            endpoint: viorant.into(),
+            daily_runs: None,
+        },
+        ..dev_config()
+    }
+}
+
+async fn agent_run(s: &Server, token: Option<&str>, body: Value) -> (u16, Value) {
+    post(s, "/v1/agent/run", token, body).await
+}
+
+async fn agent_get(s: &Server, token: Option<&str>) -> (u16, Value) {
+    let mut req = reqwest::Client::new().get(format!("{}/v1/agent", s.http));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req.send().await.expect("send");
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// The relay runs Astra Agent with its own key, at its own endpoint, for whoever is signed in; a request
+/// carries only the task.
+#[tokio::test]
+async fn astra_agent_runs_on_the_relays_key() {
+    use wiremock::matchers::{body_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let viorant = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/run"))
+        .and(header(
+            "authorization",
+            format!("Bearer {VIORANT_KEY}").as_str(),
+        ))
+        .and(body_json(json!({"task": "Benchmark dynamic routing"})))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"outputs": {"result": "12% faster"}})),
+        )
+        .expect(1)
+        .mount(&viorant)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/run"))
+        .and(body_json(json!({"task": "fail"})))
+        .respond_with(ResponseTemplate::new(500).set_body_string(format!("bad key {VIORANT_KEY}")))
+        .mount(&viorant)
+        .await;
+    let s = start(agent_config(&viorant.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+
+    // Anyone can see that it is offered; nothing says where it runs.
+    let offer: Value = reqwest::Client::new()
+        .get(format!("{}/v1/credit/offer", s.http))
+        .send()
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["astraAgent"], true);
+    assert!(!offer.to_string().contains(&viorant.uri()));
+
+    assert_eq!(
+        agent_get(&s, None).await,
+        (401, json!({"error": "unauthorized"}))
+    );
+    assert_eq!(
+        agent_get(&s, Some(session)).await,
+        (200, json!({"enabled": true}))
+    );
+    assert_eq!(
+        agent_run(&s, None, json!({"task": "x"})).await,
+        (401, json!({"error": "unauthorized"}))
+    );
+    for bad in [
+        json!({}),
+        json!({"task": ""}),
+        json!({"task": "   "}),
+        json!({"task": 3}),
+    ] {
+        assert_eq!(
+            agent_run(&s, Some(session), bad).await,
+            (400, json!({"error": "badRequest"}))
+        );
+    }
+    let long = "x".repeat(astra_server::agent::MAX_TASK_BYTES + 1);
+    assert_eq!(
+        agent_run(&s, Some(session), json!({"task": long})).await.0,
+        400
+    );
+
+    // A run: the agent's reply comes back as it was. An endpoint in the request changes nothing.
+    assert_eq!(
+        agent_run(
+            &s,
+            Some(session),
+            json!({"task": "Benchmark dynamic routing", "endpoint": "https://evil.example"})
+        )
+        .await,
+        (200, json!({"outputs": {"result": "12% faster"}}))
+    );
+    // The agent's error is passed on, without the key.
+    let (status, body) = agent_run(&s, Some(session), json!({"task": "fail"})).await;
+    assert_eq!(status, 502);
+    assert_eq!(body["error"], "upstream");
+    assert_eq!(body["status"], 500);
+    assert_eq!(body["detail"], "bad key ***");
+    assert!(!body.to_string().contains(VIORANT_KEY));
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn astra_agent_without_a_run_key_is_not_configured() {
+    let s = start(dev_config()).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    assert_eq!(
+        agent_get(&s, Some(session)).await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    assert_eq!(
+        agent_run(&s, Some(session), json!({"task": "go"})).await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn astra_agent_caps_the_days_runs() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let viorant = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "ok"})))
+        .mount(&viorant)
+        .await;
+    let mut config = agent_config(&viorant.uri());
+    config.agent.daily_runs = Some(1);
+    let s = start(config).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    assert_eq!(
+        agent_run(&s, Some(session), json!({"task": "one"})).await.0,
+        200
+    );
+    assert_eq!(
+        agent_run(&s, Some(session), json!({"task": "two"})).await,
+        (429, json!({"error": "dailyLimit"}))
+    );
+    let _ = s.shutdown.send(true);
+}
+
+/// Where the relay sells Astra Member, Astra Agent comes with it, the free trial included.
+#[tokio::test]
+async fn astra_agent_is_for_members_and_the_trial() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let viorant = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "ok"})))
+        .mount(&viorant)
+        .await;
+    let stripe = MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
+    let s = start(ServerConfig {
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            // No sign-up trial here, so the person starts without a membership; that trial has its own test.
+            trial_days: 0,
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        ..agent_config(&viorant.uri())
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+
+    assert_eq!(
+        agent_get(&s, Some(&token)).await,
+        (403, json!({"error": "proRequired"}))
+    );
+    assert_eq!(
+        agent_run(&s, Some(&token), json!({"task": "go"})).await,
+        (403, json!({"error": "proRequired"}))
+    );
+
+    // The free trial starts.
+    let created = chrono::Utc::now().timestamp();
+    let event = json!({
+        "id": format!("evt_{created}"), "type": "customer.subscription.updated", "created": created,
+        "data": {"object": {
+            "id": "sub_1", "object": "subscription", "customer": "cus_1", "status": "trialing",
+            "cancel_at_period_end": false, "cancel_at": null,
+            "metadata": {"astra_person": "p-dev-mark"},
+            "items": {"data": [{"price": {"id": "price_pro"}, "current_period_end": 1_798_761_600}]}
+        }}
+    });
+    let body = event.to_string();
+    let sig = astra_server::billing::sign("whsec_test", body.as_bytes(), created);
+    let r = http
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .header("stripe-signature", sig)
+        .header("content-type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .expect("webhook");
+    assert!(r.status().is_success(), "{}", r.status());
+
+    assert_eq!(
+        agent_get(&s, Some(&token)).await,
+        (200, json!({"enabled": true}))
+    );
+    assert_eq!(
+        agent_run(&s, Some(&token), json!({"task": "go"})).await,
+        (200, json!({"output": "ok"}))
+    );
+    let _ = s.shutdown.send(true);
+}
+
 /// A Stripe subscription at `price`, tagged with its person as Checkout tags it.
 fn priced_subscription(id: &str, person: &str, price: &str, period_end: i64) -> Value {
     json!({
@@ -3177,7 +3407,8 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
             api_base: "http://127.0.0.1:9".into(),
             ..Default::default()
         },
-        ..dev_config()
+        // Astra Agent on Astra Cloud: the check below never starts a run, so nothing listens here.
+        ..agent_config("http://127.0.0.1:9")
     })
     .await;
 
@@ -3201,7 +3432,6 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     assert_eq!(credit_offer["levels"]["sync"]["monthlyMicros"], 5_000_000);
     assert_eq!(credit_offer["levels"]["pro"]["monthlyMicros"], 15_000_000);
     assert_eq!(credit_offer["levels"]["max"]["monthlyMicros"], 90_000_000);
-    assert_eq!(credit_offer["hosted"], json!([]));
 
     // Signing up: the trial starts, and its plan is in the workspace.
     let session = dev_session(&s, "Mark").await;
@@ -3235,6 +3465,11 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     assert_eq!(status, 200, "{credit}");
     assert_eq!(credit["member"], Value::Null);
     assert_eq!(credit["balanceMicros"], 5_000_000);
+    // Astra Agent comes with the trial.
+    assert_eq!(
+        agent_get(&s, Some(&token)).await,
+        (200, json!({"enabled": true}))
+    );
 
     // Signing in again does not start a second trial.
     dev_session(&s, "Mark").await;
@@ -3347,107 +3582,5 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     dev_session(&s, "Lin").await;
     let (frame, _) = hello_outcome(&s, "ws-dev", &lin_token).await;
     assert_eq!(frame["message"], "proRequired");
-    let _ = s.shutdown.send(true);
-}
-
-/// The Astra agent Astra hosts on Viorant runs on Astra credit with Astra's run key, which never leaves the
-/// relay; another Viorant agent is not hosted, and a run that fails costs nothing.
-#[tokio::test]
-async fn the_hosted_viorant_agent_runs_on_credit() {
-    use wiremock::matchers::{body_json, header, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    let viorant = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/run"))
-        .and(header("authorization", "Bearer vrk_astra"))
-        .and(body_json(json!({"task": "Fix the build"})))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output": "Fixed."})))
-        .expect(1)
-        .mount(&viorant)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/run"))
-        .and(body_json(json!({"task": "Break"})))
-        .respond_with(ResponseTemplate::new(500).set_body_string("boom vrk_astra"))
-        .mount(&viorant)
-        .await;
-    let endpoint = viorant.uri();
-    let s = start(ServerConfig {
-        llm: astra_server::llm::LlmConfig {
-            viorant_endpoint: Some(endpoint.clone()),
-            viorant_run_key: Some("vrk_astra".into()),
-            viorant_run_micros: 50_000,
-            viorant_loopback: true,
-            ..Default::default()
-        },
-        ..dev_config()
-    })
-    .await;
-    let offer: Value = reqwest::get(format!("{}/v1/credit/offer", s.http))
-        .await
-        .expect("send")
-        .json()
-        .await
-        .expect("json");
-    assert_eq!(offer["hosted"], json!(["viorant"]));
-    assert_eq!(offer["viorantRunMicros"], 50_000);
-
-    let session = dev_session(&s, "Mark").await;
-    let gateway = gateway_token(&s, session["token"].as_str().expect("token")).await;
-    let run = |token: &str, endpoint: &str, task: &str| {
-        reqwest::Client::new()
-            .post(format!("{}/v1/agents/viorant/run", s.http))
-            .bearer_auth(token)
-            .json(&json!({"endpoint": endpoint, "task": task}))
-            .send()
-    };
-    // A session is not a gateway token.
-    let r = run(
-        session["token"].as_str().expect("token"),
-        &endpoint,
-        "Fix the build",
-    )
-    .await
-    .expect("send");
-    assert_eq!(r.status(), 401);
-    // Another Viorant agent needs its own run key.
-    let r = run(
-        &gateway,
-        "https://agent-other.agents.viorant.io",
-        "Fix the build",
-    )
-    .await
-    .expect("send");
-    assert_eq!(r.status(), 404);
-    // A failed run is passed on as a provider error, costs nothing and never shows the key.
-    let r = run(&gateway, &endpoint, "Break").await.expect("send");
-    assert_eq!(r.status(), 502);
-    assert!(!r.text().await.expect("text").contains("vrk_astra"));
-    let (_, credit) = credit_of(&s, session["token"].as_str().expect("token")).await;
-    // No Anthropic key: the balance is still there for the hosted agent, with no Claude models on offer.
-    assert_eq!(credit["models"], json!([]));
-    assert_eq!(credit["hosted"], json!(["viorant"]));
-    let account = s
-        .state
-        .credit
-        .account("p-dev-mark", 0)
-        .await
-        .expect("account");
-    assert_eq!(account.used, 0);
-    // A run: Viorant's reply, and the flat price from the grant.
-    let r = run(&gateway, &format!("{endpoint}/"), "Fix the build")
-        .await
-        .expect("send");
-    assert_eq!(r.status(), 200);
-    let reply: Value = r.json().await.expect("json");
-    assert_eq!(reply, json!({"output": "Fixed."}));
-    let account = s
-        .state
-        .credit
-        .account("p-dev-mark", 0)
-        .await
-        .expect("account");
-    assert_eq!(account.used, 50_000);
     let _ = s.shutdown.send(true);
 }

@@ -28,6 +28,7 @@ import {
   parseGpuEnv,
   parseGpuPorts,
   runnerNodes,
+  sshDenied,
   sshNodeId,
   suggestGpuName,
   validGpuName,
@@ -65,6 +66,7 @@ import {
   useGpu,
 } from '../shared/gpu'
 import { sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
+import { CreateSshKey, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
@@ -182,6 +184,17 @@ function ProviderPanel({
               onClick={() => host.openUrl?.(info.keyUrl)}
             >
               Open
+            </Button>
+          ) : null}
+          {host.openUrl && info.docsUrl ? (
+            <Button
+              variant="text"
+              size="sm"
+              aria-label={`Open the ${info.name} guide to renting a machine`}
+              title={info.docsUrl}
+              onClick={() => host.openUrl?.(info.docsUrl ?? info.keyUrl)}
+            >
+              {info.name} docs
             </Button>
           ) : null}
         </div>
@@ -801,7 +814,9 @@ function Configure({
         source: query.source,
         units: count,
         extraId,
-        runtime: offer.runtimes.length > 1 ? runtime : null,
+        // Glows.AI is always told: a machine that only runs as a VM is refused when launched as the default
+        // container. Lambda and Google Cloud have the one way to run, so they are not asked.
+        runtime: offer.runtimes.length > (offer.provider === 'glows' ? 0 : 1) ? runtime : null,
         command: command.trim() || null,
         env: env.env,
         httpPorts: ports.ports,
@@ -1257,8 +1272,8 @@ function InstanceRow({ gpu, instance }: { gpu: GpuApi; instance: GpuInstance }) 
               size="sm"
               disabled={!!ssh.busy[dest]}
               aria-label={`Attach ${n}`}
-              title="Connect over SSH and start astrad, so agents can run on it"
-              onClick={() => ssh.addAndConnect(dest, { acceptNewHostKey: true })}
+              title="Connect over SSH, install astrad there if it is missing, and start it, so agents can run on it"
+              onClick={() => ssh.addAndConnect(dest, { acceptNewHostKey: true, install: true })}
             >
               {link?.state === 'error' ? 'Retry attach' : 'Attach'}
             </Button>
@@ -1304,7 +1319,16 @@ function InstanceRow({ gpu, instance }: { gpu: GpuApi; instance: GpuInstance }) 
           </Link>
         </div>
       ) : null}
+      {link?.state === 'installing' ? (
+        <p className="m-0 text-ink-muted">
+          Installing astrad on the machine, which it needs to run agents. It builds there, which takes about
+          ten minutes the first time{link.detail ? `: ${link.detail}` : '.'}
+        </p>
+      ) : null}
       {link?.state === 'error' && link.detail ? <p className="m-0 text-danger">{link.detail}</p> : null}
+      {link?.state === 'error' && dest && sshDenied(link.detail) ? (
+        <SshDeniedHelp destination={dest} provider={instance.provider} />
+      ) : null}
       {confirming ? (
         <fieldset
           aria-label={`Terminate ${n}`}
@@ -1404,6 +1428,29 @@ function NodesOnly() {
   )
 }
 
+/**
+ * Shown while this computer has no SSH key: without one a provider has nothing to put on the machine, and
+ * Astra could not sign in to what you rent.
+ */
+function KeyNotice() {
+  const gpu = useGpu()
+  if (gpu?.sshKey.kind !== 'ready' || gpu.sshKey.value !== null) return null
+  return (
+    <section
+      aria-labelledby="gpu-ssh-key"
+      className="flex max-w-[720px] flex-col gap-2 border border-line bg-surface-raised p-4"
+    >
+      <Eyebrow as="h2" id="gpu-ssh-key">
+        SSH key needed
+      </Eyebrow>
+      <CreateSshKey>
+        This computer has no SSH key. A provider puts your key on each machine you rent, and Astra signs in
+        with it, never a password. Create one before you rent, or the machine cannot be attached.
+      </CreateSshKey>
+    </section>
+  )
+}
+
 function Intro({ children }: { children?: ReactNode }) {
   return (
     <div className="flex max-w-[640px] flex-col gap-2">
@@ -1412,8 +1459,8 @@ function Intro({ children }: { children?: ReactNode }) {
       <p className="m-0 text-ink-muted">
         Rent a machine from Lambda, Google Cloud or Glows.AI: compare models, regions and prices, choose the
         image it boots, how many units, extra resources and what it runs at start. Once it is running, attach
-        it: Astra connects over SSH, starts astrad there, and the machine shows under Runs on when you set up
-        an agent.
+        it: Astra connects over SSH, installs astrad there if the machine has none, starts it, and the machine
+        shows under Runs on when you set up an agent.
       </p>
       {children}
     </div>
@@ -1472,6 +1519,7 @@ export function Gpu() {
                 </ul>
               ) : null}
             </section>
+            <KeyNotice />
             {gpu.providers.kind === 'ready' ? <Instances gpu={gpu} ready={ready} /> : null}
             {selected ? <Offers key={selected} gpu={gpu} provider={selected} /> : null}
           </>

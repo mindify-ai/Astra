@@ -29,6 +29,13 @@ export interface GpuProviderInfo {
   images: boolean
   /** Whether a launch takes a start command, environment variables and HTTP ports. */
   startup: boolean
+  /** The provider's own guide to renting a machine, for someone new to it; null where Astra links none. */
+  docsUrl: string | null
+  /**
+   * The provider's page on reaching a machine: where it shows the SSH command and password, for a machine
+   * that was rented without your SSH key. Null where every machine is rented with the key.
+   */
+  accessDocsUrl: string | null
 }
 
 export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
@@ -40,6 +47,8 @@ export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
     kinds: ['gpu'],
     images: false,
     startup: false,
+    docsUrl: null,
+    accessDocsUrl: null,
   },
   gcp: {
     name: 'Google Cloud',
@@ -50,6 +59,8 @@ export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
     kinds: ['gpu'],
     images: false,
     startup: false,
+    docsUrl: null,
+    accessDocsUrl: null,
   },
   glows: {
     name: 'Glows.AI',
@@ -60,6 +71,8 @@ export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
     kinds: ['gpu', 'vgpu', 'npu', 'cpu'],
     images: true,
     startup: true,
+    docsUrl: 'https://docs.glows.ai/docs/create-new',
+    accessDocsUrl: 'https://docs.glows.ai/docs/my-instance',
   },
 }
 
@@ -284,6 +297,16 @@ export interface GpuHost {
   openDesktop(target: DesktopTarget): Promise<DesktopView>
   /** Closes a forward `openDesktop` opened. */
   closeDesktop(id: string): Promise<void>
+  /**
+   * Where your SSH public key is (`~/.ssh/id_ed25519.pub`), or null when this computer has none. A provider
+   * puts it on each machine Astra rents; without one, `ssh` cannot sign in to the machine.
+   */
+  sshKey(): Promise<string | null>
+  /**
+   * Creates an SSH key (`~/.ssh/id_ed25519`, no passphrase) when this computer has none, and resolves with
+   * where its public half is. A key that is already there is never replaced.
+   */
+  createSshKey(): Promise<string>
 }
 
 /** Where a streamed desktop listens: the Selkies default, and the Astra game-dev image's. */
@@ -505,6 +528,8 @@ export const tauriGpu: GpuHost = (() => {
     terminate: (provider, id) => invoke<void>('gpu_terminate', { provider, id }),
     openDesktop: (target) => invoke<DesktopView>('desktop_open', { ...target }),
     closeDesktop: (id) => invoke<void>('desktop_close', { id }),
+    sshKey: () => invoke<string | null>('gpu_ssh_key'),
+    createSshKey: () => invoke<string>('gpu_ssh_key_create'),
   }
 })()
 
@@ -710,6 +735,8 @@ export class MockGpuHost implements GpuHost {
   private published = new Map<string, number[]>()
   /** Port forwards the viewer has open, by id. */
   readonly desktops = new Set<string>()
+  /** Where this computer's SSH public key is; set it to null for a computer that has none yet. */
+  key: string | null = '~/.ssh/id_ed25519.pub'
   private imageList: GpuImage[] = demoImages.map((i) => ({ ...i }))
   private next = 1
 
@@ -883,6 +910,10 @@ export class MockGpuHost implements GpuHost {
     this.calls.push(`desktop ${target.destination} ${target.port}${target.rented ? ' rented' : ''}`)
     if (target.destination.includes('fail'))
       throw new Error(`ssh: connect to host ${target.destination}: Connection timed out`)
+    if (target.destination.includes('locked'))
+      throw new Error(
+        `the tunnel to ${target.destination} closed (exit status: 255): ${target.destination}: Permission denied (publickey,password). Astra signs in with your SSH keys and agent only: add your key (\`ssh-add\`) or set IdentityFile for ${target.destination} in ~/.ssh/config.`,
+      )
     const id = `${target.destination}|${target.port}`
     this.desktops.add(id)
     return { id, url: 'about:blank', localPort: 0, ready: !target.destination.includes('slow') }
@@ -891,5 +922,15 @@ export class MockGpuHost implements GpuHost {
   async closeDesktop(id: string) {
     this.calls.push(`close desktop ${id}`)
     this.desktops.delete(id)
+  }
+
+  async sshKey() {
+    return this.key
+  }
+
+  async createSshKey() {
+    this.calls.push('create ssh key')
+    this.key ??= '~/.ssh/id_ed25519.pub'
+    return this.key
   }
 }

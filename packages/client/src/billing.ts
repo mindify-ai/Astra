@@ -6,8 +6,8 @@ import type { Plan, PlanLevel } from './types'
 /**
  * Astra Member, as shown in the apps. Every membership includes syncing through the sync server, remote access to
  * your computers and monitoring their agents from anywhere; the relay enforces each (`proRequired`). Each also adds
- * Astra credit every month for the Astra agent, on Astra Cloud and hosted on Viorant: a little with Sync, more with
- * Pro and Max.
+ * Astra Agent on Astra Cloud, and Astra credit every month for Astra Code: a little with Sync, more with Pro and
+ * Max.
  * Stripe's prices (`STRIPE_PRO_PRICE_ID` for Sync, `STRIPE_MEMBER_PRO_PRICE_ID`, `STRIPE_MEMBER_MAX_PRICE_ID` on
  * the relay) are what is charged; the wire names (`pro`, `alreadyPro`, `proRequired`) predate the name.
  */
@@ -39,7 +39,7 @@ export interface MemberLevel {
   usd: number
   /** One sentence: who it is for. */
   pitch: string
-  /** Astra credit each month for the Astra agent, in US dollars (the relay's settings decide the real amount). */
+  /** Astra credit each month for Astra Code, in US dollars (the relay's settings decide the real amount). */
   monthlyCreditUsd: number
   /** What it adds to the plan below it. */
   adds: string[]
@@ -54,19 +54,20 @@ export const MEMBER_LEVELS: readonly MemberLevel[] = [
     usd: 10,
     pitch: 'Your workspace everywhere: sync, remote access and monitoring.',
     monthlyCreditUsd: 5,
-    adds: [...ASTRA_MEMBER.includes, 'A little Astra credit each month for the Astra agent'],
+    adds: [
+      ...ASTRA_MEMBER.includes,
+      'Astra Agent on Astra Cloud, without keys of your own',
+      'A little Astra credit each month for Astra Code',
+    ],
   },
   {
     level: 'pro',
     name: 'Pro',
     price: '$20',
     usd: 20,
-    pitch: 'Everything in Sync, and the Astra agent for everyday work on your code.',
+    pitch: 'Everything in Sync, with room for everyday work on your code.',
     monthlyCreditUsd: 15,
-    adds: [
-      'The Astra agent on Astra Cloud and hosted on Viorant, without keys of your own',
-      'Three times the Astra credit of Sync each month',
-    ],
+    adds: ['Three times the Astra credit of Sync each month'],
   },
   {
     level: 'max',

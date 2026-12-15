@@ -80,6 +80,13 @@ export interface GpuApi {
   openDesktop: (target: DesktopTarget) => Promise<DesktopView>
   /** Closes a forward `openDesktop` opened. */
   closeDesktop: (id: string) => Promise<void>
+  /**
+   * Where this computer's SSH public key is, or null when it has none: then a rented machine cannot be signed
+   * in to, and the screens offer to create one.
+   */
+  sshKey: Load<string | null>
+  /** Creates an SSH key when this computer has none. Rejects with the shell's message. */
+  createSshKey: () => Promise<void>
 }
 
 const GpuContext = createContext<GpuApi | null>(null)
@@ -121,6 +128,7 @@ export function GpuProviderContext({
   const queriesRef = useRef(queries)
   queriesRef.current = queries
   const [instances, setInstances] = useState<Partial<Record<GpuProvider, Load<GpuInstance[]>>>>({})
+  const [sshKey, setSshKey] = useState<Load<string | null>>(IDLE)
   /** The host the lists were loaded for; a different one (tests, a restart) loads again. */
   const activeFor = useRef<GpuHost | null>(null)
 
@@ -148,6 +156,11 @@ export function GpuProviderContext({
 
   const refresh = useCallback(async () => {
     if (!gpu) return
+    // Not knowing whether there is a key is not worth an error of its own: the notice just stays away.
+    void gpu.sshKey().then(
+      (value) => setSshKey({ kind: 'ready', value }),
+      () => setSshKey(IDLE),
+    )
     try {
       const value = await gpu.providers()
       setProviders({ kind: 'ready', value })
@@ -168,6 +181,7 @@ export function GpuProviderContext({
     setQueries({})
     setImages({})
     setInstances({})
+    setSshKey(IDLE)
     void refresh()
   }, [gpu, refresh])
 
@@ -271,6 +285,11 @@ export function GpuProviderContext({
       },
       openDesktop: (target) => gpu.openDesktop(target),
       closeDesktop: (id) => gpu.closeDesktop(id),
+      sshKey,
+      createSshKey: async () => {
+        const value = await gpu.createSshKey()
+        setSshKey({ kind: 'ready', value })
+      },
       terminate: async (provider, id) => {
         await gpu.terminate(provider, id)
         setInstances((m) => {
@@ -288,7 +307,7 @@ export function GpuProviderContext({
         })
       },
     }
-  }, [gpu, providers, offers, queries, images, instances, activate, refresh, loadOffers, loadImages])
+  }, [gpu, providers, offers, queries, images, instances, sshKey, activate, refresh, loadOffers, loadImages])
 
   return <GpuContext.Provider value={api}>{children}</GpuContext.Provider>
 }

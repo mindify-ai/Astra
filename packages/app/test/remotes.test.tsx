@@ -69,11 +69,49 @@ describe('remote SSH hosts (desktop app)', () => {
     await user.click(within(r).getByRole('button', { name: 'Connect bare-1' }))
 
     expect(await within(r).findByText('Error')).toBeTruthy()
-    expect(within(r).getByText(/astrad is not installed on bare-1\. Install it there/)).toBeTruthy()
+    expect(
+      within(r).getByText(/astrad is not installed on bare-1\. Astra can install it for you/),
+    ).toBeTruthy()
     expect(within(r).getByText(/cargo install --locked/)).toBeTruthy()
     await user.click(within(r).getByRole('button', { name: 'Copy the install command for bare-1' }))
     expect(copy).toHaveBeenCalledWith(expect.stringContaining('cargo install'))
     expect(await within(r).findByText('Copied')).toBeTruthy()
+  })
+
+  it('INSTALL ASTRAD builds it on the host, says so while it does, then connects', async () => {
+    const ssh = new MockSshHost(true, undefined, undefined, 30)
+    mount('/remotes', { ssh })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/User and host/), 'bare-1')
+    await user.click(screen.getByRole('button', { name: 'Add host' }))
+    await user.click(within(await row('bare-1')).getByRole('button', { name: 'Connect bare-1' }))
+    await user.click(
+      await within(await row('bare-1')).findByRole('button', { name: 'Install astrad on bare-1' }),
+    )
+    expect(await within(await row('bare-1')).findByText('Installing astrad')).toBeTruthy()
+    expect(within(await row('bare-1')).getByText(/takes about ten minutes the first time/)).toBeTruthy()
+    expect(await within(await row('bare-1')).findByText('Compiling astrad v0.2.8')).toBeTruthy()
+    expect(await within(await row('bare-1')).findByText('Connected')).toBeTruthy()
+    expect(within(await row('bare-1')).queryByRole('button', { name: 'Install astrad on bare-1' })).toBeNull()
+    expect(ssh.calls).toContain('connect bare-1 install')
+  })
+
+  it('a host that refuses your key shows the command that puts the key on it', async () => {
+    const copy = vi.fn(async () => {})
+    mount('/remotes', { ssh: new MockSshHost(), copy })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/User and host/), 'glows@locked-1:24324')
+    await user.click(screen.getByRole('button', { name: 'Add host' }))
+    const r = await row('glows@locked-1:24324')
+    await user.click(within(r).getByRole('button', { name: 'Connect glows@locked-1:24324' }))
+    expect(await within(r).findByText(/Permission denied \(publickey,password\)/)).toBeTruthy()
+    expect(within(r).getByText('ssh-copy-id -p 24324 glows@locked-1')).toBeTruthy()
+    await user.click(
+      within(r).getByRole('button', {
+        name: 'Copy the command that puts your SSH key on glows@locked-1:24324',
+      }),
+    )
+    expect(copy).toHaveBeenCalledWith('ssh-copy-id -p 24324 glows@locked-1')
   })
 
   it('an unreachable host shows why', async () => {

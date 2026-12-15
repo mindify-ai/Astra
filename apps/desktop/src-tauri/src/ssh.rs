@@ -57,10 +57,18 @@ pub fn ssh_host_remove(ssh: State<'_, Ssh>, alias: String) -> Result<(), String>
     ssh.0.remove(&alias).map_err(|e| e.to_string())
 }
 
+/// `install`: a host without `astrad` gets it built there first (see `Remotes::connect_with`), instead of
+/// ending in an error that tells you to install it.
 #[tauri::command]
-pub async fn ssh_connect(ssh: State<'_, Ssh>, alias: String) -> Result<(), String> {
+pub async fn ssh_connect(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    install: Option<bool>,
+) -> Result<(), String> {
     // Async so it runs on the tokio runtime, which the connection task is spawned on.
-    ssh.0.connect(&alias).map_err(|e| e.to_string())
+    ssh.0
+        .connect_with(&alias, install.unwrap_or(false))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

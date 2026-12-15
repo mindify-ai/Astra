@@ -87,6 +87,10 @@ run "secure_defaults" {
     error_message = "No Anthropic key or credit settings unless they are given (no Astra credit)."
   }
   assert {
+    condition     = length(google_secret_manager_secret.viorant_run_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_VIORANT_") || startswith(e.name, "ASTRA_AGENT_")]) == 0
+    error_message = "No Viorant run key or Astra Agent settings unless they are given (no Astra Agent on Astra Cloud)."
+  }
+  assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
     error_message = "The relay must know its public URL for the GitHub callback."
   }
@@ -237,44 +241,27 @@ run "pro_and_max_need_sync" {
   expect_failures = [google_cloud_run_v2_service.relay]
 }
 
-# Astra hosts one Viorant agent with its own run key; people run it on their credit, never with keys of theirs.
-run "hosted_viorant_agent" {
+# Pro and Max members get larger monthly allowances of Astra credit.
+run "plan_allowances" {
   command = plan
 
   variables {
-    viorant_endpoint       = "https://astra.agents.viorant.io"
-    viorant_run_key        = "not-a-real-run-key"
-    viorant_run_usd        = 0.1
+    anthropic_api_key      = "sk-ant-test"
     credit_pro_monthly_usd = 20
+    credit_max_monthly_usd = 120
   }
 
   assert {
-    condition     = google_secret_manager_secret.viorant_run_key[0].secret_id == "astra-viorant-run-key"
-    error_message = "Astra's Viorant run key is kept in Secret Manager."
-  }
-  assert {
-    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_VIORANT_RUN_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
-    error_message = "The relay reads the run key from Secret Manager, never from a plain env value."
-  }
-  assert {
-    condition     = length(google_secret_manager_secret_iam_member.relay_viorant) == 1
-    error_message = "The relay's service account can read the run key."
-  }
-  assert {
-    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if contains(["ASTRA_VIORANT_ENDPOINT", "ASTRA_VIORANT_RUN_USD", "ASTRA_CREDIT_PRO_MONTHLY_USD"], e.name) } == { ASTRA_VIORANT_ENDPOINT = "https://astra.agents.viorant.io", ASTRA_VIORANT_RUN_USD = "0.1", ASTRA_CREDIT_PRO_MONTHLY_USD = "20" }
-    error_message = "The relay gets the hosted agent's address, its price and the Pro allowance."
-  }
-  assert {
-    condition     = output.member_setup.hosted_viorant_enabled
-    error_message = "The hosted agent is on."
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if contains(["ASTRA_CREDIT_PRO_MONTHLY_USD", "ASTRA_CREDIT_MAX_MONTHLY_USD"], e.name) } == { ASTRA_CREDIT_PRO_MONTHLY_USD = "20", ASTRA_CREDIT_MAX_MONTHLY_USD = "120" }
+    error_message = "The relay gets the Pro and Max allowances."
   }
 }
 
-run "hosted_viorant_needs_its_key" {
+run "plan_allowances_need_the_anthropic_key" {
   command = plan
 
   variables {
-    viorant_endpoint = "https://astra.agents.viorant.io"
+    credit_pro_monthly_usd = 20
   }
 
   expect_failures = [google_cloud_run_v2_service.relay]
@@ -306,6 +293,42 @@ run "astra_credit" {
     condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_CREDIT_") } == { ASTRA_CREDIT_GRANT_USD = "5", ASTRA_CREDIT_MEMBER_MONTHLY_USD = "7.5", ASTRA_CREDIT_DAILY_BUDGET_USD = "200" }
     error_message = "The relay gets the credit amounts as plain values, in US dollars."
   }
+}
+
+run "astra_agent" {
+  command = plan
+
+  variables {
+    viorant_run_key  = "vio-test"
+    agent_daily_runs = 500
+  }
+
+  assert {
+    condition     = google_secret_manager_secret.viorant_run_key[0].secret_id == "astra-viorant-run-key"
+    error_message = "Astra's Viorant run key is kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_VIORANT_RUN_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the Viorant run key from Secret Manager, never from plain env values."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_viorant) == 1
+    error_message = "The relay's service account can read the Viorant run key."
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_AGENT_") } == { ASTRA_AGENT_DAILY_RUNS = "500" }
+    error_message = "The relay gets the daily run cap as a plain value, and no agent address: that is fixed in its code."
+  }
+}
+
+run "astra_agent_cap_needs_the_key" {
+  command = plan
+
+  variables {
+    agent_daily_runs = 500
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
 }
 
 # The key alone turns Astra credit on: the relay keeps its own default amounts, and there is no daily cap.

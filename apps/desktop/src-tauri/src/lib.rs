@@ -989,6 +989,10 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_terminate,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_ssh_key,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            gpu::gpu_ssh_key_create,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             latex::latex_engines,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             latex::latex_compile,

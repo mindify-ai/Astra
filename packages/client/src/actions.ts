@@ -476,13 +476,13 @@ export function deleteMcpServer(client: AstraClient, serverId: Id) {
 export const ASTRA_AGENT_ID = 'a-astra'
 
 /**
- * The built-in Astra agent: OpenCode, shipped inside the desktop app, on Claude. It is paid from Astra credit
+ * Astra Code, the built-in coding agent: OpenCode, shipped inside the desktop app, on Claude. It is paid from Astra credit
  * through the sync server, or with an Anthropic key saved on the machine that runs it.
  */
 export const BUILTIN_AGENT_ID = 'a-astra-code'
 
 /**
- * Connects the built-in Astra agent as the catalog describes it (`catalog`, since a new workspace has not seen
+ * Connects Astra Code as the catalog describes it (`catalog`, since a new workspace has not seen
  * it yet), on this machine or the default runner. Resolves with the runner node's answer; its error says what is
  * missing (no credit and no key, not signed in).
  */

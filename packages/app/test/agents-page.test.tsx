@@ -16,7 +16,7 @@ const mount = (path = '/setup/agents', platform: 'mac' | 'ios' = 'mac') =>
 const section = (name: RegExp) => screen.getByRole('region', { name }) as HTMLElement
 
 describe('the Agents page', () => {
-  it('lists connected agents first, then the ones to add with the Astra agent on top', async () => {
+  it('lists connected agents first, then the ones to add with Astra’s own agents on top', async () => {
     mount()
     await screen.findByRole('heading', { name: 'Your agents' })
     const mine = within(section(/^Connected · 4$/))
@@ -28,10 +28,12 @@ describe('the Agents page', () => {
     const add = within(section(/^Add an agent$/))
     expect(add.getByRole('button', { name: 'Cursor CLI' })).toBeTruthy()
     const first = add.getAllByRole('listitem')[0] as HTMLElement
-    expect(within(first).getByText('Astra agent')).toBeTruthy()
+    expect(within(first).getByText('Astra Code')).toBeTruthy()
     expect(within(first).getByText('Recommended')).toBeTruthy()
     // It needs no key, so it is the one picked to set up.
-    expect(screen.getByRole('complementary', { name: 'Set up Astra agent' })).toBeTruthy()
+    const second = add.getAllByRole('listitem')[1] as HTMLElement
+    expect(within(second).getByText('Astra Agent')).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Set up Astra Code' })).toBeTruthy()
   })
 
   it('finds agents by name or vendor, filters by kind, and offers a custom command when nothing matches', async () => {
@@ -89,7 +91,9 @@ describe('the Agents page', () => {
     mount('/agents', 'ios')
     expect(await screen.findByText(/Your agents · 4 connected/i)).toBeTruthy()
     expect(
-      screen.getByText(/more agents, the Astra agent among them, can be connected from the desktop/),
+      screen.getByText(
+        /more agents, Astra Code and Astra Agent among them, can be connected from the desktop/,
+      ),
     ).toBeTruthy()
   })
 })

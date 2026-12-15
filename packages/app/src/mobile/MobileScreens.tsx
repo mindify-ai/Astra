@@ -7,6 +7,7 @@ import {
   type MissionMode,
   memberLevel,
   missionsUsingAgent,
+  replyText,
   runnerNodes,
   sendMessage,
   splitSimulations,
@@ -80,9 +81,9 @@ function MobileMemberCard() {
       <Eyebrow>{ASTRA_MEMBER.name}</Eyebrow>
       <p className="m-0 text-ink-muted">
         {trial
-          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: the Astra agent works on your code on Astra Cloud or hosted on Viorant, and your workspace syncs to this phone.`
+          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra Code and Astra Agent on Astra Cloud work on your code, and your workspace syncs to this phone.`
           : offer
-            ? `Sign up free: ${offerWords(offer)} for the Astra agent, no card.`
+            ? `Sign up free: ${offerWords(offer)} for Astra Code, no card.`
             : 'Sign in to sync your workspace to this phone and follow your agents from anywhere.'}
       </p>
       <div className="flex flex-col gap-2">
@@ -375,7 +376,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
               {verdict.agent?.name} · {hhmm(verdict.message.at)}
             </Spec>
           </div>
-          <Markdown>{verdict.message.body}</Markdown>
+          <Markdown>{replyText(verdict.message.body)}</Markdown>
         </section>
       ) : null}
       {current ? (
@@ -508,7 +509,7 @@ export function MobileAgents() {
       ) : null}
       <p className="m-0 text-ink-muted">
         {more > 0
-          ? `${more} more ${more === 1 ? 'agent' : 'agents'}, the Astra agent among them, can be connected from the desktop or web app, where they run.`
+          ? `${more} more ${more === 1 ? 'agent' : 'agents'}, Astra Code and Astra Agent among them, can be connected from the desktop or web app, where they run.`
           : 'Connect new agents from the desktop or web app, where they run.'}
       </p>
       {skillList.length > 0 ? (

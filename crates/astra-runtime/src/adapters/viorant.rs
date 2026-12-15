@@ -1,9 +1,7 @@
 //! Viorant adapter: one `POST {endpoint}/run` with `{"task": <prompt>}` per turn, authorized with the run key
-//! kept on this runner node (secret `viorant_run_key`). The reply becomes message text.
-//!
-//! Without a run key, a node signed in to Astra runs the Astra agent Astra hosts on Viorant through its relay
-//! instead (`POST <relay>/v1/agents/viorant/run` with a gateway token, `{endpoint, task}`), paid from the
-//! person's Astra credit with Astra's own run key, which never reaches this node.
+//! kept on this runner node (secret `viorant_run_key`, issued by `vio run-key <agent id>`). The reply becomes
+//! message text; when it is the run's event stream ([`run_events`]), its final output is the text and its tool
+//! calls are log lines.
 //!
 //! The run key is read per turn and only ever goes into the `Authorization` header: never into an op, a log
 //! line or an error.
@@ -17,17 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::gateway::{SESSION_ENDED, UNREACHABLE, USED_UP};
 use crate::secrets::names::VIORANT_RUN_KEY;
-
-/// No run key here, and the node is not signed in to Astra.
-pub const NO_KEY: &str = "No Viorant run key on this runner node. Sign in to Astra to run the hosted Astra agent \
-                          on your credit, or add a run key in Connect.";
-/// The relay hosts a different Viorant agent (or none at that address).
-pub const NOT_HOSTED: &str = "Astra does not host this Viorant agent. Add its run key in Connect.";
-/// The relay hosts no Viorant agent.
-pub const NOT_OFFERED: &str = "This sync server does not host the Astra agent on Viorant. Add a Viorant run key in \
-                               Connect.";
 
 /// Talks to an agent hosted on Viorant.
 pub struct ViorantAdapter {
@@ -95,9 +83,29 @@ pub fn check_endpoint(endpoint: &str, hosts: ViorantHosts) -> Result<reqwest::Ur
     Ok(url)
 }
 
+/// Astra's own agents on Viorant: Astra Agent's, and the one the built-in row pointed at before Astra Agent
+/// moved to Astra Cloud. Their run key is on Astra Cloud, never on a runner node.
+const ASTRA_HOSTED: [&str; 2] = [
+    "agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io",
+    "agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io",
+];
+
+/// Whether a Viorant row points at one of Astra's own agents. A runner node has no key for those, so the row
+/// runs as Astra Agent on Astra Cloud instead ([`super::resolve`]).
+pub fn astra_hosted(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint.trim()).is_ok_and(|url| {
+        url.scheme() == "https" && url.host_str().is_some_and(|h| ASTRA_HOSTED.contains(&h))
+    })
+}
+
 /// `{endpoint}/run`, keeping any base path.
 fn run_url(endpoint: &reqwest::Url) -> String {
     format!("{}/run", endpoint.as_str().trim_end_matches('/'))
+}
+
+/// The body of one `/run` call.
+pub fn run_body(task: &str) -> Value {
+    json!({ "task": task })
 }
 
 /// An HTTP client that may carry the run key: no redirects (a redirect could take the request elsewhere), and
@@ -120,20 +128,132 @@ pub fn http_client(
 const ERROR_BODY_CHARS: usize = 300;
 
 /// Fields that commonly hold an agent's answer, in order of preference.
-const TEXT_FIELDS: [&str; 6] = ["output", "result", "response", "text", "message", "content"];
+const TEXT_FIELDS: [&str; 7] = [
+    "final_output",
+    "output",
+    "result",
+    "response",
+    "text",
+    "message",
+    "content",
+];
 
-/// The text of a `/run` reply: the first string answer field of a JSON body, else the JSON itself, else the
-/// raw body.
+/// The first string answer field of a JSON object.
+fn answer_field(v: &Value) -> Option<String> {
+    TEXT_FIELDS
+        .iter()
+        .find_map(|f| v[*f].as_str().map(str::to_string))
+}
+
+/// The text of a `/run` reply: the run's `outputs` (a string, or its first string answer field), else the
+/// first string answer field of the body, else the JSON itself, else the raw body.
 pub fn reply_text(body: &str) -> String {
     match serde_json::from_str::<Value>(body) {
         Ok(Value::String(s)) => s,
-        Ok(v @ Value::Object(_)) => TEXT_FIELDS
-            .iter()
-            .find_map(|f| v[*f].as_str().map(str::to_string))
-            .unwrap_or_else(|| serde_json::to_string_pretty(&v).unwrap_or_default()),
+        Ok(v @ Value::Object(_)) => match &v["outputs"] {
+            Value::String(s) => Some(s.clone()),
+            o @ Value::Object(_) => answer_field(o),
+            _ => None,
+        }
+        .or_else(|| answer_field(&v))
+        .unwrap_or_else(|| serde_json::to_string_pretty(&v).unwrap_or_default()),
         Ok(v) => serde_json::to_string_pretty(&v).unwrap_or_default(),
         Err(_) => body.to_string(),
     }
+}
+
+/// What a `/run` reply says: the answer, and what the agent did on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub text: String,
+    pub log: Vec<LogLine>,
+}
+
+/// What a run's event stream says when it has no final output.
+pub const NO_ANSWER: &str = "The run ended without an answer.";
+
+/// A tool as people read it: `server__tool` is `tool (server)`.
+fn tool_label(name: &str) -> String {
+    match name.split_once("__") {
+        Some((server, tool)) if !server.is_empty() && !tool.is_empty() => {
+            format!("{tool} ({server})")
+        }
+        _ => name.to_string(),
+    }
+}
+
+/// The log line an event stands for, if any.
+fn event_line(event: &Value) -> Option<LogLine> {
+    let line = |verb: &str, target: String| {
+        Some(LogLine {
+            verb: verb.into(),
+            target,
+        })
+    };
+    let tool = || event["tool_name"].as_str().filter(|t| !t.is_empty());
+    match event["kind"].as_str()? {
+        "task.tool_call" => line("call", tool_label(tool()?)),
+        "task.tool_result" if event["ok"] == Value::Bool(false) => {
+            let label = tool_label(tool()?);
+            line(
+                "failed",
+                match event["reason"].as_str().filter(|r| !r.is_empty()) {
+                    Some(reason) => format!("{label}: {reason}"),
+                    None => label,
+                },
+            )
+        }
+        "memory.loaded" => {
+            let names: Vec<&str> = event["docs"]
+                .as_array()?
+                .iter()
+                .filter_map(|d| d["name"].as_str().filter(|n| !n.is_empty()))
+                .collect();
+            if names.is_empty() {
+                return None;
+            }
+            line("memory", names.join(", "))
+        }
+        _ => None,
+    }
+}
+
+/// A reply that is a run's event stream: two or more JSON objects, each with a string `kind`, with only
+/// whitespace (or nothing) between them. The text is the last non-blank `final_output` (else [`NO_ANSWER`]);
+/// tool calls, failed tool results and loaded memory become log lines. `None` for any other body.
+///
+/// The clients read stored messages the same way (`packages/client/src/agentReply.ts`);
+/// `fixtures/agent-reply-conformance.json` pins both.
+pub fn run_events(body: &str) -> Option<Reply> {
+    let mut events = Vec::new();
+    for value in serde_json::Deserializer::from_str(body).into_iter::<Value>() {
+        let value = value.ok()?;
+        if !value.is_object() || !value["kind"].is_string() {
+            return None;
+        }
+        events.push(value);
+    }
+    if events.len() < 2 {
+        return None;
+    }
+    let text = events
+        .iter()
+        .rev()
+        .find_map(|e| e["final_output"].as_str().filter(|t| !t.trim().is_empty()))
+        .unwrap_or(NO_ANSWER)
+        .to_string();
+    Some(Reply {
+        text,
+        log: events.iter().filter_map(event_line).collect(),
+    })
+}
+
+/// What a `/run` reply says: a run's event stream ([`run_events`]), or one document ([`reply_text`]).
+pub fn reply(body: &str) -> Reply {
+    run_events(body).unwrap_or_else(|| Reply {
+        text: reply_text(body),
+        log: Vec::new(),
+    })
 }
 
 /// The endpoint's host, for log lines (never the path or query).
@@ -152,53 +272,30 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// Where one turn goes.
-enum Target<'a> {
-    /// The agent itself, with this node's run key.
-    Direct { url: &'a str, key: &'a str },
-    /// The relay's hosted route, with a gateway token, for the agent at `endpoint`.
-    Hosted {
-        url: &'a str,
-        token: &'a str,
-        endpoint: &'a str,
-    },
-}
-
-/// The sentence for a refused hosted run.
-fn hosted_refusal(status: reqwest::StatusCode) -> String {
-    match status.as_u16() {
-        401 => SESSION_ENDED,
-        402 => USED_UP,
-        404 => NOT_HOSTED,
-        503 => NOT_OFFERED,
-        429 => "Too many runs on Astra credit right now. Try again in a moment.",
-        502 => "The hosted Astra agent on Viorant did not answer. Try again in a moment.",
-        _ => UNREACHABLE,
+/// Sends a finished run's log lines and text as agent events.
+pub(super) fn send_reply(events: &mpsc::UnboundedSender<AgentEvent>, reply: Reply) {
+    for line in reply.log {
+        let _ = events.send(AgentEvent::Log(line));
     }
-    .to_string()
+    if !reply.text.is_empty() {
+        let _ = events.send(AgentEvent::Text(reply.text));
+    }
 }
 
-/// Runs one task. `Ok(Some(text))` when it finished, `Ok(None)` when cancelled.
+/// Runs one task. `Ok(Some(reply))` when it finished, `Ok(None)` when cancelled.
 async fn run_task(
     http: &reqwest::Client,
-    target: Target<'_>,
+    url: &str,
+    key: &str,
     task: &str,
     ctl: &mut mpsc::UnboundedReceiver<AgentControl>,
     queued: &mut Vec<String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Reply>, String> {
     let call = async {
-        let (url, secret, body) = match target {
-            Target::Direct { url, key } => (url, key, json!({ "task": task })),
-            Target::Hosted {
-                url,
-                token,
-                endpoint,
-            } => (url, token, json!({ "endpoint": endpoint, "task": task })),
-        };
         let resp = http
             .post(url)
-            .bearer_auth(secret)
-            .json(&body)
+            .bearer_auth(key)
+            .json(&run_body(task))
             .send()
             .await
             .map_err(|e| format!("Viorant run failed: {}", e.without_url()))?;
@@ -208,17 +305,14 @@ async fn run_task(
             .await
             .map_err(|e| format!("Viorant run failed: {}", e.without_url()))?;
         if !status.is_success() {
-            if matches!(target, Target::Hosted { .. }) {
-                return Err(hosted_refusal(status));
-            }
-            let detail = truncate(&body, ERROR_BODY_CHARS).replace(secret, "***");
+            let detail = truncate(&body, ERROR_BODY_CHARS).replace(key, "***");
             return Err(if detail.is_empty() {
                 format!("Viorant run failed: HTTP {status}")
             } else {
                 format!("Viorant run failed: HTTP {status}: {detail}")
             });
         }
-        Ok(reply_text(&body))
+        Ok(reply(&body))
     };
     tokio::pin!(call);
     loop {
@@ -242,19 +336,10 @@ impl AgentAdapter for ViorantAdapter {
         let url = run_url(&endpoint);
         let host = host_of(endpoint.as_str());
         let http = http_client(self.hosts, None).map_err(|e| AdapterError::Other(e.to_string()))?;
-        // The relay may be plain HTTP on a developer's machine; redirects stay off either way.
-        let relay_http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| AdapterError::Other(e.to_string()))?;
-        let endpoint_str = endpoint.as_str().to_string();
         tokio::spawn(async move {
             let result: Result<(), String> = async {
                 let mut prompt = Some(ctx.prompt.clone());
                 let mut queued = Vec::new();
-                // A gateway token for the hosted agent, fetched once per session when there is no run key.
-                let mut hosted: Option<(String, String)> = None;
                 loop {
                     let Some(task) = prompt.take() else {
                         match ctl_rx.recv().await {
@@ -268,45 +353,15 @@ impl AgentAdapter for ViorantAdapter {
                     let key = ctx
                         .secrets
                         .get(VIORANT_RUN_KEY)
-                        .filter(|k| !k.trim().is_empty());
-                    let done = match key {
-                        Some(key) => {
-                            ctx.logs.push(format!("viorant run {host}"));
-                            let target = Target::Direct {
-                                url: &url,
-                                key: key.trim(),
-                            };
-                            run_task(&http, target, &task, &mut ctl_rx, &mut queued).await?
-                        }
-                        None => {
-                            if hosted.is_none() {
-                                let gateway = ctx.llm_gateway.as_ref().ok_or(NO_KEY)?;
-                                let access = gateway.access().await.map_err(|e| {
-                                    if e == crate::gateway::SIGN_IN {
-                                        NO_KEY.to_string()
-                                    } else {
-                                        e
-                                    }
-                                })?;
-                                let at = access.hosted_viorant_url().ok_or(NOT_OFFERED)?;
-                                hosted = Some((at, access.token));
-                            }
-                            let (at, token) = hosted.as_ref().ok_or(NO_KEY)?;
-                            ctx.logs.push(format!("viorant run {host} on Astra credit"));
-                            let target = Target::Hosted {
-                                url: at,
-                                token,
-                                endpoint: &endpoint_str,
-                            };
-                            run_task(&relay_http, target, &task, &mut ctl_rx, &mut queued).await?
-                        }
-                    };
-                    let Some(text) = done else {
+                        .filter(|k| !k.trim().is_empty())
+                        .ok_or("No Viorant run key on this runner node")?;
+                    ctx.logs.push(format!("viorant run {host}"));
+                    let Some(reply) =
+                        run_task(&http, &url, key.trim(), &task, &mut ctl_rx, &mut queued).await?
+                    else {
                         return Ok(());
                     };
-                    if !text.is_empty() {
-                        let _ = ev_tx.send(AgentEvent::Text(text));
-                    }
+                    send_reply(&ev_tx, reply);
                     let _ = ev_tx.send(AgentEvent::TurnDone);
                     if !queued.is_empty() {
                         prompt = Some(std::mem::take(&mut queued).join("\n\n"));
@@ -339,6 +394,67 @@ mod tests {
         assert_eq!(reply_text(r#"{"a":1}"#), "{\n  \"a\": 1\n}");
         // A non-string answer field falls through to the next, then to the whole document.
         assert_eq!(reply_text(r#"{"output":{"x":1},"message":"m"}"#), "m");
+        // A run's `outputs` come first, as a string or an object with an answer field.
+        assert_eq!(reply_text(r#"{"outputs":"done","status":"ok"}"#), "done");
+        assert_eq!(
+            reply_text(r#"{"run_id":"r1","outputs":{"result":"benchmarked"},"message":"m"}"#),
+            "benchmarked"
+        );
+        // `outputs` with no answer field falls back to the body's own fields.
+        assert_eq!(reply_text(r#"{"outputs":{"n":3},"message":"m"}"#), "m");
+    }
+
+    #[test]
+    fn a_lone_run_event_gives_its_final_output() {
+        assert_eq!(
+            reply_text(r#"{"kind":"run.completed","final_output":"done","output":"no"}"#),
+            "done"
+        );
+    }
+
+    #[test]
+    fn run_events_conformance_fixture() {
+        let raw = include_str!("../../../../fixtures/agent-reply-conformance.json");
+        let doc: Value = serde_json::from_str(raw).expect("json");
+        let cases = doc["cases"].as_array().expect("cases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let body = case["body"].as_str().expect("body");
+            let got = run_events(body).map(|r| json!({"text": r.text, "log": r.log}));
+            assert_eq!(
+                got.unwrap_or(Value::Null),
+                case["reply"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn reply_reads_a_stream_or_a_document() {
+        let stream = "{\"kind\":\"task.tool_call\",\"tool_name\":\"s__t\"}\n\
+                      {\"kind\":\"run.completed\",\"final_output\":\"done\"}";
+        let r = reply(stream);
+        assert_eq!(r.text, "done");
+        assert_eq!(
+            r.log,
+            vec![LogLine {
+                verb: "call".into(),
+                target: "t (s)".into()
+            }]
+        );
+        assert_eq!(
+            reply(r#"{"outputs":"done"}"#),
+            Reply {
+                text: "done".into(),
+                log: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn run_body_is_the_task() {
+        assert_eq!(run_body("go"), json!({"task": "go"}));
     }
 
     #[test]
@@ -404,8 +520,12 @@ mod tests {
             "https://a.agents.viorant.io/run"
         );
         assert_eq!(
-            u("https://a.agents.viorant.io/v1/"),
-            "https://a.agents.viorant.io/v1/run"
+            u("https://a.agents.viorant.io/"),
+            "https://a.agents.viorant.io/run"
+        );
+        assert_eq!(
+            u("https://a.agents.viorant.io/base/"),
+            "https://a.agents.viorant.io/base/run"
         );
     }
 }

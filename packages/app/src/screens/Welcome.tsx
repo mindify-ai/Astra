@@ -52,11 +52,11 @@ function usePlanWords(): { words: string; member: boolean } | null {
 
 /**
  * 1 · Welcome: the entry point. An Astra Member account comes first: signing up starts the free trial (7 days of
- * Pro, no card) where the sync server sells memberships, and with it the Astra agent, which works on your code
- * straight away on Astra Cloud (Claude on Astra credit) or hosted on Viorant. Then Sync ($10), Pro ($20) or
+ * Pro, no card) where the sync server sells memberships, and with it Astra's own agents, which work on your code
+ * straight away: Astra Code (Claude on Astra credit) or Astra Agent on Astra Cloud. Then Sync ($10), Pro ($20) or
  * Max ($100) a month; every plan includes syncing. Using Astra without an account stays possible, a line below.
  *
- * Signed in, Welcome asks where the Astra agent should run and which repository it works on. Signing in with
+ * Signed in, Welcome asks which of Astra's agents should start and which repository it works on. Signing in with
  * GitHub on this machine (to clone your repositories) is separate from the Astra account and signs in to neither.
  * The web app signs in before it opens, so it arrives here signed in.
  */
@@ -114,9 +114,9 @@ function MemberFirst({
   const credit = offer?.enabled ? offerWords(offer) : null
   const trialName = memberLevel(ASTRA_MEMBER.trialLevel).name
   const lead = trial
-    ? `Sign up and the Astra agent starts working on your code at once, on Astra Cloud or hosted on Viorant. Your first ${trialDays} days of ${trialName} are free, with no card.`
+    ? `Sign up and Astra’s own agents start working on your code at once: Astra Code, or Astra Agent on Astra Cloud. Your first ${trialDays} days of ${trialName} are free, with no card.`
     : credit
-      ? 'Sign up and the Astra agent starts working on your code at once, on Astra credit: no key of your own needed.'
+      ? 'Sign up and Astra Code starts working on your code at once, on Astra credit: no key of your own needed.'
       : 'Sign in to your Astra account to sync your workspace across your devices, the web app and your team.'
   return (
     <div className="relative flex w-full max-w-[1040px] flex-col">
@@ -184,7 +184,7 @@ function MemberFirst({
   )
 }
 
-/** Signed in (or nothing to sign in to): where the Astra agent runs, then the repository it works on. */
+/** Signed in (or nothing to sign in to): which of Astra's agents starts, then the repository it works on. */
 function SignedIn({
   syncAs,
   accountSignedIn,
@@ -206,7 +206,7 @@ function SignedIn({
   const hosted = useHostedAgent()
   const { openFolder, begin } = useGetStarted()
   const plan = usePlanWords()
-  // The Astra agent can run here (the desktop app): choose where. Viorant only where the sync server hosts it.
+  // Astra's agents can run here (the desktop app): choose one. Astra Agent only where the sync server offers it.
   const choose = builtin.here && accountSignedIn
   const [choice, setChoiceState] = useState<AstraAgentChoice>(storedAgentChoice)
   const setChoice = (c: AstraAgentChoice) => {
@@ -222,7 +222,7 @@ function SignedIn({
       <h1 className="m-0 mt-6 text-display-md uppercase sm:text-display-lg">Every agent. One workspace.</h1>
       <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
         {choose
-          ? 'Choose where the Astra agent runs, then the repository it works on. Add agents from any vendor beside it whenever you like.'
+          ? 'Choose which of Astra’s agents starts, then the repository it works on. Add agents from any vendor beside it whenever you like.'
           : 'Run agents from any vendor or harness on the same repository, together with your team.'}
       </p>
       {syncAs || githubLogin || plan ? (
@@ -242,28 +242,28 @@ function SignedIn({
       {choose ? (
         <fieldset className="m-0 mt-8 flex max-w-[880px] flex-wrap gap-3 border-0 p-0">
           <legend className="mb-3 p-0">
-            <Spec>The Astra agent</Spec>
+            <Spec>Astra’s agent</Spec>
           </legend>
           <RadioCard
             name="astra-agent"
             checked={chosen === 'cloud'}
             onChange={() => setChoice('cloud')}
-            title="On Astra Cloud"
+            title="Astra Code"
             description={
               builtin.connected
-                ? 'Connected. Claude works in your repository on this machine, paid from your Astra credit.'
-                : 'Claude works in your repository on this machine, in its own git worktree, paid from your Astra credit or your own Anthropic key.'
+                ? 'Connected. The built-in coding agent works in your repository on this machine, on Claude paid from your Astra credit.'
+                : 'The built-in coding agent works in your repository on this machine, in its own git worktree, on Claude paid from your Astra credit or your own Anthropic key.'
             }
           />
           <RadioCard
             name="astra-agent"
             checked={chosen === 'viorant'}
             onChange={() => setChoice('viorant')}
-            title="Hosted on Viorant"
+            title="Astra Agent on Astra Cloud"
             description={
               hosted.offered
-                ? 'Astra’s agent hosted on Viorant, on your Astra credit: no run key of your own needed.'
-                : 'Not hosted by this sync server yet. Add a Viorant run key in Connect to use it.'
+                ? 'Astra’s own agent, hosted on Viorant and run by Astra Cloud. It comes with your membership and its free trial: no key needed.'
+                : 'Not offered by this sync server yet.'
             }
           />
         </fieldset>
@@ -295,10 +295,10 @@ function SignedIn({
       {choose ? (
         <p className="m-0 mt-4 max-w-[640px] text-ink-muted">
           {ready
-            ? 'The Astra agent is ready. Pick the folder it should work in, then give it a goal.'
+            ? 'Your agent is ready. Pick the folder it should work in, then give it a goal.'
             : grant && !balanceSpendable
               ? `Your Astra credit is used up. Choose a plan in Settings, or add your own key in Connect.`
-              : 'Pick a folder, then connect an agent: the Astra agent needs Astra credit or a key of your own.'}
+              : 'Pick a folder, then connect an agent: Astra Code needs Astra credit or a key of your own.'}
         </p>
       ) : null}
       <p className="m-0 mt-6 flex flex-wrap gap-x-4">

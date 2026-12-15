@@ -38,6 +38,28 @@ export function viorantEndpointProblem(endpoint: string): string | null {
   return null
 }
 
+/**
+ * Astra's own agents on Viorant: Astra Agent's, and the one the built-in row pointed at before Astra Agent
+ * moved to Astra Cloud. Mirrors `ASTRA_HOSTED` in `crates/astra-runtime/src/adapters/viorant.rs`.
+ */
+const ASTRA_HOSTED = [
+  'agent-3d956c05-15b0-4a75-b32a-a059ed97fb54.agents.viorant.io',
+  'agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io',
+]
+
+/**
+ * Whether a Viorant row points at one of Astra's own agents. No runner node has a key for those: the runner
+ * runs such a row as Astra Agent on Astra Cloud, and the Connect screen shows it that way.
+ */
+export function astraHostedEndpoint(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint.trim())
+    return url.protocol === 'https:' && ASTRA_HOSTED.includes(url.hostname)
+  } catch {
+    return false
+  }
+}
+
 /** The environment variable a headless runner node (`astrad`) reads a secret from. */
 export const agentSecretEnvVar = (name: AgentSecretName) => `ASTRA_SECRET_${name.toUpperCase()}`
 

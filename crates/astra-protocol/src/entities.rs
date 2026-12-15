@@ -174,6 +174,9 @@ pub enum Adapter {
     Langgraph { endpoint: String, graph: String },
     /// A hosted Viorant agent: `POST {endpoint}/run` with `{"task"}`, bearer run key from the runner node.
     Viorant { endpoint: String },
+    /// Astra Agent on Astra Cloud: the runner sends each task to the relay it is signed in to, which holds the
+    /// agent's address and run key. Neither is part of the entity.
+    AstraAgent,
     /// Any command: prompt on stdin, text on stdout.
     Command { command: String, args: Vec<String> },
     /// The built-in Astra agent.

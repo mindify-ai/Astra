@@ -33,8 +33,8 @@ function mount(seed: Seed, path = '/', billing?: HostBilling, host: HostCapabili
 beforeEach(() => localStorage.clear())
 afterEach(() => localStorage.clear())
 
-describe('Astra Member no longer turns the Astra agent on', () => {
-  it('leaves the Astra agent alone for a member', async () => {
+describe('Astra Member no longer turns the local Astra agent on', () => {
+  it('leaves the local Astra agent alone for a member', async () => {
     const { client } = mount(withPlan('pro'))
     await screen.findAllByRole('heading')
     await new Promise((r) => setTimeout(r, 20))

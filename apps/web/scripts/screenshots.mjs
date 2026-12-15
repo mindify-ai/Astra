@@ -114,7 +114,7 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page.getByRole('meter', { name: 'Astra credit' }).waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-23-first-home.png`, fullPage: true })
   await page.getByRole('link', { name: '+ Connect an agent' }).click()
-  await page.getByRole('heading', { name: 'Astra agent' }).waitFor()
+  await page.getByRole('heading', { name: 'Astra Code' }).waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-24-first-connect.png`, fullPage: true })
   await page.close()
 }

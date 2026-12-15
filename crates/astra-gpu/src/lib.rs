@@ -402,9 +402,61 @@ pub fn public_key(home: &Path) -> Result<(PathBuf, String)> {
         }
     }
     Err(GpuError::Invalid(
-        "No SSH public key in ~/.ssh. Run `ssh-keygen -t ed25519` in a terminal, then try again."
+        "No SSH public key in ~/.ssh. Create one on the GPU compute screen, or run `ssh-keygen -t ed25519` in a terminal, then try again."
             .into(),
     ))
+}
+
+/// Creates an SSH key for someone who has none: `<home>/.ssh/id_ed25519` with no passphrase, made by the
+/// system `ssh-keygen`, and returns it as [`public_key`] does. An existing key is never replaced: with any of
+/// the keys [`public_key`] looks for already there, this is that key.
+pub fn create_key(home: &Path) -> Result<(PathBuf, String)> {
+    if let Ok(found) = public_key(home) {
+        return Ok(found);
+    }
+    let dir = home.join(".ssh");
+    let private = dir.join("id_ed25519");
+    if private.exists() {
+        // A private key without its `.pub`: leave it alone rather than write over it.
+        return Err(GpuError::Invalid(
+            "~/.ssh/id_ed25519 exists without its .pub file. Run `ssh-keygen -y -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub` in a terminal, then try again.".into(),
+        ));
+    }
+    let failed =
+        |why: String| GpuError::Invalid(format!("The SSH key could not be created: {why}"));
+    std::fs::create_dir_all(&dir).map_err(|e| failed(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let mut cmd = std::process::Command::new("ssh-keygen");
+    cmd.args(["-q", "-t", "ed25519", "-N", "", "-C", "astra", "-f"])
+        .arg(&private)
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashing up.
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| {
+        failed(format!(
+            "ssh-keygen did not run ({e}). Install OpenSSH, then try again."
+        ))
+    })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(failed(
+            stderr
+                .lines()
+                .last()
+                .unwrap_or("ssh-keygen failed")
+                .trim()
+                .to_string(),
+        ));
+    }
+    public_key(home)
 }
 
 /// The key type and base64 body of an OpenSSH public key line, without its trailing comment. Neither part can
@@ -843,6 +895,53 @@ mod tests {
         let (path, key) = public_key(home.path()).unwrap();
         assert_eq!(path, ssh.join("id_ed25519.pub"));
         assert_eq!(key, "ssh-ed25519 AAAAC3 me@laptop");
+    }
+
+    #[test]
+    fn a_key_is_created_once_and_never_replaced() {
+        if std::process::Command::new("ssh-keygen")
+            .arg("-?")
+            .output()
+            .is_err()
+        {
+            return; // No OpenSSH here.
+        }
+        let home = tempfile::tempdir().unwrap();
+        let (path, key) = create_key(home.path()).unwrap();
+        assert_eq!(path, home.path().join(".ssh/id_ed25519.pub"));
+        assert!(key.starts_with("ssh-ed25519 "), "{key}");
+        key_parts(&key).unwrap();
+        let private = std::fs::read(home.path().join(".ssh/id_ed25519")).unwrap();
+        // Asking again changes nothing.
+        assert_eq!(create_key(home.path()).unwrap(), (path, key));
+        assert_eq!(
+            std::fs::read(home.path().join(".ssh/id_ed25519")).unwrap(),
+            private
+        );
+
+        // Another kind of key already there is the one used; none is made beside it.
+        let other = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(other.path().join(".ssh")).unwrap();
+        std::fs::write(
+            other.path().join(".ssh/id_rsa.pub"),
+            "ssh-rsa AAAAB3 me@laptop\n",
+        )
+        .unwrap();
+        assert_eq!(
+            create_key(other.path()).unwrap().1,
+            "ssh-rsa AAAAB3 me@laptop"
+        );
+        assert!(!other.path().join(".ssh/id_ed25519").exists());
+
+        // A private key that lost its `.pub` is not written over.
+        let lone = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(lone.path().join(".ssh")).unwrap();
+        std::fs::write(lone.path().join(".ssh/id_ed25519"), "private").unwrap();
+        assert!(create_key(lone.path()).is_err());
+        assert_eq!(
+            std::fs::read(lone.path().join(".ssh/id_ed25519")).unwrap(),
+            b"private"
+        );
     }
 
     #[test]

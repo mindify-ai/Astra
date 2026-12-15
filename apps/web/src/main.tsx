@@ -406,7 +406,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
         trialDays={members?.trialDays ?? 0}
         lead={
           members && members.trialDays > 0
-            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: the Astra agent works on your code at once, on Astra Cloud or hosted on Viorant, and your workspace syncs across your devices and your team.`
+            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: Astra Code and Astra Agent on Astra Cloud work on your code at once, and your workspace syncs across your devices and your team.`
             : undefined
         }
         plans={
@@ -500,8 +500,7 @@ const DEMO_OFFER: CreditOffer = {
     pro: { monthlyMicros: 15_000_000 },
     max: { monthlyMicros: 90_000_000 },
   },
-  hosted: ['viorant'],
-  viorantRunMicros: 50_000,
+  astraAgent: true,
   models: DEFAULT_CREDIT_MODELS,
 }
 

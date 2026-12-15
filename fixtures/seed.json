@@ -88,7 +88,7 @@
     {
       "kind": "agent",
       "id": "a-astra-code",
-      "name": "Astra agent",
+      "name": "Astra Code",
       "vendor": "MINDIFY AI",
       "category": "codingAgent",
       "transport": "Built in · runs on OpenCode",
@@ -208,14 +208,30 @@
     },
     {
       "kind": "agent",
-      "id": "a-astra-viorant",
-      "name": "Astra",
+      "id": "a-astra-agent",
+      "name": "Astra Agent",
+      "vendor": "MINDIFY AI",
+      "category": "harness",
+      "transport": "Built in · on Astra Cloud",
+      "adapter": {
+        "type": "astraAgent"
+      },
+      "runsOn": "local",
+      "nodeId": null,
+      "commandPolicy": "askMe",
+      "status": "notConnected",
+      "requiresNetwork": true
+    },
+    {
+      "kind": "agent",
+      "id": "a-viorant",
+      "name": "Viorant agent",
       "vendor": "VIORANT",
       "category": "harness",
-      "transport": "Endpoint",
+      "transport": "Endpoint · your run key",
       "adapter": {
         "type": "viorant",
-        "endpoint": "https://agent-13053616-635f-4ed1-ba43-27da2baf91aa.agents.viorant.io"
+        "endpoint": ""
       },
       "runsOn": "local",
       "nodeId": null,
