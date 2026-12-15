@@ -33,3 +33,7 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
+
+# Built sidecar binaries (too large for GitHub)
+apps/desktop/src-tauri/binaries/astra-opencode-*
+apps/desktop/src-tauri/binaries/.astra-opencode-*
