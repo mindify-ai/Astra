@@ -4,6 +4,7 @@ import {
   creditOffer,
   creditSummary,
   creditTotalMicros,
+  creditUsage,
   creditUsedUp,
   DEFAULT_CREDIT_MODELS,
   explainCreditError,
@@ -196,5 +197,47 @@ describe('MockCredit', () => {
     await expect(credit.balance()).rejects.toBe(credit.error)
     expect(explainCreditError(credit.error)).toMatch(/Sign in again/)
     expect(explainCreditError(new Error('x'))).toMatch(/Try again/)
+  })
+})
+
+describe('creditUsage', () => {
+  const member = {
+    period: '2026-12',
+    grantedMicros: 5_000_000,
+    usedMicros: 1_500_000,
+    resetsAt: '2027-01-01T00:00:00Z',
+  }
+
+  it('measures what is spent of the grant and the month’s allowance together', () => {
+    const u = creditUsage(
+      parseCreditBalance({ ...balance, balanceMicros: 7_500_000, usedMicros: 1_000_000, member }),
+    )
+    expect(u).toEqual({
+      usedMicros: 2_500_000,
+      totalMicros: 10_000_000,
+      leftMicros: 7_500_000,
+      fraction: 0.25,
+      level: 'ok',
+    })
+  })
+
+  it('warns at a fifth or less left, and reads out when nothing can be spent', () => {
+    expect(creditUsage(parseCreditBalance({ ...balance, balanceMicros: 1_000_000 })).level).toBe('low')
+    expect(creditUsage(parseCreditBalance({ ...balance, balanceMicros: 1_000_001 })).level).toBe('ok')
+    const out = creditUsage(parseCreditBalance({ ...balance, balanceMicros: 0, usedMicros: 5_000_000 }))
+    expect(out).toMatchObject({ usedMicros: 5_000_000, fraction: 1, level: 'out' })
+    // A paused grant cannot be spent today; a member's allowance still can.
+    expect(creditUsage(parseCreditBalance({ ...balance, paused: true })).level).toBe('out')
+    expect(creditUsage(parseCreditBalance({ ...balance, paused: true, member })).level).toBe('ok')
+  })
+
+  it('never shows more left than was given, nor a negative balance', () => {
+    expect(creditUsage(parseCreditBalance({ ...balance, balanceMicros: 9_000_000 })).usedMicros).toBe(0)
+    expect(creditUsage(parseCreditBalance(null))).toMatchObject({
+      usedMicros: 0,
+      totalMicros: 0,
+      fraction: 1,
+      level: 'out',
+    })
   })
 })

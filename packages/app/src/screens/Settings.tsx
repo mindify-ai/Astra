@@ -2,6 +2,7 @@ import {
   ASTRA_MEMBER,
   creditSpendable,
   creditSummary,
+  creditUsage,
   explainBillingError,
   explainCreditError,
   explainWorkspaceError,
@@ -29,6 +30,7 @@ import {
   Fieldset,
   inlineLinkClass,
   KVList,
+  Meter,
   MobileTopBar,
   Radio,
   Spec,
@@ -60,6 +62,7 @@ import {
 import { Check } from '../shared/check'
 import { PlanCards } from '../shared/plans'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { usageTone } from '../shell/UsageMeter'
 import { TOOLS, type ToolInfo } from '../tools'
 import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
 
@@ -386,6 +389,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
   // Astra credit, where this sync server gives any: the balance, and what the plan adds to it each month.
   const credit = useCredit()
   const balance = credit.balance
+  const usage = balance ? creditUsage(balance) : null
   const current = level ? memberLevel(level) : null
   const givesCredit = credit.offer?.enabled === true
   const trialEnded = !member && plan?.trialEndsAt ? plan.trialEndsAt : null
@@ -422,9 +426,20 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
                 {
                   k: 'Astra credit',
                   v: (
-                    <Status tone={creditSpendable(balance) ? 'success' : 'idle'}>
-                      {creditSummary(balance)} left
-                    </Status>
+                    <div className="flex w-60 flex-col items-end gap-2">
+                      <Status tone={creditSpendable(balance) ? 'success' : 'idle'}>
+                        {creditSummary(balance)} left
+                      </Status>
+                      {usage ? (
+                        <Meter
+                          value={usage.usedMicros}
+                          max={usage.totalMicros}
+                          label="AI usage"
+                          valueText={`${formatCredit(usage.usedMicros)} of ${formatCredit(usage.totalMicros)} used`}
+                          tone={usageTone(usage)}
+                        />
+                      ) : null}
+                    </div>
                   ),
                 },
                 ...(balance.member

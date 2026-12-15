@@ -163,7 +163,7 @@ export function SpecStatus({ tone, children }: { tone: Tone; children: ReactNode
 }
 
 /**
- * A continuous bar: how much of something is left. Monochrome, because an amount is not a status; `tone` colours
+ * A continuous bar: how much of something is used or left. Monochrome, because an amount is not a status; `tone` colours
  * it only when the amount itself needs attention (nothing left).
  */
 export function Meter({

@@ -283,3 +283,37 @@ export function explainCreditError(e: unknown): string {
       return 'Could not read your credit. Try again in a moment.'
   }
 }
+
+/** How close the credit is to running out, for a usage meter. */
+export type CreditUsageLevel = 'ok' | 'low' | 'out'
+
+/** The share of the credit left at or under which a meter warns. */
+export const CREDIT_LOW_FRACTION = 0.2
+
+/** What has been spent of everything the person was given for now, as one meter reads it. */
+export interface CreditUsage {
+  usedMicros: number
+  /** The grant plus this month's allowance. */
+  totalMicros: number
+  leftMicros: number
+  /** How much of the total is spent, from 0 to 1. */
+  fraction: number
+  level: CreditUsageLevel
+}
+
+/**
+ * The balance as a usage meter: spent of given (the grant plus a member's allowance for the month). Reads `out`
+ * when nothing can be spent right now, a paused grant included, and `low` at a fifth or less left.
+ */
+export function creditUsage(b: CreditBalance): CreditUsage {
+  const totalMicros = creditTotalMicros(b)
+  const leftMicros = Math.min(Math.max(0, b.balanceMicros), totalMicros)
+  const usedMicros = totalMicros - leftMicros
+  const fraction = totalMicros > 0 ? usedMicros / totalMicros : 1
+  const level: CreditUsageLevel = !creditSpendable(b)
+    ? 'out'
+    : leftMicros <= totalMicros * CREDIT_LOW_FRACTION
+      ? 'low'
+      : 'ok'
+  return { usedMicros, totalMicros, leftMicros, fraction, level }
+}

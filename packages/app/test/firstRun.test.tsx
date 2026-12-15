@@ -328,6 +328,61 @@ describe('credit in Settings', () => {
   })
 })
 
+describe('the AI usage meter', () => {
+  const member = {
+    period: '2026-12',
+    grantedMicros: 5_000_000,
+    usedMicros: 1_500_000,
+    resetsAt: '2027-01-01T00:00:00Z',
+  }
+
+  it('shows a member’s usage in the header, and what it is made of', async () => {
+    const { user } = mount({
+      signedIn: true,
+      seed: repoOnlySeed,
+      path: '/settings',
+      balance: { balanceMicros: 7_500_000, usedMicros: 1_000_000, member },
+    })
+    const button = await screen.findByRole('button', { name: /^AI usage: \$2\.50 of \$10\.00 used/ })
+    expect(within(button).getByRole('meter', { name: 'AI usage' }).getAttribute('aria-valuenow')).toBe(
+      '2500000',
+    )
+    await user.click(button)
+    const dialog = screen.getByRole('dialog', { name: 'AI usage' })
+    expect(within(dialog).getByText('$7.50 left')).toBeTruthy()
+    expect(within(dialog).getByRole('meter', { name: 'This month' }).getAttribute('aria-valuetext')).toBe(
+      '$1.50 of $5.00 used',
+    )
+    expect(
+      within(dialog).getByRole('meter', { name: 'One-time credit' }).getAttribute('aria-valuetext'),
+    ).toBe('$1.00 of $5.00 used')
+    expect(within(dialog).getByText(/Renews/)).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'AI usage' })).toBeNull()
+    // Settings shows the same meter beside the balance.
+    const section = screen.getByRole('region', { name: 'Astra Member' })
+    expect(within(section).getByRole('meter', { name: 'AI usage' })).toBeTruthy()
+  })
+
+  it('warns when the credit is running low or used up', async () => {
+    const { credit } = mount({
+      signedIn: true,
+      seed: repoOnlySeed,
+      balance: { balanceMicros: 500_000, usedMicros: 4_500_000 },
+    })
+    expect(await screen.findByRole('button', { name: /Running low: \$0\.50 left/ })).toBeTruthy()
+    credit.set({ balanceMicros: 0, usedMicros: 5_000_000 })
+    window.dispatchEvent(new Event('focus'))
+    expect(await screen.findByRole('button', { name: /Astra credit is used up/ })).toBeTruthy()
+  })
+
+  it('is not shown until signed in', async () => {
+    mount({ seed: repoOnlySeed, path: '/settings' })
+    await screen.findByRole('region', { name: 'Account' })
+    expect(screen.queryByRole('button', { name: /^AI usage/ })).toBeNull()
+  })
+})
+
 describe('a free account', () => {
   class RelayClient extends MockClient {
     constructor(relay: Connectivity['relay']) {
