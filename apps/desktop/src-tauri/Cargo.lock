@@ -142,7 +142,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "astra-biosim"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "astra-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-gpu",
  "astra-latex",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "astra-gpu"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "reqwest",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "astra-latex"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "nix 0.32.0",
  "serde",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "astra-llm"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-biosim",
  "astra-thermal",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "astra-node"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-protocol",
  "astra-runtime",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "astra-protocol"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "serde",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "astra-remote"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-node",
  "async-trait",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "astra-runtime"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-llm",
  "astra-protocol",
@@ -291,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "astra-store"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-protocol",
  "rusqlite",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "astra-sync"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "astra-protocol",
  "astra-store",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "astra-thermal"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
