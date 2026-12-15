@@ -814,7 +814,9 @@ function Configure({
         source: query.source,
         units: count,
         extraId,
-        runtime: offer.runtimes.length > 1 ? runtime : null,
+        // Glows.AI is always told: a machine that only runs as a VM is refused when launched as the default
+        // container. Lambda and Google Cloud have the one way to run, so they are not asked.
+        runtime: offer.runtimes.length > (offer.provider === 'glows' ? 0 : 1) ? runtime : null,
         command: command.trim() || null,
         env: env.env,
         httpPorts: ports.ports,

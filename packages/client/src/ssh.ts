@@ -257,7 +257,7 @@ export class MockSshHost implements SshHost {
       }
       this.set({ alias, state: 'installing', detail: null, missing: null })
       await this.wait()
-      this.set({ alias, state: 'installing', detail: 'Compiling astrad v0.2.7', missing: null })
+      this.set({ alias, state: 'installing', detail: 'Compiling astrad v0.2.8', missing: null })
       await this.wait()
       this.installed.add(alias)
       this.set({ alias, state: 'starting', detail: null, missing: null })

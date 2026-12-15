@@ -90,7 +90,7 @@ describe('remote SSH hosts (desktop app)', () => {
     )
     expect(await within(await row('bare-1')).findByText('Installing astrad')).toBeTruthy()
     expect(within(await row('bare-1')).getByText(/takes about ten minutes the first time/)).toBeTruthy()
-    expect(await within(await row('bare-1')).findByText('Compiling astrad v0.2.7')).toBeTruthy()
+    expect(await within(await row('bare-1')).findByText('Compiling astrad v0.2.8')).toBeTruthy()
     expect(await within(await row('bare-1')).findByText('Connected')).toBeTruthy()
     expect(within(await row('bare-1')).queryByRole('button', { name: 'Install astrad on bare-1' })).toBeNull()
     expect(ssh.calls).toContain('connect bare-1 install')
