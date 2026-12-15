@@ -1,6 +1,10 @@
 //! The in-app terminal: a login shell in a pseudo-terminal per tab. Output streams to the webview as
 //! `astra://terminal/<id>/data` events (UTF-8 text) and `astra://terminal/<id>/exit` when the shell ends.
 //! The webview picks the id, so it can listen before the shell starts and miss nothing.
+//!
+//! With `remote` (a connected SSH host's alias, or `codespace:<name>`), the tab's shell runs on that host: the
+//! pseudo-terminal runs the system `ssh -t` (or `gh codespace ssh`) to a login shell there, in `cwd` on the
+//! host. Closing the tab ends that `ssh`.
 
 #[cfg(desktop)]
 pub use imp::*;
@@ -59,21 +63,46 @@ mod imp {
         cwd: Option<String>,
         cols: u16,
         rows: u16,
+        remote: Option<String>,
     ) -> Result<(), String> {
         if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Err("invalid terminal id".into());
         }
+        let mut cmd = match remote.as_deref().filter(|a| !a.is_empty()) {
+            Some(alias) => {
+                let ssh = app
+                    .try_state::<crate::ssh::Ssh>()
+                    .ok_or("remote hosts are not available here")?;
+                let line = ssh
+                    .0
+                    .shell(alias, cwd.as_deref())
+                    .map_err(|e| e.to_string())?;
+                let mut cmd = CommandBuilder::new(&line.program);
+                cmd.args(&line.args);
+                for (k, v) in &line.env {
+                    cmd.env(k, v);
+                }
+                // `ssh` itself starts in the local home folder; the shell's folder is on the host.
+                if let Some(home) = std::env::var_os("HOME") {
+                    cmd.cwd(home);
+                }
+                cmd
+            }
+            None => {
+                let mut cmd = shell();
+                let dir = cwd
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir())
+                    .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+                if let Some(dir) = dir {
+                    cmd.cwd(dir);
+                }
+                cmd
+            }
+        };
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .map_err(|e| e.to_string())?;
-        let mut cmd = shell();
-        let dir = cwd
-            .map(PathBuf::from)
-            .filter(|p| p.is_dir())
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
-        if let Some(dir) = dir {
-            cmd.cwd(dir);
-        }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
@@ -213,8 +242,9 @@ mod stub {
         cwd: Option<String>,
         cols: u16,
         rows: u16,
+        remote: Option<String>,
     ) -> Result<(), String> {
-        let _ = (id, cwd, cols, rows);
+        let _ = (id, cwd, cols, rows, remote);
         Err(UNAVAILABLE.into())
     }
     #[tauri::command]

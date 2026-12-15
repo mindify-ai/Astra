@@ -958,6 +958,20 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::codespace_stop,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_home,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_read,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_read_bytes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_write,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_write_bytes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_base,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_providers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_key_set,

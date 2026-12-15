@@ -28,6 +28,7 @@ use tokio::task::JoinHandle;
 
 pub mod codespaces;
 mod desktop;
+pub mod files;
 mod hosts;
 mod script;
 mod transport;
@@ -36,11 +37,12 @@ pub use codespaces::{
     CodespaceEntry, Gh, SystemGh, codespace_alias, codespace_name, valid_codespace_name,
 };
 pub use desktop::{DEFAULT_DESKTOP_PORT, DesktopView, Desktops};
+pub use files::{RemoteEntry, RemoteKind, Session};
 pub use hosts::{
     Destination, config_hosts, home_dir, parse_destination, ssh_node_id, valid_destination,
 };
 pub use script::{ASTRAD_SOURCE, Upstream};
-pub use transport::{HostRef, SystemSsh, Transport, Tunnel};
+pub use transport::{CommandLine, HostRef, SystemSsh, Transport, Tunnel};
 
 use hosts::SavedHosts;
 use script::{InstallResult, Start, StartResult};
@@ -185,7 +187,12 @@ struct Inner {
     /// The host whose tunnel this node syncs through (peer mode).
     peer: Mutex<Option<String>>,
     key: Mutex<Option<StaticKey>>,
+    /// Each connected host's file session for the code editor, opened on first use.
+    sessions: Mutex<HashMap<String, SessionSlot>>,
 }
+
+/// A host's file session: one request at a time; `None` until opened, and again after it failed.
+type SessionSlot = Arc<tokio::sync::Mutex<Option<Session>>>;
 
 struct Conn {
     status: SshStatus,
@@ -249,6 +256,7 @@ impl Remotes {
                 conns: Mutex::new(HashMap::new()),
                 peer: Mutex::new(None),
                 key: Mutex::new(None),
+                sessions: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -511,9 +519,144 @@ impl Remotes {
             (conn.epoch, task)
         };
         self.inner.release_peer(alias);
+        // Its file session ends with it (dropping it kills its `ssh`).
+        lock(&self.inner.sessions).remove(alias);
         self.inner
             .set(alias, epoch, SshStatus::new(alias, SshState::Idle));
         task
+    }
+
+    /// A connected host, for its files and shells: refused while it isn't connected, so neither starts a
+    /// stopped codespace (and bills it) behind your back.
+    fn connected(&self, alias: &str) -> Result<HostRef> {
+        let host = self.host_ref(alias)?;
+        let state = lock(&self.inner.conns)
+            .get(alias)
+            .map(|c| c.status.state)
+            .unwrap_or(SshState::Idle);
+        if state != SshState::Connected {
+            return Err(RemoteError::Ssh(format!(
+                "{alias} is not connected. Connect it from Remote hosts first."
+            )));
+        }
+        Ok(host)
+    }
+
+    /// The command line that opens a login shell on a connected host, in `cwd` there when it exists, for the
+    /// desktop's terminal to run in its own pseudo-terminal.
+    pub fn shell(&self, alias: &str, cwd: Option<&str>) -> Result<CommandLine> {
+        let host = self.connected(alias)?;
+        let cwd = cwd.filter(|d| !d.is_empty());
+        if let Some(dir) = cwd {
+            files::check_root(dir)?;
+        }
+        self.inner
+            .transport
+            .command_line(&host, &files::shell_command(cwd), true)
+    }
+
+    /// Runs a file script on a connected host through its session, opening the session when there is none and
+    /// trying once more on a fresh one when the old one turns out to be gone.
+    async fn file_request(&self, alias: &str, script: &str) -> Result<files::Reply> {
+        let host = self.connected(alias)?;
+        let slot = lock(&self.inner.sessions)
+            .entry(alias.to_string())
+            .or_default()
+            .clone();
+        let mut session = slot.lock().await;
+        for attempt in 0..2 {
+            if session.is_none() {
+                let line = self.inner.transport.command_line(&host, "sh", false)?;
+                *session = Some(Session::open(&line, &host).await?);
+            }
+            let Some(s) = session.as_mut() else { continue };
+            match s.exec(script).await {
+                Ok(reply) => return Ok(reply),
+                Err(e) => {
+                    *session = None;
+                    if attempt == 1 {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        Err(RemoteError::Ssh(format!("could not reach {alias}")))
+    }
+
+    /// The folder the editor opens on a connected host when you haven't picked one: a codespace's repository
+    /// (`/workspaces/<repo>`), else your home folder there.
+    pub async fn fs_home(&self, alias: &str) -> Result<String> {
+        let out = files::ok(self.file_request(alias, files::home_script()).await?)?;
+        files::parse_home(&out).ok_or_else(|| {
+            RemoteError::Ssh(format!("{alias} did not say where its home folder is"))
+        })
+    }
+
+    /// A folder's entries on a connected host, folders first. `root` is an absolute path there; `dir` is
+    /// relative to it.
+    pub async fn fs_list(&self, alias: &str, root: &str, dir: &str) -> Result<Vec<RemoteEntry>> {
+        files::check_root(root)?;
+        let dir = files::relative(dir)?;
+        let out = files::ok(
+            self.file_request(alias, &files::list_script(root, &dir))
+                .await?,
+        )?;
+        Ok(files::parse_list(&out, &dir))
+    }
+
+    /// A file's bytes on a connected host, refusing one over `limit` bytes.
+    pub async fn fs_read(
+        &self,
+        alias: &str,
+        root: &str,
+        path: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>> {
+        files::check_root(root)?;
+        let path = files::relative(path)?;
+        let size = if limit <= files::MAX_TEXT_BYTES {
+            "2 MB"
+        } else {
+            "32 MB"
+        };
+        let out = files::ok(
+            self.file_request(alias, &files::read_script(root, &path, limit, size))
+                .await?,
+        )?;
+        let bytes = files::decode(&out)?;
+        if bytes.len() as u64 > limit {
+            return Err(RemoteError::Ssh(format!("{path} is larger than {size}.")));
+        }
+        Ok(bytes)
+    }
+
+    /// Replaces a file on a connected host (creating it when its folder exists).
+    pub async fn fs_write(&self, alias: &str, root: &str, path: &str, bytes: &[u8]) -> Result<()> {
+        files::check_root(root)?;
+        let rel = files::relative(path)?;
+        if rel == "." {
+            return Err(RemoteError::Invalid("A file path is required.".into()));
+        }
+        if bytes.len() as u64 > files::MAX_BINARY_BYTES {
+            return Err(RemoteError::Invalid(format!(
+                "{rel} would be larger than 32 MB."
+            )));
+        }
+        let script = files::write_script(root, &rel, bytes, &files::new_nonce());
+        files::ok(self.file_request(alias, &script).await?)?;
+        Ok(())
+    }
+
+    /// The file as last committed on a connected host (git `HEAD` there), for the editor's diff. `None` when
+    /// there is none, or it isn't UTF-8 text under 2 MB.
+    pub async fn fs_base(&self, alias: &str, root: &str, path: &str) -> Result<Option<String>> {
+        files::check_root(root)?;
+        let rel = files::relative(path)?;
+        let out = files::ok(
+            self.file_request(alias, &files::base_script(root, &rel))
+                .await?,
+        )?;
+        Ok(files::parse_base(&out)?.and_then(|b| String::from_utf8(b).ok()))
     }
 }
 

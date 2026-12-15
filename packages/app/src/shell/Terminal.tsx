@@ -3,6 +3,7 @@ import { buttonClass, CloseIcon, cx, Eyebrow, ResizeHandle, useResizable } from 
 import '@xterm/xterm/css/xterm.css'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useAstraState, useHost, usePlatform, useUi } from '../context'
+import { hostLabel, useRemoteFolder, useSsh } from '../shared/ssh'
 
 /** The terminal toggle for the header (desktop app only). */
 export function TerminalButton() {
@@ -24,7 +25,8 @@ export function TerminalButton() {
 
 /**
  * Lays the page out above a terminal dock when the host can run shells (the desktop app). The dock stays
- * mounted while hidden, so shells keep running between toggles.
+ * mounted while hidden, so shells keep running between toggles. While an SSH host or a codespace is connected
+ * (the one the editor works on), new shells open there, in the folder the editor opened.
  */
 export function WithTerminal({ children }: { children: ReactNode }) {
   const host = useHost()
@@ -63,6 +65,8 @@ export function WithTerminal({ children }: { children: ReactNode }) {
 interface Tab {
   key: number
   cwd: string | null
+  /** The connected host the shell runs on (its alias); null for this machine. */
+  remote: string | null
   /** Typed into the shell once it starts. */
   command?: string
 }
@@ -102,7 +106,13 @@ function TerminalDock({
   const s = useAstraState()
   const ui = useUi()
   const repo = s.repositories[ui.repoId]
-  const cwd = repo?.path ?? null
+  const ssh = useSsh()
+  const target = ssh?.target ?? null
+  const { folder } = useRemoteFolder(target)
+  // On a host, its folder (or its home while that is unknown); here, the repository's folder.
+  const cwd = target ? (folder.status === 'ready' ? folder.path : null) : (repo?.path ?? null)
+  /** Whether a new shell knows where to start: on a host, once its folder is known (or can't be). */
+  const settled = !target || folder.status !== 'loading'
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, setActive] = useState<number | null>(null)
   const next = useRef(1)
@@ -127,7 +137,7 @@ function TerminalDock({
   const right = edge === 'right'
 
   const add = (command?: string) => {
-    const tab = { key: next.current++, cwd, command }
+    const tab = { key: next.current++, cwd, remote: target, command }
     setTabs((t) => [...t, tab])
     setActive(tab.key)
   }
@@ -142,15 +152,19 @@ function TerminalDock({
   }
 
   // A command sent to the dock runs once, in a shell of its own. Otherwise, opening the dock with no shell
-  // starts one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the dock opens or a command arrives
+  // starts one. Switching to a host (connecting one) or back opens a shell there while the dock is open.
+  const placed = useRef<string | null | undefined>(undefined)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the dock opens, a command arrives or the place changes
   useEffect(() => {
+    if (!settled) return
+    const moved = placed.current !== undefined && placed.current !== target
+    placed.current = target
     const run = ui.terminalRun
     if (run && run.id !== ran.current) {
       ran.current = run.id
       add(run.command)
-    } else if (open && tabs.length === 0) add()
-  }, [open, ui.terminalRun])
+    } else if (open && (tabs.length === 0 || moved)) add()
+  }, [open, ui.terminalRun, target, settled])
 
   return (
     <section
@@ -183,7 +197,8 @@ function TerminalDock({
                 className="h-7 border-0 bg-transparent p-0 font-mono text-spec text-inherit"
                 onClick={() => setActive(t.key)}
               >
-                {i + 1} · {t.cwd ? t.cwd.split('/').pop() : '~'}
+                {i + 1} · {t.remote ? `${hostLabel(t.remote)}:` : ''}
+                {t.cwd ? t.cwd.split('/').pop() || '/' : '~'}
               </button>
               <button
                 type="button"
@@ -198,7 +213,13 @@ function TerminalDock({
           <button
             type="button"
             aria-label="New shell"
-            title={cwd ? `New shell in ${cwd}` : 'New shell'}
+            title={
+              target
+                ? `New shell on ${hostLabel(target)}${cwd ? ` in ${cwd}` : ''}`
+                : cwd
+                  ? `New shell in ${cwd}`
+                  : 'New shell'
+            }
             className="h-7 border-0 bg-transparent px-2 text-ink-muted hover:text-ink"
             onClick={() => add()}
           >
@@ -224,6 +245,7 @@ function TerminalDock({
             key={t.key}
             host={host}
             cwd={t.cwd}
+            remote={t.remote}
             command={t.command}
             visible={open && t.key === active}
             onExit={() => remove(t.key)}
@@ -250,12 +272,15 @@ const shellTheme = () => ({
 function Shell({
   host,
   cwd,
+  remote,
   command,
   visible,
   onExit,
 }: {
   host: TerminalHost
   cwd: string | null
+  /** The connected host to open the shell on; null for this machine. */
+  remote: string | null
   /** Typed into the shell once it starts, then Enter. */
   command?: string
   visible: boolean
@@ -269,6 +294,7 @@ function Shell({
   // biome-ignore lint/correctness/useExhaustiveDependencies: one shell per mount; cwd is fixed at creation
   useEffect(() => {
     let disposed = false
+    let ended = false
     let session: TerminalSession | null = null
     let observer: ResizeObserver | null = null
     let dispose = () => {}
@@ -307,12 +333,19 @@ function Shell({
         term.dispose()
       }
       try {
+        if (remote) term.write(`Connecting to ${hostLabel(remote)}…\r\n`)
         session = await host.open({
           cwd,
+          remote,
           cols: term.cols,
           rows: term.rows,
           onData: (d) => term.write(d),
-          onExit: () => exit.current(),
+          onExit: () => {
+            // A shell on a host ends when its connection does: keep why on screen until a key is pressed.
+            if (!remote) return exit.current()
+            ended = true
+            term.write(`\r\n[The shell on ${hostLabel(remote)} ended. Press any key to close this tab.]\r\n`)
+          },
         })
       } catch (err) {
         term.write(`Could not start a shell: ${String(err)}\r\n`)
@@ -320,7 +353,7 @@ function Shell({
       }
       if (disposed) return session.close()
       const s = session
-      term.onData((d) => s.write(d))
+      term.onData((d) => (ended ? exit.current() : s.write(d)))
       term.onResize(({ cols, rows }) => s.resize(cols, rows))
       observer = new ResizeObserver(refit)
       observer.observe(el.current)

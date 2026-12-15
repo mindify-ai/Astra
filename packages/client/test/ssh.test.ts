@@ -153,3 +153,26 @@ describe('codespaces', () => {
     expect(await ssh.statuses()).toEqual([])
   })
 })
+
+describe('a connected host’s files', () => {
+  it('reads and writes them only while the host is connected', async () => {
+    const ssh = new MockSshHost()
+    const files = ssh.files('build-box')
+    await expect(ssh.home('build-box')).rejects.toThrow('not connected')
+    await expect(files.list('/home/dev', '')).rejects.toThrow('not connected')
+    await ssh.connect('build-box')
+    expect(await ssh.home('build-box')).toBe('/home/dev')
+    expect((await files.list('/home/dev', '')).map((e) => e.name)).toEqual(['src', '.bashrc', 'README.md'])
+    await files.write('/home/dev', 'notes.txt', 'hi')
+    expect(await files.read('/home/dev', 'notes.txt')).toBe('hi')
+    expect(await files.base?.('/home/dev', 'README.md')).toBe('# build-box\n')
+    await ssh.disconnect('build-box', false)
+    await expect(files.read('/home/dev', 'notes.txt')).rejects.toThrow('not connected')
+  })
+
+  it('opens a codespace at its repository', async () => {
+    const ssh = new MockSshHost()
+    await ssh.connect(codespaceAlias('fuzzy-train-4j7q9w'))
+    expect(await ssh.home(codespaceAlias('fuzzy-train-4j7q9w'))).toBe('/workspaces/astra')
+  })
+})

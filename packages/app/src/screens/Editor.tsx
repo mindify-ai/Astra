@@ -1,4 +1,5 @@
 import {
+  codespaceName,
   type FileEntry,
   type FilesHost,
   type LatexHost,
@@ -15,8 +16,10 @@ import {
   Eyebrow,
   FileIcon,
   ResizeHandle,
+  Select,
   Spec,
   SpecStatus,
+  TextInput,
   useResizable,
 } from '@astra/ui'
 import { openSearchPanel } from '@codemirror/search'
@@ -61,6 +64,7 @@ import {
   previousChange,
 } from '../shared/codeEditor'
 import { setLatexHints } from '../shared/latexLanguage'
+import { hostLabel, type RemoteFolder, type SshApi, useRemoteFolder, useSsh } from '../shared/ssh'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { LayoutMenu, Workbench } from '../shell/Workbench'
 
@@ -164,11 +168,22 @@ function safeMemoryFiles(
   }
 }
 
-/** The code editor for the current repository: explorer, open-file tabs, editor and status bar. */
+/** The last segment of a folder path (`/` for the root). */
+const folderName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || '/'
+
+/**
+ * The code editor for the current repository: explorer, open-file tabs, editor and status bar. While an SSH
+ * host or a codespace is connected, it works on the files there instead (a folder on the host, its
+ * repository by default), as the terminal's new shells do.
+ */
 export function Editor() {
   const s = useAstraState()
   const ui = useUi()
   const host = useHost()
+  const ssh = useSsh()
+  const target = ssh?.target ?? null
+  const remoteFiles = target && ssh ? ssh.files(target) : null
+  const { folder, choose } = useRemoteFolder(remoteFiles ? target : null)
   const repo = s.repositories[ui.repoId]
   const { missions, results } = s
   const demo = useMemo(() => {
@@ -185,7 +200,26 @@ export function Editor() {
   }, [host.files, repo, missions, results])
 
   let body: ReactNode
-  if (!repo) {
+  if (target && remoteFiles) {
+    const label = hostLabel(target)
+    body =
+      folder.status === 'ready' ? (
+        <Workspace
+          key={`${target}\u0000${folder.path}`}
+          files={remoteFiles}
+          root={folder.path}
+          repoName={folderName(folder.path)}
+          remote={target}
+          demo={false}
+        />
+      ) : folder.status === 'loading' ? (
+        <Empty title={`Opening ${label}…`}>Reading the folder to open on {label}.</Empty>
+      ) : (
+        <Empty title={`Astra couldn’t open files on ${label}.`}>
+          {folder.error} Pick a folder there above, or work on this computer.
+        </Empty>
+      )
+  } else if (!repo) {
     body = (
       <Empty title="No repository yet." action>
         Add a repository to browse and edit its files.
@@ -219,11 +253,134 @@ export function Editor() {
     )
   }
 
+  const where = ssh?.connected.some((a) => ssh.files(a)) ? (
+    <WorkOn ssh={ssh} folder={target ? folder : null} onChoose={choose} />
+  ) : null
+
   return (
     <Page className="h-dvh" header={<AppHeader repoSelect nav={null} actions={<LayoutMenu />} />}>
       <h1 className="sr-only">Code editor</h1>
-      <Workbench>{body}</Workbench>
+      <Workbench>
+        {where ? (
+          <div className="flex min-h-0 min-w-0 grow flex-col">
+            {where}
+            <div className="flex min-h-0 min-w-0 grow">{body}</div>
+          </div>
+        ) : (
+          body
+        )}
+      </Workbench>
     </Page>
+  )
+}
+
+/**
+ * Where the editor works, shown while a host is connected: this computer or a connected host, and on a host
+ * the folder it opened there, which you can change.
+ */
+function WorkOn({
+  ssh,
+  folder,
+  onChoose,
+}: {
+  ssh: SshApi
+  /** The folder open on the host; null while working on this computer. */
+  folder: RemoteFolder | null
+  onChoose: (path: string) => void
+}) {
+  const target = ssh.target
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [invalid, setInvalid] = useState<string | null>(null)
+  // A different host starts out showing its folder, not a half-typed one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the host changes
+  useEffect(() => {
+    setEditing(false)
+    setInvalid(null)
+  }, [target])
+  const current = folder?.status === 'ready' ? folder.path : ''
+  const open = () => {
+    const path = draft.trim()
+    if (!path.startsWith('/')) {
+      setInvalid('Type a full path on the host, starting with /.')
+      return
+    }
+    onChoose(path)
+    setEditing(false)
+    setInvalid(null)
+  }
+  return (
+    <section
+      aria-label="Where the editor works"
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-alt px-4 py-1.5"
+    >
+      <Spec>WORKING ON</Spec>
+      <Select
+        size="sm"
+        aria-label="Work on"
+        value={target ?? ''}
+        onChange={(e) => ssh.setTarget(e.target.value || null)}
+      >
+        <option value="">This computer</option>
+        {ssh.connected.map((a) => (
+          <option key={a} value={a}>
+            {codespaceName(a) ? `Codespace ${hostLabel(a)}` : `SSH ${a}`}
+          </option>
+        ))}
+      </Select>
+      {target ? (
+        <SpecStatus tone="success">{codespaceName(target) ? 'CODESPACE' : 'SSH'} · CONNECTED</SpecStatus>
+      ) : null}
+      {target && editing ? (
+        <form
+          className="flex min-w-0 grow items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            open()
+          }}
+        >
+          <TextInput
+            size="sm"
+            mono
+            autoFocus
+            className="min-w-0 grow"
+            aria-label={`Folder on ${hostLabel(target)}`}
+            aria-invalid={invalid ? true : undefined}
+            placeholder="/home/you/project"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
+          />
+          <button type="submit" className={buttonClass('outline', 'sm')}>
+            OPEN
+          </button>
+          <button type="button" className={buttonClass('text', 'sm')} onClick={() => setEditing(false)}>
+            CANCEL
+          </button>
+          {invalid ? (
+            <span role="alert" className="text-body-sm text-danger">
+              {invalid}
+            </span>
+          ) : null}
+        </form>
+      ) : target ? (
+        <>
+          <Data className="min-w-0 truncate" title={current}>
+            {current || '…'}
+          </Data>
+          <button
+            type="button"
+            className={buttonClass('text', 'sm')}
+            onClick={() => {
+              setDraft(current)
+              setEditing(true)
+            }}
+          >
+            CHANGE FOLDER
+          </button>
+        </>
+      ) : null}
+    </section>
   )
 }
 
@@ -279,6 +436,8 @@ interface Doc {
   future?: DocModel[]
   /** The run of edits the last change belonged to (typing in one paragraph), which undo takes as one step. */
   burst?: string
+  /** Moves when REFRESH read a newer copy, so the views draw it afresh. */
+  rev?: number
 }
 
 /** The largest file that opens as text to edit (the hosts' own limit); a larger mesh is only drawn. */
@@ -293,6 +452,7 @@ function Workspace({
   root,
   repoName,
   latex,
+  remote,
   demo,
 }: {
   files: FilesHost
@@ -300,6 +460,8 @@ function Workspace({
   repoName: string
   /** A TeX engine on this machine, to compile LaTeX with. */
   latex?: LatexHost
+  /** The connected host the files are on (its alias); this machine when left out. */
+  remote?: string
   demo: boolean
 }) {
   const navigate = useNavigate()
@@ -512,6 +674,108 @@ function Workspace({
     [files, root],
   )
 
+  const [refreshing, setRefreshing] = useState(false)
+  /**
+   * REFRESH: lists every folder read so far again, and reads every open file without unsaved edits again, so
+   * the explorer and the tabs show what is on disk now (a shell, an agent or a teammate may have changed it).
+   * A folder that is gone closes; a file that is gone says so in its tab.
+   */
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true)
+    const listed = [...new Set(['', ...requested.current])]
+    const lists = listed.map((dir) =>
+      files.list(root, dir).then(
+        (entries) => {
+          requested.current.add(dir)
+          setDirs((d) => ({ ...d, [dir]: { status: 'ready', entries } }))
+        },
+        (err: unknown) => {
+          requested.current.delete(dir)
+          if (dir === '') {
+            setDirs((d) => ({ ...d, '': { status: 'error', error: message(err) } }))
+            return
+          }
+          setDirs(({ [dir]: _, ...rest }) => rest)
+          setExpanded((prev) => {
+            const next = new Set(prev)
+            next.delete(dir)
+            return next
+          })
+        },
+      ),
+    )
+    const reads = docsRef.current
+      .filter((d) => d.status !== 'loading' && !d.saving && !isDirty(d))
+      .map(async (d) => {
+        const { path } = d
+        try {
+          if (d.model || documentKind(path)) {
+            if (!files.readBytes) return
+            const [bytes, { openDocument }] = await Promise.all([
+              files.readBytes(root, path),
+              import('../preview/docs/document'),
+            ])
+            const model = openDocument(path, bytes)
+            setDocs((ds) =>
+              ds.map((x) =>
+                x.path === path && !isDirty(x)
+                  ? {
+                      ...x,
+                      status: 'ready',
+                      error: null,
+                      model,
+                      savedModel: model,
+                      past: [],
+                      future: [],
+                      rev: (x.rev ?? 0) + 1,
+                    }
+                  : x,
+              ),
+            )
+            return
+          }
+          let text: string | null
+          let bytes: Uint8Array | undefined
+          if (files.readBytes && mayBeBinary(path)) {
+            const b = await files.readBytes(root, path)
+            text = b.byteLength <= MAX_TEXT_BYTES ? utf8Text(b) : null
+            bytes = text === null ? b : undefined
+          } else {
+            text = await files.read(root, path)
+          }
+          const base = files.base ? await files.base(root, path).catch(() => null) : undefined
+          setDocs((ds) =>
+            ds.map((x) => {
+              if (x.path !== path || isDirty(x)) return x
+              const same = x.status === 'ready' && text !== null && x.text === text && !x.bytes && !bytes
+              if (same) return base === undefined ? x : { ...x, base }
+              states.delete(path)
+              return {
+                ...x,
+                status: 'ready',
+                error: null,
+                text: text ?? '',
+                saved: text ?? '',
+                bytes,
+                preview: bytes ? true : x.status === 'ready' ? x.preview : opensAsPreview(path, text ?? ''),
+                ...(base === undefined ? {} : { base }),
+                rev: (x.rev ?? 0) + 1,
+              }
+            }),
+          )
+        } catch (err) {
+          setDocs((ds) =>
+            ds.map((x) =>
+              x.path === path && !isDirty(x) ? { ...x, status: 'error', error: message(err) } : x,
+            ),
+          )
+        }
+      })
+    await Promise.allSettled([...lists, ...reads])
+    setEpoch((n) => n + 1)
+    setRefreshing(false)
+  }, [files, root, states])
+
   /**
    * A preview made a file to keep (a page, a PDF). On disk it goes beside its source, asking before it
    * replaces anything; the demo's files live in the tab, so there it is handed to the browser to download.
@@ -652,7 +916,7 @@ function Workspace({
 
   const codeEditor = (doc: Doc) => (
     <CodeEditor
-      key={doc.path}
+      key={`${doc.path}\u0000${doc.rev ?? 0}`}
       path={doc.path}
       text={doc.text}
       original={showDiff ? (doc.base ?? doc.saved) : null}
@@ -686,11 +950,27 @@ function Workspace({
         className="relative box-border flex shrink-0 flex-col border-r border-line bg-surface-alt"
       >
         <ResizeHandle {...explorerHandle} label="Resize explorer" />
-        <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line px-4">
+        <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
           <Eyebrow as="h2">Explorer</Eyebrow>
-          <Spec className="truncate" title={root}>
+          <Spec className="min-w-0 truncate" title={remote ? `${remote}:${root}` : root}>
             {repoName}
           </Spec>
+          <span className="grow" />
+          <button
+            type="button"
+            className={buttonClass('text', 'sm', 'shrink-0')}
+            aria-label="Refresh files"
+            title={
+              remote
+                ? `Read the folders and open files on ${hostLabel(remote)} again`
+                : 'Read the folders and open files from disk again'
+            }
+            disabled={refreshing}
+            aria-busy={refreshing || undefined}
+            onClick={() => void refreshAll()}
+          >
+            {refreshing ? 'REFRESHING' : 'REFRESH'}
+          </button>
         </div>
         <div className="min-h-0 grow overflow-auto py-2">
           {!rootDir || rootDir.status === 'loading' ? (
@@ -810,7 +1090,7 @@ function Workspace({
               fallback={<p className="m-0 grow bg-surface-sunken p-6 text-ink-muted">Opening {doc.path}…</p>}
             >
               <DocumentView
-                key={doc.path}
+                key={`${doc.path}\u0000${doc.rev ?? 0}`}
                 path={doc.path}
                 model={doc.model}
                 onChange={(next, burst) => changeModel(doc.path, next, burst)}
@@ -824,7 +1104,7 @@ function Workspace({
             </Suspense>
           ) : previewing ? (
             <Preview
-              key={doc.path}
+              key={`${doc.path}\u0000${doc.rev ?? 0}`}
               path={doc.path}
               text={doc.text}
               bytes={doc.bytes}
