@@ -219,13 +219,17 @@ resource "google_cloud_run_v2_service" "relay" {
           GITLAB_CLIENT_ID               = var.gitlab_oauth_client_id
           CLERK_PUBLISHABLE_KEY          = var.clerk_publishable_key
           STRIPE_PRO_PRICE_ID            = var.stripe_pro_price_id
+          STRIPE_MEMBER_PRO_PRICE_ID     = var.stripe_member_pro_price_id
+          STRIPE_MEMBER_MAX_PRICE_ID     = var.stripe_member_max_price_id
           STRIPE_AUTOMATIC_TAX           = var.stripe_automatic_tax ? "true" : ""
           STRIPE_PORTAL_CONFIGURATION_ID = var.stripe_portal_configuration_id
-          # First-time members' free trial, only with Astra Member on (no Stripe settings at all otherwise).
+          # New accounts' no-card trial, only with Astra Member on (no Stripe settings at all otherwise).
           STRIPE_TRIAL_DAYS = var.stripe_pro_price_id != "" ? tostring(var.stripe_trial_days) : ""
           # Astra credit amounts, in US dollars. Unset: the relay's own defaults (and no daily cap).
           ASTRA_CREDIT_GRANT_USD          = var.credit_grant_usd == null ? "" : tostring(var.credit_grant_usd)
           ASTRA_CREDIT_MEMBER_MONTHLY_USD = var.credit_member_monthly_usd == null ? "" : tostring(var.credit_member_monthly_usd)
+          ASTRA_CREDIT_PRO_MONTHLY_USD    = var.credit_pro_monthly_usd == null ? "" : tostring(var.credit_pro_monthly_usd)
+          ASTRA_CREDIT_MAX_MONTHLY_USD    = var.credit_max_monthly_usd == null ? "" : tostring(var.credit_max_monthly_usd)
           ASTRA_CREDIT_DAILY_BUDGET_USD   = var.credit_daily_budget_usd == null ? "" : tostring(var.credit_daily_budget_usd)
           ASTRA_AGENT_DAILY_RUNS          = var.agent_daily_runs == null ? "" : tostring(var.agent_daily_runs)
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
@@ -266,10 +270,28 @@ resource "google_cloud_run_v2_service" "relay" {
       error_message = "Astra Member: set stripe_secret_key, stripe_webhook_secret and stripe_pro_price_id together, or none of them."
     }
 
+    # Pro and Max are sold on top of Sync: their prices alone would sell nothing.
+    precondition {
+      condition     = var.stripe_pro_price_id != "" || var.stripe_member_pro_price_id == "" && var.stripe_member_max_price_id == ""
+      error_message = "Astra Member: stripe_member_pro_price_id and stripe_member_max_price_id need stripe_pro_price_id (Sync) and the Stripe secrets."
+    }
+
+    # Each plan has its own Stripe price: one price for two plans would sell one at the other's price.
+    precondition {
+      condition     = length(compact([var.stripe_pro_price_id, var.stripe_member_pro_price_id, var.stripe_member_max_price_id])) == length(distinct(compact([var.stripe_pro_price_id, var.stripe_member_pro_price_id, var.stripe_member_max_price_id])))
+      error_message = "Astra Member: stripe_pro_price_id, stripe_member_pro_price_id and stripe_member_max_price_id must be three different Stripe prices (US$10, US$20 and US$100 a month)."
+    }
+
     # Astra credit is off without the key, so an amount set without it would quietly do nothing.
     precondition {
       condition     = local.astra_credit || var.credit_grant_usd == null && var.credit_member_monthly_usd == null && var.credit_daily_budget_usd == null
       error_message = "Astra credit: credit_grant_usd, credit_member_monthly_usd and credit_daily_budget_usd need anthropic_api_key. Set the key, or leave the amounts unset."
+    }
+
+    # Pro and Max allowances pay for the Claude gateway: without its key they do nothing.
+    precondition {
+      condition     = local.astra_credit || var.credit_pro_monthly_usd == null && var.credit_max_monthly_usd == null
+      error_message = "Astra credit: credit_pro_monthly_usd and credit_max_monthly_usd need anthropic_api_key. Set the key, or leave the amounts unset."
     }
 
     # Astra Agent is off without the run key, so a cap set without it would quietly do nothing.

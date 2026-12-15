@@ -7,7 +7,13 @@
  * GitHub codespaces connect the same way, through your own `gh codespace ssh` and its sign-in: a codespace's
  * alias is `codespace:<name>` (see `codespaceAlias`), and `connect`, `disconnect` and statuses take it like any
  * other host's. It is never saved, so `hosts()` does not list it: `codespaces()` does.
+ *
+ * Once a host is connected, the code editor and the terminal work on it, like an editor's remote-SSH mode:
+ * `files(alias)` reads and writes the files there (through one `ssh` session the shell keeps per host) and
+ * the terminal opens its shells there (`TerminalOpenOptions.remote`).
  */
+import { toBase64 } from './base64'
+import { type FileEntry, type FilesHost, memoryFiles } from './files'
 
 /** A host you can connect to. */
 export interface SshHostEntry {
@@ -126,6 +132,16 @@ export interface SshHost {
   codespaces(): Promise<Codespace[]>
   /** Stops a codespace on GitHub (its compute stops billing; its disk is kept), disconnecting it first. */
   stopCodespace(name: string): Promise<void>
+  /**
+   * The folder the editor opens on a connected host when none was picked: a codespace's repository
+   * (`/workspaces/<repo>`), else the home folder there. Hosts that can't reach files leave it out.
+   */
+  home?(alias: string): Promise<string>
+  /**
+   * A connected host's files, for the code editor: `root` is an absolute folder on the host and every path is
+   * confined to it there, as on this machine. Calls fail while the host isn't connected.
+   */
+  files?(alias: string): FilesHost
 }
 
 /** Where `astrad` is built from on a host that has none (`ASTRAD_SOURCE` in `astra-remote`). */
@@ -207,6 +223,19 @@ export function tauriSsh(single: boolean): SshHost {
     statuses: () => invoke<SshStatus[]>('ssh_statuses'),
     codespaces: () => invoke<Codespace[]>('codespaces_list'),
     stopCodespace: (name) => invoke<void>('codespace_stop', { name }),
+    home: (alias) => invoke<string>('remote_files_home', { alias }),
+    files: (alias) => ({
+      list: (root, dir) => invoke<FileEntry[]>('remote_files_list', { alias, root, dir }),
+      read: (root, path) => invoke<string>('remote_files_read', { alias, root, path }),
+      async readBytes(root, path) {
+        const data = await invoke<ArrayBuffer | number[]>('remote_files_read_bytes', { alias, root, path })
+        return data instanceof ArrayBuffer ? new Uint8Array(data) : Uint8Array.from(data)
+      },
+      write: (root, path, text) => invoke<void>('remote_files_write', { alias, root, path, text }),
+      writeBytes: (root, path, bytes) =>
+        invoke<void>('remote_files_write_bytes', { alias, root, path, data: toBase64(bytes) }),
+      base: (root, path) => invoke<string | null>('remote_files_base', { alias, root, path }),
+    }),
     subscribe(listener) {
       let stop: (() => void) | null = null
       let cancelled = false
@@ -234,6 +263,9 @@ const named = (alias: string, prefix: string) => alias.startsWith(prefix) || ali
  *
  * Codespaces: two by default (one running, one stopped). Connecting a stopped one starts it; one named
  * `nossh*` has no SSH server. `codespaceError` makes listing fail (as `gh` does when it is not signed in).
+ *
+ * Each host has a small file tree in memory (a README and a script), which the editor reads while it is
+ * connected; a codespace's opens at `/workspaces/<repo>`, any other host's at `/home/dev`.
  */
 export class MockSshHost implements SshHost {
   private saved: string[] = []
@@ -274,6 +306,53 @@ export class MockSshHost implements SshHost {
 
   /** How many times the codespaces were listed (not in `calls`: listing is not an action). */
   codespaceLists = 0
+
+  /** Each host's files, made the first time the editor asks for them. */
+  private trees = new Map<string, FilesHost>()
+
+  async home(alias: string): Promise<string> {
+    this.connected(alias)
+    const space = codespaceName(alias)
+    const repo = space ? this.spaces.find((c) => c.name === space)?.repository : null
+    return repo ? `/workspaces/${repo.split('/').pop()}` : '/home/dev'
+  }
+
+  files(alias: string): FilesHost {
+    let tree = this.trees.get(alias)
+    if (!tree) {
+      const name = codespaceName(alias) ?? alias
+      tree = memoryFiles(
+        {
+          'README.md': `# ${name}\n\nFiles on ${alias}, opened over SSH.\n`,
+          'src/train.py': 'import torch\n\nprint(torch.cuda.is_available())\n',
+          '.bashrc': 'export PATH="$HOME/.cargo/bin:$PATH"\n',
+        },
+        { 'README.md': `# ${name}\n` },
+      )
+      this.trees.set(alias, tree)
+    }
+    const t = tree
+    // Every call checks the host is still connected, as the desktop shell does.
+    const guard =
+      <A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+      async (...a: A) => {
+        this.connected(alias)
+        return f(...a)
+      }
+    return {
+      list: guard(t.list),
+      read: guard(t.read),
+      write: guard(t.write),
+      ...(t.readBytes ? { readBytes: guard(t.readBytes) } : {}),
+      ...(t.writeBytes ? { writeBytes: guard(t.writeBytes) } : {}),
+      ...(t.base ? { base: guard(t.base) } : {}),
+    }
+  }
+
+  private connected(alias: string) {
+    if (this.status.get(alias)?.state !== 'connected')
+      throw new Error(`${alias} is not connected. Connect it from Remote hosts first.`)
+  }
 
   async codespaces(): Promise<Codespace[]> {
     this.codespaceLists += 1

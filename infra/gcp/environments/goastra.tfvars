@@ -14,7 +14,12 @@ relay_service_name = "astra-cloud-service"
 # six events to https://goastra.cloud.run/v1/billing/webhook; its signing secret is the whsec_ above. An older
 # endpoint on the same address (we_1UjBcmJhtf8ntAD88LK86N8b) is disabled: the relay never held its secret, so every
 # delivery from it failed as badSignature. Keep one endpoint per address.
-stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC" # Astra Member, US$10 a month
+# One product per plan, each named as the apps name it (fixtures/member-plans.json); the price nicknames and lookup
+# keys match. The portal configuration lets members switch between the three: an upgrade is charged pro rata at
+# once, a downgrade waits for the end of the paid month, and switching keeps a trial.
+stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC" # Astra Member Sync · $10 a month (USD), astra_member_sync_monthly
+stripe_member_pro_price_id     = "price_1UmmUdJhtf8ntAD8MGlMf6A7" # Astra Member Pro · $20 a month (USD), astra_member_pro_monthly
+stripe_member_max_price_id     = "price_1UmmUjJhtf8ntAD8GFtcBWcu" # Astra Member Max · $100 a month (USD), astra_member_max_monthly
 stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"   # returns to https://goastra.cloud.run/settings
 
 # Astra accounts (Clerk): how people sign in to sync. The publishable key is public; the relay image's web build

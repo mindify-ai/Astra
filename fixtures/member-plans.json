@@ -1,0 +1,29 @@
+{
+  "about": "Astra Member's plans, named and priced the same in the apps (packages/client/src/billing.ts), on the relay's Checkout page (crates/astra-server/src/billing.rs) and in Stripe (product name, price nickname and lookup key). Both test suites read this file; change all three places together.",
+  "plans": [
+    {
+      "level": "sync",
+      "name": "Astra Member Sync",
+      "usd": 10,
+      "price": "$10 a month (USD)",
+      "stripeNickname": "Astra Member Sync · $10 a month (USD)",
+      "stripeLookupKey": "astra_member_sync_monthly"
+    },
+    {
+      "level": "pro",
+      "name": "Astra Member Pro",
+      "usd": 20,
+      "price": "$20 a month (USD)",
+      "stripeNickname": "Astra Member Pro · $20 a month (USD)",
+      "stripeLookupKey": "astra_member_pro_monthly"
+    },
+    {
+      "level": "max",
+      "name": "Astra Member Max",
+      "usd": 100,
+      "price": "$100 a month (USD)",
+      "stripeNickname": "Astra Member Max · $100 a month (USD)",
+      "stripeLookupKey": "astra_member_max_monthly"
+    }
+  ]
+}

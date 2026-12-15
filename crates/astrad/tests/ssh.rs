@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use astra_node::{Node, NodeConfig};
 use astra_remote::{
-    Gh, HostRef, RemoteError, Remotes, RemotesConfig, Source, SshState, SshStatus, Transport,
-    Tunnel, Upstream, ssh_node_id,
+    CommandLine, Gh, HostRef, RemoteError, RemoteKind, Remotes, RemotesConfig, Source, SshState,
+    SshStatus, Transport, Tunnel, Upstream, ssh_node_id,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Notify;
@@ -68,6 +68,23 @@ impl Transport for LocalHost {
             ));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// `sh -c <command>` under the host's `HOME`: the editor's file session and a terminal's shell.
+    fn command_line(
+        &self,
+        _host: &HostRef,
+        command: &str,
+        _tty: bool,
+    ) -> Result<CommandLine, RemoteError> {
+        Ok(CommandLine {
+            program: "sh".into(),
+            args: vec!["-c".into(), command.into()],
+            env: vec![
+                ("HOME".into(), self.home.to_string_lossy().into_owned()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+            ],
+        })
     }
 
     async fn forward(
@@ -264,6 +281,69 @@ async fn connects_a_host_over_ssh_and_keeps_it_connected() {
         "the running astrad was reused"
     );
 
+    // The code editor works on the host's files while it is connected: its home folder by default.
+    let root = remotes.fs_home("build-box").await.expect("home");
+    assert_eq!(
+        Path::new(&root),
+        home.canonicalize().expect("canonical home"),
+        "the host's home"
+    );
+    std::fs::create_dir_all(home.join("project/src")).expect("mkdir");
+    std::fs::write(home.join("project/README.md"), "# project\n").expect("write");
+    let project = format!("{root}/project");
+    let entries = remotes
+        .fs_list("build-box", &project, "")
+        .await
+        .expect("list");
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.kind))
+            .collect::<Vec<_>>(),
+        [("src", RemoteKind::Dir), ("README.md", RemoteKind::File)]
+    );
+    remotes
+        .fs_write("build-box", &project, "src/lib.rs", b"pub fn a() {}\n")
+        .await
+        .expect("write");
+    assert_eq!(
+        remotes
+            .fs_read("build-box", &project, "src/lib.rs", 1024)
+            .await
+            .expect("read"),
+        b"pub fn a() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join("project/src/lib.rs")).expect("on the host"),
+        "pub fn a() {}\n"
+    );
+    assert!(
+        remotes
+            .fs_read("build-box", &project, "../.astra/ssh", 1024)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        remotes
+            .fs_base("build-box", &project, "README.md")
+            .await
+            .expect("base"),
+        None,
+        "not a repository"
+    );
+    // A terminal's shell on the host, in the folder.
+    let shell = remotes
+        .shell("build-box", Some(&project))
+        .expect("shell command");
+    assert_eq!(shell.program, Path::new("sh"));
+    assert!(
+        shell.args.last().is_some_and(|c| c.contains("/project")),
+        "{shell:?}"
+    );
+    // An unconnected host's files and shells are refused, so nothing starts one behind your back.
+    assert!(remotes.fs_home("me@other:2222").await.is_err());
+    assert!(remotes.shell("me@other:2222", None).is_err());
+
     // The app restarts: closing every connection returns once the tunnels are gone, and astrad keeps running.
     assert_eq!(live.load(Ordering::SeqCst), 1);
     remotes.close_all().await;
@@ -285,6 +365,10 @@ async fn connects_a_host_over_ssh_and_keeps_it_connected() {
         .await
         .expect("disconnect");
     assert!(remotes.statuses().is_empty());
+    assert!(
+        remotes.fs_list("build-box", &project, "").await.is_err(),
+        "files close with the connection"
+    );
     eventually("astrad stopped", || !pid_alive(&pid)).await;
     assert!(!data.join("astrad.pid").exists());
     eventually("offline", || !desk.connectivity().online).await;

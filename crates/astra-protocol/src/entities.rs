@@ -98,8 +98,15 @@ string_enum!(
     }
 );
 string_enum!(
-    /// A person's Astra plan: `pro` is the paid Astra Member plan (remote access and monitoring).
+    /// A person's Astra plan: `pro` is any Astra Member plan, the free trial included (syncing, remote access and
+    /// monitoring). Which membership it is, is the plan's `level`.
     PlanTier { Free, Pro }
+);
+string_enum!(
+    /// Which Astra Member plan: `sync` (US$10 a month: syncing, remote access, monitoring and a small Astra credit
+    /// allowance), `pro` (US$20) and `max` (US$100), which add more Astra credit each month for the Astra agent
+    /// on Astra Cloud and on Viorant.
+    PlanLevel { Sync, Pro, Max }
 );
 string_enum!(
     /// Approval decision state.
@@ -426,6 +433,14 @@ pub struct Plan {
     pub renews_at: Option<String>,
     /// The subscription ends at `renews_at` instead of renewing.
     pub cancel_at_period_end: bool,
+    /// Which membership a `pro` tier is; null on the free tier. Plans written before levels existed read as null
+    /// and mean `sync`.
+    #[serde(default)]
+    pub level: Option<PlanLevel>,
+    /// While on the free trial the relay starts at sign-up (no card): when it ends. It stays set after the trial
+    /// ends, so a trial is once per person. Null for someone who never had one.
+    #[serde(default)]
+    pub trial_ends_at: Option<String>,
 }
 
 /// A board task.

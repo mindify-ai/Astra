@@ -20,6 +20,7 @@ import {
   viorantEndpointProblem,
 } from '@astra/client'
 import {
+  Badge,
   Button,
   buttonClass,
   cx,
@@ -28,10 +29,12 @@ import {
   Fieldset,
   inlineLinkClass,
   Radio,
+  Segmented,
   Select,
   Spec,
   Status,
   TextInput,
+  UnderlineTabs,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
@@ -42,12 +45,31 @@ import { AgentTypesSection } from './AgentTypes'
 import { McpServersSection } from './McpServers'
 import { SkillsSection } from './Skills'
 
-const sections: { title: string; category: AgentConnection['category'][] }[] = [
-  { title: 'Coding agents', category: ['codingAgent'] },
-  { title: 'Harnesses and frameworks', category: ['harness'] },
-  { title: 'Local models', category: ['local'] },
-  { title: 'Open protocols and anything else', category: ['protocol'] },
+/** The tabs of the Agents screen; `?tab=` opens one. */
+export type AgentsTab = 'agents' | 'types' | 'skills' | 'mcp'
+
+export const AGENTS_TABS: { value: AgentsTab; label: string }[] = [
+  { value: 'agents', label: 'Agents' },
+  { value: 'types', label: 'Agent types' },
+  { value: 'skills', label: 'Skills' },
+  { value: 'mcp', label: 'MCP servers' },
 ]
+
+export const agentsTab = (v: unknown): AgentsTab | undefined =>
+  v === 'agents' || v === 'types' || v === 'skills' || v === 'mcp' ? v : undefined
+
+type Kind = 'all' | AgentConnection['category']
+
+const kinds: { value: Kind; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'codingAgent', label: 'Coding' },
+  { value: 'harness', label: 'Frameworks' },
+  { value: 'local', label: 'Local' },
+  { value: 'protocol', label: 'Protocols' },
+]
+
+/** An agent that is set up somewhere: connected, being set up, or connected on a node that is offline. */
+const isSetUp = (a: AgentConnection) => a.status !== 'notConnected'
 
 const defaultAdapter = (a: AgentConnection): Adapter => {
   if (a.adapter?.type === 'acp' || a.adapter?.type === 'command') {
@@ -63,28 +85,55 @@ const defaultAdapter = (a: AgentConnection): Adapter => {
   return { type: 'command', command: '', args: [] }
 }
 
-function RowStatus({
-  agent,
-  selected,
-  onConnect,
-}: {
-  agent: AgentConnection
-  selected: boolean
-  onConnect: () => void
-}) {
+function AgentStatus({ agent }: { agent: AgentConnection }) {
   if (agent.status === 'connected') return <Status tone="success">Connected</Status>
   if (agent.status === 'offline') return <Status tone="idle">Offline</Status>
   if (agent.status === 'settingUp') return <Status tone="working">Setting up</Status>
-  if (selected) return <Status tone="idle">Not connected</Status>
+  return <Status tone="idle">Not connected</Status>
+}
+
+/** One agent: a single line to click, with what it is and where it runs under its name. */
+function AgentRow({
+  agent,
+  selected,
+  recommended,
+  onSelect,
+}: {
+  agent: AgentConnection
+  selected: boolean
+  recommended?: boolean
+  onSelect: () => void
+}) {
+  const state = useAstraState()
+  const client = useClient()
+  const where =
+    isSetUp(agent) && agent.nodeId && agent.nodeId !== client.nodeId
+      ? `on ${state.nodes[agent.nodeId]?.name ?? agent.nodeId}`
+      : null
   return (
-    <button
-      type="button"
-      className={buttonClass('outline', 'sm', 'px-3')}
-      onClick={onConnect}
-      aria-label={`Connect ${agent.name}`}
-    >
-      CONNECT
-    </button>
+    <li className="border-b border-line-subtle">
+      <button
+        type="button"
+        aria-label={agent.name}
+        aria-pressed={selected}
+        onClick={onSelect}
+        className={cx(
+          'flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-1 border-0 px-3 py-2 text-left text-ink',
+          selected ? 'bg-signal-soft' : 'bg-transparent hover:bg-surface-raised',
+        )}
+      >
+        <span className="flex min-w-0 grow basis-60 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{agent.name}</span>
+            {recommended ? <Badge>Recommended</Badge> : null}
+          </span>
+          <span className="text-[13px] leading-5 text-ink-muted">
+            {[agent.vendor, agent.transport, where].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        {isSetUp(agent) ? <AgentStatus agent={agent} /> : <Spec>Set up →</Spec>}
+      </button>
+    </li>
   )
 }
 
@@ -200,7 +249,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       setRunKey('')
       setKeySaved(true)
     }
-    setNote({ tone: 'working', text: 'Connecting' })
+    setNote({ tone: 'working', text: checkingText(adapter, name) })
     report(
       await connectAgent(
         client,
@@ -217,7 +266,7 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const test = async () => {
     const node = agent.nodeId ?? nodeId
     const remote = remoteName(node)
-    setNote({ tone: 'working', text: 'Testing' })
+    setNote({ tone: 'working', text: checkingText(adapter, name) })
     report(
       await testAgent(client, agent.id),
       node,
@@ -251,22 +300,15 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       }}
     >
       <div className="flex flex-col gap-2">
-        <Eyebrow>Set up</Eyebrow>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Spec>{kindLabel(agent)}</Spec>
+          <AgentStatus agent={agent} />
+        </div>
         <h2 className="m-0 text-title">{agent.name}</h2>
-        <Spec>
-          {agent.vendor} ·{' '}
-          {adapter.type === 'astraAgent'
-            ? 'BUILT IN'
-            : agent.category === 'codingAgent'
-              ? 'CODING AGENT'
-              : agent.category === 'local'
-                ? 'BUILT IN'
-                : agent.category.toUpperCase()}
-        </Spec>
+        {intro(agent, adapter.type) ? (
+          <p className="m-0 text-[13px] text-ink-muted">{intro(agent, adapter.type)}</p>
+        ) : null}
       </div>
-      <Field label="Name in Astra">
-        {(id) => <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} />}
-      </Field>
 
       {adapter.type === 'langgraph' ? (
         <>
@@ -351,37 +393,23 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         </div>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
-        <>
-          <Field label="Command">
-            {(id) => (
-              <TextInput
-                id={id}
-                mono
-                value={commandLine}
-                placeholder={adapter.type === 'acp' ? 'opencode acp' : 'my-agent --once'}
-                onChange={(e) => {
-                  setCommandLine(e.target.value)
-                  const { command, args } = parseCommandLine(e.target.value)
-                  // An ACP server can only be spoken to over ACP.
-                  const type = speaksAcp(command, args) ? 'acp' : adapter.type
-                  setAdapter({ type, command, args })
-                }}
-              />
-            )}
-          </Field>
-          <Field label="Speaks">
-            {(id) => (
-              <Select
-                id={id}
-                value={adapter.type}
-                onChange={(e) => setAdapter({ ...adapter, type: e.target.value as 'acp' | 'command' })}
-              >
-                <option value="acp">Agent Client Protocol (a session over stdio)</option>
-                <option value="command">Plain command (the prompt on stdin, once per message)</option>
-              </Select>
-            )}
-          </Field>
-        </>
+        <Field label="Command">
+          {(id) => (
+            <TextInput
+              id={id}
+              mono
+              value={commandLine}
+              placeholder={adapter.type === 'acp' ? 'opencode acp' : 'my-agent --once'}
+              onChange={(e) => {
+                setCommandLine(e.target.value)
+                const { command, args } = parseCommandLine(e.target.value)
+                // An ACP server can only be spoken to over ACP.
+                const type = speaksAcp(command, args) ? 'acp' : adapter.type
+                setAdapter({ type, command, args })
+              }}
+            />
+          )}
+        </Field>
       ) : null}
       {adapter.type === 'builtin' ? (
         <>
@@ -415,39 +443,25 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       ) : null}
 
       <Fieldset legend="Runs on">
-        {nodes.map((n) => (
-          <Radio key={n.id} name="runs-on" checked={nodeId === n.id} onChange={() => setNodeId(n.id)}>
-            <RunnerChoice node={n} isLocal={n.id === client.nodeId} />
-          </Radio>
-        ))}
+        {nodes.length > 1
+          ? nodes.map((n) => (
+              <Radio key={n.id} name="runs-on" checked={nodeId === n.id} onChange={() => setNodeId(n.id)}>
+                <RunnerChoice node={n} isLocal={n.id === client.nodeId} />
+              </Radio>
+            ))
+          : null}
+        {nodes.length === 1 && nodes[0] ? (
+          <p className="m-0">
+            <RunnerChoice node={nodes[0]} isLocal={nodes[0].id === client.nodeId} />
+          </p>
+        ) : null}
         {nodes.length === 0 ? (
           <p className="m-0 text-ink-muted">
             No runner node has joined this workspace yet. Open the desktop app signed in to it, or run astrad
             on your server.
           </p>
         ) : null}
-        {host.ssh ? (
-          <Link to="/remotes" className={buttonClass('text', 'sm', 'self-start')}>
-            ADD SSH HOST
-          </Link>
-        ) : null}
       </Fieldset>
-      {nodes.length > 0 && !hasServer ? (
-        <Spec as="p" className="m-0">
-          {host.ssh
-            ? 'To run agents on your own server, add it as an SSH host, or start astrad there signed in to this workspace. It shows here.'
-            : 'To run agents on your own server, start astrad there signed in to this workspace. It shows here.'}
-        </Spec>
-      ) : null}
-      <Field label="Before it runs a command">
-        {(id) => (
-          <Select id={id} value={policy} onChange={(e) => setPolicy(e.target.value as CommandPolicy)}>
-            <option value="askMe">Ask me</option>
-            <option value="askSteerers">Ask anyone who can steer</option>
-            <option value="auto">Run without asking</option>
-          </Select>
-        )}
-      </Field>
       {confirming && canDisconnect ? (
         <div className="flex flex-col gap-3 border border-line bg-surface-raised p-4">
           <p className="m-0">
@@ -467,11 +481,13 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       ) : (
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={!nodeId || !!endpointProblem}>
-            Connect agent
+            {agent.status === 'connected' ? 'Save changes' : 'Connect agent'}
           </Button>
-          <Button variant="outline" onClick={test} disabled={!nodeId}>
-            Test
-          </Button>
+          {agent.status === 'connected' ? (
+            <Button variant="outline" onClick={test} disabled={!nodeId}>
+              Test
+            </Button>
+          ) : null}
           {canDisconnect ? (
             <Button variant="text" onClick={() => setConfirming(true)}>
               Disconnect
@@ -482,22 +498,145 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       <div role="status" className="min-h-5 text-[13px]">
         {note ? <Status tone={note.tone}>{note.text}</Status> : null}
       </div>
-      <Spec as="p" className="m-0 border-t border-line pt-4">
-        Your keys stay on this machine. Astra never sees them.
+      <details className="group border-t border-line pt-4">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 text-label uppercase text-ink-muted hover:text-ink">
+          <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">
+            ›
+          </span>
+          More options
+        </summary>
+        <div className="flex flex-col gap-5 pt-4">
+          <Field label="Name in Astra">
+            {(id) => <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          {adapter.type === 'acp' || adapter.type === 'command' ? (
+            <Field label="Speaks">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={adapter.type}
+                  onChange={(e) => setAdapter({ ...adapter, type: e.target.value as 'acp' | 'command' })}
+                >
+                  <option value="acp">Agent Client Protocol (a session over stdio)</option>
+                  <option value="command">Plain command (the prompt on stdin, once per message)</option>
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          <Field label="Before it runs a command">
+            {(id) => (
+              <Select id={id} value={policy} onChange={(e) => setPolicy(e.target.value as CommandPolicy)}>
+                <option value="askMe">Ask me</option>
+                <option value="askSteerers">Ask anyone who can steer</option>
+                <option value="auto">Run without asking</option>
+              </Select>
+            )}
+          </Field>
+          {!hasServer ? (
+            <Spec as="p" className="m-0">
+              {host.ssh
+                ? 'To run agents on your own server, add it as an SSH host, or start astrad there signed in to this workspace.'
+                : 'To run agents on your own server, start astrad there signed in to this workspace.'}
+            </Spec>
+          ) : null}
+          {host.ssh ? (
+            <Link to="/remotes" className={buttonClass('text', 'sm', 'self-start')}>
+              ADD SSH HOST
+            </Link>
+          ) : null}
+        </div>
+      </details>
+      <Spec as="p" className="m-0">
+        Your keys stay on the machine the agent runs on. Astra never sees them.
       </Spec>
     </form>
   )
 }
 
-/** 3 · Connect agents. Astra Agent is the one open when you arrive. */
-export function Connect() {
+/** What CONNECT and TEST are checking while they run: the node does real work, which can take a while. */
+function checkingText(adapter: Adapter, name: string): string {
+  switch (adapter.type) {
+    case 'acp':
+      return `Starting ${name} to check it answers. The first run of an npx bridge can take a minute.`
+    case 'langgraph':
+      return 'Checking the server is up and has the graph'
+    case 'viorant':
+      return 'Checking the agent answers'
+    case 'astraAgent':
+      return 'Asking Astra Cloud whether Astra Agent is yours to run'
+    default:
+      return 'Checking'
+  }
+}
+
+/** Where an agent sits in the list to add from: Astra Agent, then the rest as they come. */
+function firstness(agent: AgentConnection): number {
+  return agent.adapter?.type === 'astraAgent' ? 1 : 0
+}
+
+/** "CODING AGENT · ANTHROPIC". */
+function kindLabel(agent: AgentConnection): string {
+  const kind =
+    agent.category === 'local' || agent.adapter?.type === 'astraAgent'
+      ? 'BUILT IN'
+      : agent.category === 'codingAgent'
+        ? 'CODING AGENT'
+        : agent.category === 'harness'
+          ? 'FRAMEWORK'
+          : 'PROTOCOL'
+  return `${kind} · ${agent.vendor.toUpperCase()}`
+}
+
+/** One sentence on what connecting this agent takes. */
+function intro(agent: AgentConnection, type: Adapter['type']): string {
+  switch (type) {
+    case 'astraAgent':
+      // The form says it all: nothing to set up.
+      return ''
+    case 'viorant':
+      return 'A hosted agent. Give its endpoint and run key, then connect.'
+    case 'langgraph':
+      return 'An agent behind an endpoint. Give its address and graph, then connect.'
+    case 'builtin':
+      return 'Claude when you are online, a model on this machine when you are not. Nothing to install.'
+    case 'acp':
+    case 'command':
+      return `${agent.name === 'Custom command' ? 'Any program' : agent.name} on the runner node. Check the command, then connect.`
+    default:
+      return 'Fill in what it needs, then connect.'
+  }
+}
+
+/**
+ * 3 · Agents. One tab at a time: the agents themselves (yours first, then a searchable list to add from, with the
+ * built-in Astra Agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the list;
+ * only what connecting needs is shown, the rest is under MORE OPTIONS.
+ */
+export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
   const state = useAstraState()
-  const client = useClient()
   const agents = useMemo(() => agentCatalog(state.agents), [state.agents])
+  const [tab, setTab] = useState<AgentsTab>(initialTab ?? 'agents')
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<Kind>('all')
+  const mine = agents.filter(isSetUp)
+  const builtin = agents.find((a) => a.id === ASTRA_CLOUD_AGENT_ID)
+  // The built-in agent while it is not set up, else your first agent, else the first there is.
   const [selectedId, setSelectedId] = useState<string>(
-    () => agents.find((a) => a.id === ASTRA_CLOUD_AGENT_ID)?.id ?? agents[0]?.id ?? '',
+    () =>
+      (builtin && !isSetUp(builtin) ? builtin.id : undefined) ??
+      agents.find(isSetUp)?.id ??
+      agents[0]?.id ??
+      '',
   )
   const selected = agents.find((a) => a.id === selectedId)
+  const words = query.trim().toLowerCase()
+  const available = agents
+    .filter((a) => !isSetUp(a))
+    .filter((a) => kind === 'all' || a.category === kind)
+    .filter((a) => !words || [a.name, a.vendor, a.transport].some((t) => t.toLowerCase().includes(words)))
+    // Astra's own agents first: they need no key.
+    .sort((a, b) => firstness(b) - firstness(a))
+  const custom = agents.find((a) => a.id === 'a-custom')
 
   return (
     <Page
@@ -517,63 +656,106 @@ export function Connect() {
         <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 p-8">
           <div className="flex max-w-[640px] flex-col gap-2">
             <Eyebrow>Agents</Eyebrow>
-            <h1 className="m-0 text-title">Connect a vendor or harness</h1>
+            <h1 className="m-0 text-title">Your agents</h1>
             <p className="m-0 text-ink-muted">
-              Astra comes with its own agents, and works with any other that runs in a terminal, behind an
-              endpoint or over an open protocol. Each agent keeps its own keys and runs where you put it.
+              Pick an agent, set it up on the right, and connect. Each one runs where you put it and keeps its
+              keys there.
             </p>
           </div>
-          {sections.map((sec) => {
-            const rows = agents.filter((a) => sec.category.includes(a.category))
-            if (rows.length === 0) return null
-            return (
-              <section key={sec.title} className="flex flex-col gap-2">
-                <Eyebrow as="h2" className="px-3">
-                  {sec.title}
+          <div className="max-w-[720px]">
+            <UnderlineTabs options={AGENTS_TABS} value={tab} onChange={setTab} />
+          </div>
+
+          {tab === 'agents' ? (
+            <>
+              <section aria-labelledby="agents-mine" className="flex flex-col gap-2">
+                <Eyebrow as="h2" id="agents-mine" className="px-3">
+                  Connected · {mine.filter((a) => a.status === 'connected').length}
                 </Eyebrow>
-                <ul className="m-0 list-none border-t border-line p-0">
-                  {rows.map((a) => {
-                    const isSel = a.id === selectedId
-                    return (
-                      <li
+                {mine.length > 0 ? (
+                  <ul className="m-0 list-none border-t border-line p-0">
+                    {mine.map((a) => (
+                      <AgentRow
                         key={a.id}
-                        aria-current={isSel ? 'true' : undefined}
-                        className={cx(
-                          'flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-subtle px-3 py-1',
-                          isSel && 'bg-signal-soft',
-                        )}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(a.id)}
-                          className="flex-[1_1_180px] border-0 bg-transparent p-0 text-left font-medium text-ink"
-                        >
-                          {a.name}
-                        </button>
-                        <Spec className="flex-[0_0_120px]">{a.vendor}</Spec>
-                        <span className="flex-[1_1_180px] text-ink-muted">
-                          {a.transport}
-                          {a.status === 'connected' && a.nodeId && a.nodeId !== client.nodeId
-                            ? ` · on ${state.nodes[a.nodeId]?.name ?? a.nodeId}`
-                            : ''}
-                        </span>
-                        <span className="flex flex-[0_0_116px] justify-end">
-                          <RowStatus agent={a} selected={isSel} onConnect={() => setSelectedId(a.id)} />
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
+                        agent={a}
+                        selected={a.id === selectedId}
+                        onSelect={() => setSelectedId(a.id)}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="m-0 border-t border-line px-3 pt-3 text-ink-muted">
+                    No agent yet. Astra Agent below needs no key: pick it and connect.
+                  </p>
+                )}
               </section>
-            )
-          })}
-          <AgentTypesSection />
-          <SkillsSection />
-          <McpServersSection />
+
+              <section aria-labelledby="agents-add" className="flex flex-col gap-3">
+                <Eyebrow as="h2" id="agents-add" className="px-3">
+                  Add an agent
+                </Eyebrow>
+                <div className="flex flex-wrap items-end gap-3 px-3">
+                  <Field label="Find an agent" className="min-w-0 flex-[1_1_220px]">
+                    {(id) => (
+                      <TextInput
+                        id={id}
+                        type="search"
+                        placeholder="Name, vendor or how it connects"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <fieldset className="m-0 min-w-0 flex-[1_1_360px] border-0 p-0">
+                    <legend className="sr-only">Kind of agent</legend>
+                    <Segmented options={kinds} value={kind} onChange={setKind} />
+                  </fieldset>
+                </div>
+                {available.length > 0 ? (
+                  <ul className="m-0 list-none border-t border-line p-0">
+                    {available.map((a) => (
+                      <AgentRow
+                        key={a.id}
+                        agent={a}
+                        selected={a.id === selectedId}
+                        recommended={a.id === ASTRA_CLOUD_AGENT_ID}
+                        onSelect={() => setSelectedId(a.id)}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="m-0 border-t border-line px-3 pt-3 text-ink-muted">
+                    {words ? `No agent matches “${query.trim()}”.` : 'Every agent of this kind is set up.'}{' '}
+                    {custom ? (
+                      <button
+                        type="button"
+                        className={inlineLinkClass}
+                        onClick={() => {
+                          setQuery('')
+                          setKind('all')
+                          setSelectedId(custom.id)
+                        }}
+                      >
+                        Run any program as a custom command →
+                      </button>
+                    ) : null}
+                  </p>
+                )}
+              </section>
+            </>
+          ) : null}
+          {tab === 'types' ? <AgentTypesSection /> : null}
+          {tab === 'skills' ? <SkillsSection /> : null}
+          {tab === 'mcp' ? <McpServersSection /> : null}
         </main>
-        <aside className="box-border flex-[1_1_360px] border-l border-line bg-surface-alt px-6 py-8">
-          {selected ? <SetupForm key={selected.id} agent={selected} /> : null}
-        </aside>
+        {tab === 'agents' ? (
+          <aside
+            aria-label={selected ? `Set up ${selected.name}` : 'Set up'}
+            className="box-border flex-[1_1_360px] border-l border-line bg-surface-alt px-6 py-8"
+          >
+            {selected ? <SetupForm key={selected.id} agent={selected} /> : null}
+          </aside>
+        ) : null}
       </div>
     </Page>
   )

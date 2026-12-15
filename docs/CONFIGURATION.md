@@ -23,13 +23,19 @@ now.
   an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
   Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
   through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
-- **Astra Member (Stripe, US$10 a month).** Syncing through the sync server, remote access and monitoring: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create a recurring
-  $10/month USD price and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
+- **Astra Member (Stripe: Sync US$10, Pro US$20, Max US$100 a month).** Syncing through the sync server, remote access and monitoring, in every level: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create recurring
+  monthly USD prices of exactly $10, $20 and $100, one product per plan, named as the apps name them:
+  **Astra Member Sync**, **Astra Member Pro** and **Astra Member Max**, with the price nicknames
+  `Astra Member Pro · $20 a month (USD)` and lookup keys `astra_member_pro_monthly` (and so on;
+  `fixtures/member-plans.json` lists all three). The relay refuses a level whose Stripe price is another amount,
+  currency or interval, or archived, and warns when the product is named otherwise. Add a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
-  `STRIPE_WEBHOOK_SECRET` (that endpoint's own `whsec_…`; another endpoint's fails as `badSignature`) and `STRIPE_PRO_PRICE_ID` (the $10 price; the variable keeps
-  its old name). The webhook turns a membership on at once; if it doesn't arrive, the relay reads the person's
-  subscriptions from Stripe when their app next tries to sync, so someone who paid or is on the trial still syncs. Settings then offers BECOME A MEMBER and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
-  --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
+  `STRIPE_WEBHOOK_SECRET` (that endpoint's own `whsec_…`; another endpoint's fails as `badSignature`) and `STRIPE_PRO_PRICE_ID` (the $10 Sync price; the variable keeps
+  its old name), plus `STRIPE_MEMBER_PRO_PRICE_ID` (the $20 Pro price) and `STRIPE_MEMBER_MAX_PRICE_ID` (the $100
+  Max price); a level whose price is unset is not sold (Terraform: `stripe_pro_price_id`,
+  `stripe_member_pro_price_id`, `stripe_member_max_price_id`). The webhook turns a membership on at once; if it doesn't arrive, the relay reads the person's
+  subscriptions from Stripe when their app next tries to sync, so someone who paid or is on the trial still syncs. Welcome and Settings then show the three plans (CHOOSE SYNC, CHOOSE PRO, CHOOSE MAX) and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+--forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
   - **Invoices.** Checkout asks for a billing address and an optional tax ID, so every payment's invoice is
     complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →
     Successful payments** (the receipt, with the invoice to download) and **Settings → Billing → Subscriptions and
@@ -41,11 +47,16 @@ now.
   - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
     registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
     Checkout fails if it is on before the tax settings are complete.
-  - **Free trial and promotion codes.** Checkout gives first-time members a 7-day free trial (the card is taken up
-    front and charged when it ends) and has an "Add promotion code" field. Change the trial with
-    `STRIPE_TRIAL_DAYS` (`0` turns it off; Terraform: `stripe_trial_days`). Make codes in the Stripe Dashboard under
-    **Product catalog → Coupons**, then add a promotion code to the coupon (limit it to the membership price,
+  - **Free trial and promotion codes.** Signing up starts a 7-day free trial of Pro at once, with no card: the
+    relay records it and nothing is asked of Stripe. Someone who chooses a plan during it pays from the day it ends;
+    otherwise it ends by itself. Change the length with `STRIPE_TRIAL_DAYS` (`0` turns it off; Terraform:
+    `stripe_trial_days`). Checkout has an "Add promotion code" field: make codes in the Stripe Dashboard under
+    **Product catalog → Coupons**, then add a promotion code to the coupon (limit it to the membership prices,
     first-time customers, a number of redemptions or an expiry date as you like).
+  - **Changing plans.** A paying member who picks another plan in Settings lands on the billing portal's page to
+    switch to exactly that plan, with the new price and the proration shown. That needs the portal configuration
+    to allow it: **Subscriptions → Customers can switch plans** on, with all three products and their prices
+    listed. Without it the relay opens the portal's home instead and logs a warning.
 - The relay needs a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps):
   - `GITHUB_CLIENT_ID`, and **Enable Device Flow** ticked (the fallback, and the desktop's local sign-in).
   - For one-click sign-in, also `GITHUB_CLIENT_SECRET`, and the app's **Authorization callback URL** set to
@@ -56,8 +67,8 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (Welcome, Settings, the app menu; Welcome calls it **Start free** on a sync server that
-    gives new accounts Astra credit): your Astra account, on a sync server, by default
+  - **Sign in to sync** (Welcome, Settings, the app menu; Welcome puts it first, as **Start 7-day free trial** on a
+    sync server that sells memberships and **Start free** on one that only gives new accounts Astra credit): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
     _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
     back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not
@@ -72,8 +83,9 @@ now.
 ## Astra credit
 
 Astra credit is Claude usage that Astra pays for: every Astra account gets an amount once, and Astra Members get an
-amount each calendar month. The relay sends the requests with Astra's own Anthropic key and counts their cost at
-Anthropic's list price. It is optional and off by default. No agent in the apps spends it today. The endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the
+amount each calendar month that depends on their plan. The relay sends the requests with Astra's own Anthropic key
+and counts their cost at Anthropic's list price. It is optional and off by default. No agent in the apps spends it
+today. The endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the
 Claude gateway".
 
 | Variable (relay)                  | Effect                                                                                                                                                                                                                                                                |
@@ -81,12 +93,15 @@ Claude gateway".
 | `ASTRA_ANTHROPIC_API_KEY`         | Astra's own Anthropic API key. A secret: it stays on the relay (Terraform: `anthropic_api_key`, kept in Secret Manager). Unset: no Astra credit. `GET /v1/credit` and `POST /v1/llm/token` answer `503 notConfigured`, and the apps do not offer credit.              |
 | `ASTRA_CREDIT_GRANT_USD`          | US dollars each new account gets, once. Default `5`; `0` gives none. Terraform: `credit_grant_usd`.                                                                                                                                                                   |
 | `ASTRA_CREDIT_MEMBER_MONTHLY_USD` | US dollars an Astra Member gets each calendar month (UTC). It is spent before the one-time grant and does not carry over. Default `5`; `0` gives none. Terraform: `credit_member_monthly_usd`.                                                                        |
+| `ASTRA_CREDIT_PRO_MONTHLY_USD`    | The same for Pro members. Default `15`. Terraform: `credit_pro_monthly_usd`.                                                                                                                                                                                          |
+| `ASTRA_CREDIT_MAX_MONTHLY_USD`    | The same for Max members. Default `90`. Terraform: `credit_max_monthly_usd`.                                                                                                                                                                                          |
 | `ASTRA_CREDIT_DAILY_BUDGET_USD`   | The most all one-time grants together may spend in one UTC day. Past it, requests that would draw on a grant are refused until the next day; members' allowances are not capped by it. Unset: no cap. `0` stops grant spending. Terraform: `credit_daily_budget_usd`. |
 | `ASTRA_ANTHROPIC_API_BASE`        | Where the gateway sends requests. Default `https://api.anthropic.com`. For tests only.                                                                                                                                                                                |
 
 - An account's grant is set when its credit is first read. Changing `ASTRA_CREDIT_GRANT_USD` later changes what
   new accounts get, not what existing ones have.
-- A member is whoever Astra Member billing (above) says is one, so the monthly allowance needs Stripe set up.
+- A member is whoever Astra Member billing (above) says is one, so the monthly allowance needs Stripe set up. The
+  no-card trial adds no allowance: it spends the one-time grant.
 - Set a daily budget on a relay anyone can sign up to. It bounds what accounts made only to collect free credit
   can cost in a day.
 

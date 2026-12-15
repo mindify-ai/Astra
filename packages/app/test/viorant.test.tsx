@@ -31,7 +31,7 @@ describe('your own agent on Viorant', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Viorant agent' }))
-    expect(screen.getByText('VIORANT · HARNESS')).toBeTruthy()
+    expect(screen.getByText('FRAMEWORK · VIORANT')).toBeTruthy()
     const endpoint = screen.getByLabelText('Endpoint')
     expect(endpoint).toHaveProperty('value', '')
     expect(screen.getByText(/Enter the agent URL/)).toBeTruthy()

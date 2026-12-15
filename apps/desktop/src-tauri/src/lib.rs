@@ -173,10 +173,11 @@ async fn billing_open(
     app: AppHandle,
     state: State<'_, AppState>,
     action: String,
+    level: Option<String>,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let (server, token) = relay_session(&state)?;
-    let (path, body) = billing::request(&server, &action).ok_or("server")?;
+    let (path, body) = billing::request(&server, &action, level.as_deref()).ok_or("server")?;
     let answer = workspaces::call(&server, &token, reqwest::Method::POST, path, Some(body)).await?;
     let page = billing::page(&answer).ok_or_else(|| "server".to_string())?;
     app.opener()
@@ -957,6 +958,20 @@ pub fn run() {
             ssh::codespaces_list,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::codespace_stop,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_home,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_read,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_read_bytes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_write,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_write_bytes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_base,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_providers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

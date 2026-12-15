@@ -40,7 +40,7 @@ describe('disconnecting an agent', () => {
     // Keeping it changes nothing.
     await user.click(screen.getByRole('button', { name: 'Keep' }))
     expect(client.getState().agents['a-codex']?.status).toBe('connected')
-    expect(screen.getByRole('button', { name: 'Connect agent' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Disconnect' }))
     await user.click(screen.getByRole('button', { name: 'Disconnect Codex' }))
@@ -89,7 +89,7 @@ describe('disconnecting an agent', () => {
 describe('skills', () => {
   it('are listed, added, turned off and deleted', async () => {
     const client = newClient()
-    mount(client)
+    mount(client, { path: '/setup/agents?tab=skills' })
     const user = userEvent.setup()
     const section = await screen.findByRole('region', { name: 'Skills' })
     expect(within(section).getByText('Commit style')).toBeTruthy()
@@ -120,7 +120,7 @@ describe('skills', () => {
 
 describe('MCP servers', () => {
   it('says which agents get them, and what this machine still needs', async () => {
-    mount(newClient(), { agentSecrets: new MockAgentSecrets() })
+    mount(newClient(), { agentSecrets: new MockAgentSecrets(), path: '/setup/agents?tab=mcp' })
     const section = await screen.findByRole('region', { name: 'MCP servers' })
     expect(
       within(section).getByText(/Agent Client Protocol: Claude Code, Codex, Gemini CLI\. LangGraph, Viorant/),
@@ -134,7 +134,7 @@ describe('MCP servers', () => {
   it('saves a secret on this machine only, under a name tied to the command', async () => {
     const client = newClient()
     const agentSecrets = new MockAgentSecrets()
-    mount(client, { agentSecrets })
+    mount(client, { agentSecrets, path: '/setup/agents?tab=mcp' })
     const user = userEvent.setup()
     const section = await screen.findByRole('region', { name: 'MCP servers' })
 
@@ -185,7 +185,7 @@ describe('MCP servers', () => {
 
   it('in a browser, names the variable a runner node reads a secret from, and refuses a bad server', async () => {
     const client = newClient()
-    mount(client)
+    mount(client, { path: '/setup/agents?tab=mcp' })
     const user = userEvent.setup()
     const section = await screen.findByRole('region', { name: 'MCP servers' })
     expect(within(section).getByText('NEEDS GITHUB_PERSONAL_ACCESS_TOKEN ON EACH RUNNER NODE')).toBeTruthy()

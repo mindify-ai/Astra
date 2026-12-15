@@ -197,6 +197,8 @@ pub struct AppState {
     pub billing: Arc<billing::BillingStore>,
     /// Paces asking Stripe about people whose stored membership may be out of date.
     pub reconciler: Arc<billing::Reconciler>,
+    /// What Stripe last said of each membership price.
+    pub prices: Arc<billing::PriceChecks>,
     /// Computers offering remote access, and phones dialing them (in process).
     pub remote: Arc<remote::RemoteRegistry>,
     /// What each person has left of their Astra credit.
@@ -294,6 +296,7 @@ pub async fn build_state(
         clerk_keys: Arc::new(clerk::ClerkKeys::default()),
         billing,
         reconciler: Arc::new(billing::Reconciler::default()),
+        prices: Arc::new(billing::PriceChecks::default()),
         remote: Arc::new(remote::RemoteRegistry::default()),
         credit: Arc::new(credit),
         llm: Arc::new(gateway),
@@ -366,6 +369,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))
+        .route("/v1/billing/offer", get(billing::offer))
         .route("/v1/billing/done", get(billing::done))
         .route("/v1/billing/webhook", post(billing::webhook))
         .route("/v1/credit", get(llm::credit))
@@ -408,6 +412,9 @@ pub async fn serve(
     state: AppState,
     mut shutdown: watch::Receiver<bool>,
 ) -> std::io::Result<()> {
+    if state.config.stripe.checkout_ready() {
+        tokio::spawn(billing::check_prices(state.clone()));
+    }
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {

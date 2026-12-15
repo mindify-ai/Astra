@@ -25,6 +25,28 @@ pub trait Transport: Send + Sync + 'static {
         host: &HostRef,
         remote_port: u16,
     ) -> Result<Box<dyn Tunnel>, RemoteError>;
+    /// The program and arguments that run `command` on `host`, for a process this side keeps open: the code
+    /// editor's file session (`sh`), or a terminal's shell (`tty`: ask the host for a terminal). Transports
+    /// that can't (test fakes) leave the default, which refuses.
+    fn command_line(
+        &self,
+        host: &HostRef,
+        command: &str,
+        tty: bool,
+    ) -> Result<CommandLine, RemoteError> {
+        let _ = (host, command, tty);
+        Err(RemoteError::Ssh(
+            "this connection can't open files or shells on the host".into(),
+        ))
+    }
+}
+
+/// A process to run here that reaches a host: the program, its arguments and extra environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandLine {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
 }
 
 /// An open port forward.
@@ -182,7 +204,7 @@ pub(crate) fn explain(host: &str, stderr: &str) -> String {
 }
 
 /// What went wrong reaching `host`, for people.
-fn explain_for(host: &HostRef, stderr: &str) -> String {
+pub(crate) fn explain_for(host: &HostRef, stderr: &str) -> String {
     if host.codespace.is_some() {
         explain_gh(&host.alias, stderr)
     } else {
@@ -222,6 +244,31 @@ impl SystemSsh {
 
 #[async_trait::async_trait]
 impl Transport for SystemSsh {
+    fn command_line(
+        &self,
+        host: &HostRef,
+        command: &str,
+        tty: bool,
+    ) -> Result<CommandLine, RemoteError> {
+        let extra: Vec<String> = if tty { vec!["-t".into()] } else { Vec::new() };
+        let args = ssh_args(host, &extra, command);
+        if host.codespace.is_some() {
+            return Ok(CommandLine {
+                program: gh_program(self.gh.as_ref())?,
+                args,
+                env: vec![
+                    ("GH_PROMPT_DISABLED".into(), "1".into()),
+                    ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
+                ],
+            });
+        }
+        Ok(CommandLine {
+            program: self.program.clone(),
+            args,
+            env: Vec::new(),
+        })
+    }
+
     async fn run(&self, host: &HostRef, script: &str) -> Result<String, RemoteError> {
         let mut child = self
             .command(host, &ssh_args(host, &[], "sh -s"))?

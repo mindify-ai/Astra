@@ -110,6 +110,10 @@ export interface SignInProps {
   member?: MemberSignIn
   /** Replaces the lead paragraph: what this sign-in is for (the desktop app's sync and GitHub sign-ins). */
   lead?: ReactNode
+  /** The no-card trial a new Astra account starts with, in days: the sign-up button says so. 0: none. */
+  trialDays?: number
+  /** Shown under the buttons before signing in: the Astra Member plans the account leads to. */
+  plans?: ReactNode
 }
 
 /**
@@ -134,6 +138,8 @@ export function SignIn({
   header,
   member,
   lead = 'Run agents from any vendor or harness on the same repository, together with your team.',
+  trialDays = 0,
+  plans,
 }: SignInProps) {
   const [step, setStep] = useState<Step>(() =>
     auth.returning?.() ? { kind: 'returning' } : { kind: 'idle' },
@@ -319,7 +325,7 @@ export function SignIn({
                 {member?.kind === 'modal' ? (
                   <>
                     <Button size="lg" disabled={member.working || member.loading} onClick={member.signUp}>
-                      Sign up →
+                      {trialDays > 0 ? `Start ${trialDays}-day free trial →` : 'Sign up →'}
                     </Button>
                     <Button
                       size="lg"
@@ -339,7 +345,9 @@ export function SignIn({
                   >
                     {step.kind === 'starting' && step.provider === 'astra'
                       ? 'Opening your browser…'
-                      : 'Sign up or log in →'}
+                      : trialDays > 0
+                        ? `Start ${trialDays}-day free trial or log in →`
+                        : 'Sign up or log in →'}
                   </Button>
                 ) : null}
                 {offered.map((p) => {
@@ -384,6 +392,7 @@ export function SignIn({
                   <Status tone="working">Signing you in…</Status>
                 </p>
               ) : null}
+              {plans ? <div className="mt-8">{plans}</div> : null}
             </>
           ) : null}
 

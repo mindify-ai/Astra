@@ -17,6 +17,8 @@ function withPlan(tier: 'free' | 'pro' | null, extra: Partial<Extract<Entity, { 
       tier,
       renewsAt: tier === 'pro' ? '2026-12-21T08:30:00Z' : null,
       cancelAtPeriodEnd: false,
+      level: tier === 'pro' ? 'sync' : null,
+      trialEndsAt: null,
       ...extra,
     })
   return { ...demoSeed, entities }
@@ -47,21 +49,70 @@ describe('Astra Member in Settings', () => {
     ...over,
   })
 
-  it('offers membership for $10 a month, after a 7-day free trial, on the free plan', async () => {
+  it('offers Sync, Pro and Max on the free plan, and checks out the one you choose', async () => {
     const b = billing()
     const { user } = mount(withPlan(null), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).getByText('Free')).toBeTruthy()
-    expect(within(section).getByText('$10 a month (USD)')).toBeTruthy()
-    expect(within(section).getByText('7 days, for new members')).toBeTruthy()
-    expect(within(section).getByText(/7-day free trial/)).toBeTruthy()
+    const plans = within(section).getByRole('list', { name: 'Astra Member plans' })
+    expect(within(plans).getByLabelText('Astra Member Sync, $10 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Pro, $20 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Max, $100 a month (USD)')).toBeTruthy()
+    expect(within(section).getByText(/Every plan syncs your workspace/)).toBeTruthy()
     expect(within(section).getByText(/Have a promotion code\? Add it on Stripe’s checkout page/)).toBeTruthy()
-    expect(within(section).getByText(/^Remote access:/)).toBeTruthy()
-    expect(within(section).getByText(/^Monitoring:/)).toBeTruthy()
-    expect(within(section).queryByText(/Astra Code/)).toBeNull()
+    // No credit on this sync server: the plans say nothing about it.
+    expect(within(section).queryByText(/Astra credit/)).toBeNull()
     expect(within(section).queryByRole('button', { name: 'Manage billing' })).toBeNull()
-    await user.click(within(section).getByRole('button', { name: 'Become a member' }))
-    expect(b.upgrade).toHaveBeenCalledOnce()
+    await user.click(within(section).getByRole('button', { name: 'Choose Max' }))
+    expect(b.upgrade).toHaveBeenCalledWith('max')
+  })
+
+  it('marks plans this sync server does not sell', async () => {
+    const b = billing()
+    mount(withPlan(null), '/settings', b, {
+      credit: { members: async () => ({ enabled: true, levels: ['sync'], trialDays: 7 }) },
+    })
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    const max = await within(section).findByRole('button', { name: 'Max is not offered here' })
+    expect(max).toHaveProperty('disabled', true)
+    expect(within(section).getByRole('button', { name: 'Choose Sync' })).toHaveProperty('disabled', false)
+  })
+
+  it('shows the free trial, the days left, and lets you pick the plan to keep', async () => {
+    const ends = new Date(Date.now() + 3 * 86_400_000 - 60_000).toISOString()
+    const b = billing()
+    const { user } = mount(
+      withPlan('pro', { level: 'pro', trialEndsAt: ends, renewsAt: ends, cancelAtPeriodEnd: true }),
+      '/settings',
+      b,
+    )
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    expect(within(section).getByText('Astra Member Pro trial')).toBeTruthy()
+    expect(within(section).getByText('Trial ends')).toBeTruthy()
+    expect(within(section).getByText(/free trial of Pro: 3 days left, no card on file/)).toBeTruthy()
+    expect(within(section).getByText('On your trial')).toBeTruthy()
+    expect(within(section).queryByText('Renews')).toBeNull()
+    await user.click(within(section).getByRole('button', { name: 'Choose Pro' }))
+    expect(b.upgrade).toHaveBeenCalledWith('pro')
+  })
+
+  it('says when the trial ended', async () => {
+    const ended = '2026-11-01T09:00:00Z'
+    mount(withPlan('free', { trialEndsAt: ended }), '/settings', billing())
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    expect(within(section).getByText(/Your free trial ended on/)).toBeTruthy()
+  })
+
+  it('sends a paying member to Stripe’s page to switch to the plan picked, so nobody pays twice', async () => {
+    const b = billing()
+    const { user } = mount(withPlan('pro', { level: 'pro' }), '/settings', b)
+    const section = await screen.findByRole('region', { name: 'Astra Member' })
+    expect(within(section).getByText('$20 a month (USD)')).toBeTruthy()
+    expect(within(section).getByText('Your plan')).toBeTruthy()
+    expect(within(section).queryByRole('button', { name: 'Choose Pro' })).toBeNull()
+    await user.click(within(section).getByRole('button', { name: 'Choose Max' }))
+    expect(b.manage).toHaveBeenCalledExactlyOnceWith('max')
+    expect(b.upgrade).not.toHaveBeenCalled()
   })
 
   it('shows a member their plan and renewal, and manages billing', async () => {
@@ -71,10 +122,10 @@ describe('Astra Member in Settings', () => {
     expect(within(section).getAllByText('Astra Member').length).toBeGreaterThan(0)
     expect(within(section).getByText('Renews')).toBeTruthy()
     expect(within(section).getByText(/Sync, remote access and monitoring are on/)).toBeTruthy()
-    expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
-    expect(within(section).queryByText('Free trial')).toBeNull()
+    expect(within(section).getByText('$10 a month (USD)')).toBeTruthy()
+    expect(within(section).queryByText('Trial ends')).toBeNull()
     await user.click(within(section).getByRole('button', { name: 'Manage billing' }))
-    expect(b.manage).toHaveBeenCalledOnce()
+    expect(b.manage).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
   it('says when a cancelled subscription ends', async () => {
@@ -87,7 +138,7 @@ describe('Astra Member in Settings', () => {
     const b = billing({ upgrade: vi.fn(async () => Promise.reject(new BillingError('notConfigured'))) })
     const { user } = mount(withPlan(null), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
-    await user.click(within(section).getByRole('button', { name: 'Become a member' }))
+    await user.click(within(section).getByRole('button', { name: 'Choose Sync' }))
     expect(
       await within(section).findByText('Astra Member is not available on this sync server.'),
     ).toBeTruthy()
@@ -97,7 +148,7 @@ describe('Astra Member in Settings', () => {
     const b = billing({ elsewhere: true })
     const { user } = mount(withPlan(null), '/settings', b)
     const section = await screen.findByRole('region', { name: 'Astra Member' })
-    await user.click(within(section).getByRole('button', { name: 'Become a member' }))
+    await user.click(within(section).getByRole('button', { name: 'Choose Pro' }))
     expect(await within(section).findByText(/checkout page is open in your browser/)).toBeTruthy()
   })
 
@@ -110,7 +161,7 @@ describe('Astra Member in Settings', () => {
   it('has no billing buttons without a sync server', async () => {
     mount(withPlan(null), '/settings')
     const section = await screen.findByRole('region', { name: 'Astra Member' })
-    expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
+    expect(within(section).queryByRole('button', { name: 'Choose Sync' })).toBeNull()
     expect(within(section).queryByRole('link', { name: 'Sign in to become a member' })).toBeNull()
   })
 
@@ -123,8 +174,39 @@ describe('Astra Member in Settings', () => {
     } as HostCapabilities['account']
     mount(withPlan(null), '/settings', undefined, { account })
     const section = await screen.findByRole('region', { name: 'Astra Member' })
-    expect(within(section).queryByRole('button', { name: 'Become a member' })).toBeNull()
+    expect(within(section).queryByRole('button', { name: 'Choose Sync' })).toBeNull()
     const link = within(section).getByRole('link', { name: 'Sign in to become a member' })
     expect(link.getAttribute('href')).toMatch(/\/signin$/)
+  })
+})
+
+describe('Astra Member on the phone', () => {
+  it('puts the account and its free trial first while signed out', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const host: HostCapabilities = {
+      account: { server: 'https://sync.example.com', person: null, auth: vi.fn(), signIn: vi.fn() },
+      credit: { members: async () => ({ enabled: true, levels: ['sync', 'pro', 'max'], trialDays: 7 }) },
+    }
+    render(<AstraApp client={client} platform="ios" history={{ memory: '/' }} host={host} />)
+    const card = await screen.findByLabelText('Astra Member')
+    const start = await within(card).findByRole('link', { name: 'Start 7-day free trial →' })
+    expect(start.getAttribute('href')).toMatch(/\/signin$/)
+    expect(within(card).getByRole('link', { name: 'Log in' })).toBeTruthy()
+    expect(within(card).getByRole('list', { name: 'Astra Member plans' })).toBeTruthy()
+  })
+
+  it('says nothing about membership once signed in', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const host: HostCapabilities = {
+      account: {
+        server: 'https://sync.example.com',
+        person: { kind: 'person', id: 'p-mark', name: 'Mark', initials: 'MK' },
+        auth: vi.fn(),
+        signIn: vi.fn(),
+      },
+    }
+    render(<AstraApp client={client} platform="android" history={{ memory: '/' }} host={host} />)
+    await screen.findByText('Start a mission.')
+    expect(screen.queryByRole('link', { name: /free trial/ })).toBeNull()
   })
 })

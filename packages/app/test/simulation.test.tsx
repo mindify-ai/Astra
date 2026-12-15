@@ -70,7 +70,7 @@ describe('simulation runs in a result', () => {
 
 describe('the simulation scientist agent type', () => {
   it('is offered ready-made on the agents screen, once', async () => {
-    const { client, user } = mount('/agents', 'mac', demoSeed)
+    const { client, user } = mount('/agents?tab=types', 'mac', demoSeed)
     await user.click(await screen.findByRole('button', { name: `+ ${simulationAgentType.name}` }))
     const form = screen.getByRole('form', { name: 'New agent type' })
     expect((within(form).getByLabelText('Name') as HTMLInputElement).value).toBe('Simulation scientist')

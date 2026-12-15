@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use astra_protocol::{HlcClock, Op, OpBody, Person, PlanTier};
+use astra_protocol::{HlcClock, Op, OpBody, Person};
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -151,7 +151,10 @@ impl astra_sync::Authorizer for JwtAuthorizer {
         // API are open, so a person can subscribe and then sync.
         if let Some(members) = &self.members {
             match members.get(&claims.sub).await {
-                Ok(sub) if sub.as_ref().is_some_and(|s| s.tier == PlanTier::Pro) => {}
+                Ok(sub)
+                    if sub.as_ref().is_some_and(|s| {
+                        s.membership(chrono::Utc::now().timestamp()).is_some()
+                    }) => {}
                 Ok(_) => return Err(astra_sync::SyncError::ProRequired),
                 Err(e) => {
                     tracing::error!(error = %e, "billing lookup failed");
@@ -423,8 +426,22 @@ pub async fn sign_in(
             .await
             .map_err(|e| e.to_string())?;
     }
-    // Astra Member: put the person's plan into this workspace, so a workspace they just joined has it too.
+    // Astra Member: put the person's plan into this workspace, so a workspace they just joined has it too. Someone
+    // who never had a subscription or a trial starts the 7-day trial here, no card needed, so the Astra agent,
+    // syncing and remote access work from the first minute.
     match state.billing.get(&person.id).await {
+        Ok(current) if current.as_ref().is_none_or(|c| c.may_start_trial()) => {
+            match crate::billing::start_trial(state, &person.id, current).await {
+                Ok(Some(sub)) => {
+                    if let Err(e) = crate::billing::publish_plan(state, &sub, Some(workspace)).await
+                    {
+                        tracing::warn!(error = %e, "could not publish the plan at sign-in");
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "could not start the free trial at sign-in"),
+            }
+        }
         Ok(Some(sub)) => {
             if let Err(e) = crate::billing::publish_plan(state, &sub, Some(workspace)).await {
                 tracing::warn!(error = %e, "could not publish the plan at sign-in");

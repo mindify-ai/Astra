@@ -10,6 +10,7 @@ import {
   formatCredit,
   MockCredit,
   parseCreditBalance,
+  parseCreditOffer,
   RelayCredit,
   tauriCredit,
 } from '../src'
@@ -117,6 +118,38 @@ describe('creditOffer', () => {
       throw new TypeError('failed to fetch')
     }) as unknown as typeof fetch
     expect(await creditOffer('https://sync.example.com', offline)).toEqual(none)
+  })
+})
+
+describe('parseCreditOffer', () => {
+  it('reads each level’s monthly allowance and whether Astra Agent is offered', () => {
+    const offer = parseCreditOffer({
+      enabled: true,
+      grantMicros: 5_000_000,
+      memberMonthlyMicros: 5_000_000,
+      levels: {
+        sync: { monthlyMicros: 5_000_000 },
+        pro: { monthlyMicros: 15_000_000 },
+        max: { monthlyMicros: -1 },
+      },
+      astraAgent: true,
+      models: DEFAULT_CREDIT_MODELS,
+    })
+    expect(offer.levels).toEqual({
+      sync: { monthlyMicros: 5_000_000 },
+      pro: { monthlyMicros: 15_000_000 },
+      max: { monthlyMicros: 0 },
+    })
+    expect(offer.astraAgent).toBe(true)
+  })
+
+  it('keeps Astra Agent where Claude credit is off, and reads relays from before levels', () => {
+    const agentOnly = parseCreditOffer({ enabled: false, astraAgent: true })
+    expect(agentOnly.enabled).toBe(false)
+    expect(agentOnly.astraAgent).toBe(true)
+    const old = parseCreditOffer({ enabled: true, grantMicros: 5_000_000, memberMonthlyMicros: 5_000_000 })
+    expect(old.levels).toBeUndefined()
+    expect(old.astraAgent).toBeUndefined()
   })
 })
 

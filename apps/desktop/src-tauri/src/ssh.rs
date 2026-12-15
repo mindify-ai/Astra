@@ -6,12 +6,17 @@
 //! Signed in, each host's `astrad` syncs with the sync server on its own (the session token goes to the host
 //! over ssh's stdin, never a command line). In a local-only workspace this node syncs through the one
 //! connected host's tunnel.
+//!
+//! Once a host is connected, the code editor works on its files (`remote_files_*`, through one `ssh` session
+//! per host) and the terminal opens its shells there (`terminal_open` with `remote`).
 
 use std::path::Path;
 use std::sync::Arc;
 
 use astra_node::Node;
-use astra_remote::{CodespaceEntry, Remotes, RemotesConfig, SshHostEntry, SshStatus, Upstream};
+use astra_remote::{
+    CodespaceEntry, Remotes, RemotesConfig, SshHostEntry, SshStatus, Upstream, files,
+};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct Ssh(pub Remotes);
@@ -99,4 +104,103 @@ pub async fn codespaces_list(ssh: State<'_, Ssh>) -> Result<Vec<CodespaceEntry>,
 #[tauri::command]
 pub async fn codespace_stop(ssh: State<'_, Ssh>, name: String) -> Result<(), String> {
     ssh.0.stop_codespace(&name).await.map_err(|e| e.to_string())
+}
+
+// ── A connected host's files, for the code editor ────────────────────────────────────────────────────────
+// The same shapes as `files_*` (the local editor's), with the host's alias first. `root` is an absolute
+// folder on the host; every path is confined to it there.
+
+/// The folder the editor opens on a host when none was picked: a codespace's repository, else the home folder.
+#[tauri::command]
+pub async fn remote_files_home(ssh: State<'_, Ssh>, alias: String) -> Result<String, String> {
+    ssh.0.fs_home(&alias).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_list(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    dir: String,
+) -> Result<Vec<astra_remote::RemoteEntry>, String> {
+    ssh.0
+        .fs_list(&alias, &root, &dir)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_read(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+) -> Result<String, String> {
+    let bytes = ssh
+        .0
+        .fs_read(&alias, &root, &path, files::MAX_TEXT_BYTES)
+        .await
+        .map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text."))
+}
+
+/// The bytes go back as a raw IPC payload, like `files_read_bytes`.
+#[tauri::command]
+pub async fn remote_files_read_bytes(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    ssh.0
+        .fs_read(&alias, &root, &path, files::MAX_BINARY_BYTES)
+        .await
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_write(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+    text: String,
+) -> Result<(), String> {
+    if text.len() as u64 > files::MAX_TEXT_BYTES {
+        return Err(format!("{path} would be larger than 2 MB."));
+    }
+    ssh.0
+        .fs_write(&alias, &root, &path, text.as_bytes())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A document's bytes arrive as base64 text, like `files_write_bytes`.
+#[tauri::command]
+pub async fn remote_files_write_bytes(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+    data: String,
+) -> Result<(), String> {
+    let bytes = crate::files::base64_decode(&data)?;
+    ssh.0
+        .fs_write(&alias, &root, &path, &bytes)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_base(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    ssh.0
+        .fs_base(&alias, &root, &path)
+        .await
+        .map_err(|e| e.to_string())
 }
