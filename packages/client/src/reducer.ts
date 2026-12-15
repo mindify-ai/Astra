@@ -131,10 +131,18 @@ export function applyOps(state: State, clocks: Clocks, ops: Op[]): State {
     const body = op.body
     if (body.type === 'put') {
       // Messages put before side threads existed carry no `side`; they belong to the main thread.
+      // Plans put before membership levels and the trial carry neither; they read as null.
       const entity =
         body.entity.kind === 'message' && body.entity.side === undefined
           ? { ...body.entity, side: null }
-          : body.entity
+          : body.entity.kind === 'plan' &&
+              (body.entity.level === undefined || body.entity.trialEndsAt === undefined)
+            ? {
+                ...body.entity,
+                level: body.entity.level ?? null,
+                trialEndsAt: body.entity.trialEndsAt ?? null,
+              }
+            : body.entity
       write(entity.kind, entity.id, op.hlc, entity as unknown as Record<string, unknown>, true)
     } else if (body.type === 'patch') {
       write(body.entityKind, body.id, op.hlc, body.fields, false)

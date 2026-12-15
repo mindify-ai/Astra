@@ -12,8 +12,10 @@ import {
   type GpuHost,
   instrumentClient,
   type LatexHost,
+  type MemberOffer,
   noTelemetry,
   type Person,
+  type PlanLevel,
   type RemoteAccessHost,
   type Session,
   type SshHost,
@@ -207,16 +209,23 @@ export interface HostCredit {
   balance?: () => Promise<CreditBalance>
   /** What the sync server gives a new account, to say so before signing in. Never rejects. */
   offer?: () => Promise<CreditOffer>
+  /** The memberships the sync server sells and its free trial, to say so before signing in. Never rejects. */
+  members?: () => Promise<MemberOffer>
 }
 
 /** Becoming an Astra Member and managing it, in Stripe's pages (the web app here, the browser on the desktop). */
 export interface HostBilling {
-  /** Goes to Stripe Checkout for Astra Member; rejects with a `BillingError` when it can't. */
-  upgrade: () => Promise<void>
-  /** Goes to Stripe's billing portal (card, invoices, cancel); rejects with a `BillingError` when it can't. */
-  manage: () => Promise<void>
+  /** Goes to Stripe Checkout for an Astra Member plan (Sync when absent); rejects with a `BillingError`. */
+  upgrade: (level?: PlanLevel) => Promise<void>
+  /**
+   * Goes to Stripe's billing portal (card, invoices, cancel), or with `level` to its page to switch a paid plan to
+   * that one; rejects with a `BillingError` when it can't.
+   */
+  manage: (level?: PlanLevel) => Promise<void>
   /** What this page load came back from (Stripe's checkout, or the desktop app's link), if anything. */
   returned?: BillingReturn | null
+  /** The plan the desktop app's upgrade link asked for, with `returned: 'upgrade'`. */
+  returnedLevel?: PlanLevel | null
   /** Stripe's pages open outside this window (the system browser), so the app stays on screen meanwhile. */
   elsewhere?: boolean
 }

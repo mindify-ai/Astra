@@ -8,6 +8,13 @@ import {
   formatCredit,
   isMember,
   memberCreditLeft,
+  memberLevel,
+  onTrial,
+  type PlanLevel,
+  planLevel,
+  planName,
+  planPrice,
+  trialDaysLeft,
   type WorkspaceSummary,
 } from '@astra/client'
 import { themeVariants } from '@astra/tokens'
@@ -51,6 +58,7 @@ import {
   type Theme,
 } from '../preferences'
 import { Check } from '../shared/check'
+import { PlanCards } from '../shared/plans'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { TOOLS, type ToolInfo } from '../tools'
 import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
@@ -313,13 +321,22 @@ type PlanNote = { tone: 'success' | 'idle' | 'danger'; text: string }
 /** The desktop app's BECOME A MEMBER or MANAGE link continues here once per page load. */
 let continued = false
 
-/** Astra Member: syncing through the sync server, remote access and monitoring, $10 a month through Stripe. */
+/**
+ * Astra Member: Sync ($10 a month), Pro ($20) or Max ($100) through Stripe. Every plan syncs through the sync
+ * server and opens remote access and monitoring, and adds Astra credit each month where the
+ * sync server gives credit (more with Pro and Max). New accounts start on a free trial of Pro, no card; choosing a
+ * plan during it pays from the day it ends.
+ */
 function MembershipSection({ mobile }: { mobile?: boolean }) {
   const s = useAstraState()
   const host = useHost()
   const telemetry = useTelemetry()
   const plan = s.plans[s.me]
   const member = isMember(s)
+  const level = planLevel(plan)
+  const trial = onTrial(plan)
+  const daysLeft = trialDaysLeft(plan)
+  const paying = member && !trial
   const billing = host.billing
   const size = mobile ? 'touch' : 'sm'
   const [busy, setBusy] = useState(false)
@@ -330,12 +347,13 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
         ? { tone: 'idle', text: 'Checkout cancelled. Nothing was charged.' }
         : null,
   )
-  const go = (action: 'upgrade' | 'manage') => {
+  const go = (action: 'upgrade' | 'manage', chosen?: PlanLevel) => {
     if (!billing) return
     setBusy(true)
     setNote(null)
-    telemetry.capture('billing_opened', { action })
-    billing[action]().then(
+    telemetry.capture('billing_opened', { action, level: chosen ?? null })
+    const opened = action === 'upgrade' ? billing.upgrade(chosen) : billing.manage(chosen)
+    opened.then(
       () => {
         setBusy(false)
         // The app stays on screen while Stripe's page is open in the browser: say where to look.
@@ -355,51 +373,48 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
       },
     )
   }
+  // A paying member changes plan in Stripe's billing portal, on its page for the plan they picked, so nobody holds
+  // two subscriptions.
+  const choose = (chosen: PlanLevel) => go(paying ? 'manage' : 'upgrade', chosen)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the link this page was opened with
   useEffect(() => {
     const action = billing?.returned
     if (continued || (action !== 'upgrade' && action !== 'manage')) return
     continued = true
-    go(action)
+    go(action, action === 'upgrade' ? (billing?.returnedLevel ?? undefined) : undefined)
   }, [])
-  const price = `${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
-  // Astra credit, where this sync server gives any: the balance, and what membership adds to it each month.
+  // Astra credit, where this sync server gives any: the balance, and what the plan adds to it each month.
   const credit = useCredit()
   const balance = credit.balance
-  const monthlyMicros = balance?.member?.grantedMicros ?? credit.offer?.memberMonthlyMicros ?? 0
-  const includes = [
-    ...ASTRA_MEMBER.includes,
-    ...(monthlyMicros > 0
-      ? [`Astra credit: ${formatCredit(monthlyMicros, { whole: true })} of Claude credit each month`]
-      : []),
-  ]
+  const current = level ? memberLevel(level) : null
+  const givesCredit = credit.offer?.enabled === true
+  const trialEnded = !member && plan?.trialEndsAt ? plan.trialEndsAt : null
 
   return (
     <Section id="membership" title={ASTRA_MEMBER.name}>
       <p className="m-0 max-w-[640px] text-ink-muted">
-        {member
-          ? 'You are an Astra Member. Sync, remote access and monitoring are on for your account.'
-          : `Sync your workspace across devices and teammates, and reach and monitor your computers from anywhere, for ${price}, billed in US dollars through Stripe. New members start with a ${ASTRA_MEMBER.trialDays}-day free trial: nothing is charged until it ends, and you can cancel any time before. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
+        {trial && current
+          ? `You are on a free trial of ${current.name}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left, no card on file. Choose a plan to keep syncing and Astra Agent when it ends; you pay from the day it ends, and can cancel any time.`
+          : paying && current
+            ? `You are an Astra Member on ${current.name}. Sync, remote access and monitoring are on for your account. Change or cancel your plan in Manage billing.`
+            : `${trialEnded ? `Your free trial ended on ${day(trialEnded)}. ` : ''}Choose Sync, Pro or Max, billed monthly in US dollars through Stripe. Every plan syncs your workspace across devices and teammates, and lets you reach and monitor your computers from anywhere${givesCredit ? '; each comes with Astra Agent on Astra Cloud and adds Astra credit, more with Pro and Max' : ''}. Have a promotion code? Add it on Stripe’s checkout page. Astra on this machine, with your own agents and repositories, stays free.`}
       </p>
-      <ul className="m-0 flex max-w-[640px] list-disc flex-col gap-1 pl-5 text-ink-muted">
-        {includes.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
       <KVList
         dense
         items={[
           {
             k: 'Plan',
-            v: member ? (
-              <Status tone="success">{ASTRA_MEMBER.name}</Status>
+            v: current ? (
+              <Status tone="success">
+                {trial ? `${planName(current.level)} trial` : planName(current.level)}
+              </Status>
             ) : (
               <Status tone="idle">Free</Status>
             ),
           },
-          { k: 'Price', v: `${price} (${ASTRA_MEMBER.currency})` },
-          ...(member ? [] : [{ k: 'Free trial', v: `${ASTRA_MEMBER.trialDays} days, for new members` }]),
-          ...(member && plan?.renewsAt
+          ...(current && !trial ? [{ k: 'Price', v: planPrice(current.level) }] : []),
+          ...(trial && plan?.trialEndsAt ? [{ k: 'Trial ends', v: day(plan.trialEndsAt) }] : []),
+          ...(paying && plan?.renewsAt
             ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]
             : []),
           ...(balance
@@ -428,24 +443,31 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
               : []),
         ]}
       />
+      <PlanCards
+        current={level}
+        trial={trial}
+        offer={credit.offer}
+        offered={credit.members?.enabled ? credit.members.levels : undefined}
+        credit={givesCredit}
+        onChoose={billing ? choose : undefined}
+        busy={busy}
+        mobile={mobile}
+        className="max-w-[960px]"
+      />
       {balance ? (
         <Spec as="p" className="m-0 max-w-[640px]">
-          Astra credit pays for Claude requests that Astra makes for you, at Anthropic’s list price.
+          Astra credit pays for Claude requests that Astra makes for you, at Anthropic’s list price. Astra
+          Agent on Astra Cloud comes with the membership and its free trial.
         </Spec>
       ) : null}
       <div className="flex flex-wrap gap-3">
-        {billing && !member ? (
-          <Button size={size} disabled={busy} onClick={() => go('upgrade')}>
-            Become a member
-          </Button>
-        ) : null}
-        {billing && plan ? (
+        {billing && plan && (paying || plan.tier === 'free') ? (
           <Button variant="outline" size={size} disabled={busy} onClick={() => go('manage')}>
             Manage billing
           </Button>
         ) : null}
         {!billing && host.account && !host.account.person ? (
-          // Stripe's page is asked for with your session: sign in first, then BECOME A MEMBER opens it.
+          // Stripe's page is asked for with your session: sign in first, then choose a plan.
           <Link to="/signin" className={buttonClass('primary', size)}>
             Sign in to become a member
           </Link>

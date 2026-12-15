@@ -69,7 +69,7 @@ describe('Astra Agent on Astra Cloud', () => {
     )
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
-    expect(screen.getByText('MINDIFY AI · BUILT IN')).toBeTruthy()
+    expect(screen.getByText('BUILT IN · MINDIFY AI')).toBeTruthy()
     expect(screen.getByText(/Astra Agent runs on Astra Cloud/)).toBeTruthy()
     expect(screen.getByText(/comes with Astra Member and its free trial/)).toBeTruthy()
     expect(screen.queryByLabelText('Endpoint')).toBeNull()
@@ -133,12 +133,13 @@ describe('Astra Agent on Astra Cloud', () => {
     const rows = await screen.findAllByRole('button', { name: 'Astra Agent' })
     expect(rows).toHaveLength(1)
     await user.click(rows[0] as HTMLElement)
-    expect(screen.getByText('MINDIFY AI · BUILT IN')).toBeTruthy()
+    expect(screen.getByText('BUILT IN · MINDIFY AI')).toBeTruthy()
     expect(screen.getByText(/Astra Agent runs on Astra Cloud/)).toBeTruthy()
     expect(screen.queryByLabelText('Endpoint')).toBeNull()
     expect(screen.queryByLabelText('Run key')).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    // It was connected: saving it again writes it as Astra Agent.
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await within(screen.getByRole('status')).findByText('Connected')).toBeTruthy()
     expect(client.getState().agents['a-astra-viorant']).toMatchObject({
       name: 'Astra Agent',

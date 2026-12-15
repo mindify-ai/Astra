@@ -1,7 +1,8 @@
 // Astra credit in the UI: one read of the balance shared by every screen that shows it (Settings, the phone's
-// agents list), refreshed when the window comes back.
+// agents list), refreshed when the window comes back, with what the sync server offers: credit, the memberships it
+// sells and whether it runs Astra Agent.
 
-import { type CreditBalance, CreditError, type CreditOffer } from '@astra/client'
+import { type CreditBalance, CreditError, type CreditOffer, type MemberOffer } from '@astra/client'
 import {
   createContext,
   type ReactNode,
@@ -21,11 +22,22 @@ export interface CreditState {
   error: CreditError | null
   /** What the sync server gives a new account; null until it has answered, and where it offers nothing. */
   offer: CreditOffer | null
+  /** The memberships the sync server sells and its trial; null until it has answered, and where it sells none. */
+  members: MemberOffer | null
+  /** The sync server offers Astra Agent on Astra Cloud, even where it gives no Claude credit. */
+  astraAgent: boolean
   /** Reads the balance again. */
   refresh: () => void
 }
 
-const none: CreditState = { balance: null, error: null, offer: null, refresh: () => {} }
+const none: CreditState = {
+  balance: null,
+  error: null,
+  offer: null,
+  members: null,
+  astraAgent: false,
+  refresh: () => {},
+}
 const CreditContext = createContext<CreditState>(none)
 
 /** Astra credit, as this app knows it now. */
@@ -41,8 +53,11 @@ export function CreditProvider({
   const [balance, setBalance] = useState<CreditBalance | null>(null)
   const [error, setError] = useState<CreditError | null>(null)
   const [offer, setOffer] = useState<CreditOffer | null>(null)
+  const [members, setMembers] = useState<MemberOffer | null>(null)
+  const [astraAgent, setAstraAgent] = useState(false)
   const readBalance = credit?.balance
   const readOffer = credit?.offer
+  const readMembers = credit?.members
   // Only the newest read counts: an answer that arrives after a later one started is dropped.
   const reads = useRef(0)
 
@@ -79,11 +94,16 @@ export function CreditProvider({
   useEffect(() => {
     if (!readOffer) {
       setOffer(null)
+      setAstraAgent(false)
       return
     }
     let live = true
     readOffer().then(
-      (o) => live && setOffer(o.enabled ? o : null),
+      (o) => {
+        if (!live) return
+        setOffer(o.enabled ? o : null)
+        setAstraAgent(o.astraAgent === true)
+      },
       () => {},
     )
     return () => {
@@ -91,9 +111,24 @@ export function CreditProvider({
     }
   }, [readOffer])
 
+  useEffect(() => {
+    if (!readMembers) {
+      setMembers(null)
+      return
+    }
+    let live = true
+    readMembers().then(
+      (m) => live && setMembers(m.enabled ? m : null),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [readMembers])
+
   const value = useMemo<CreditState>(
-    () => ({ balance, error, offer, refresh }),
-    [balance, error, offer, refresh],
+    () => ({ balance, error, offer, members, astraAgent, refresh }),
+    [balance, error, offer, members, astraAgent, refresh],
   )
   return <CreditContext.Provider value={value}>{children}</CreditContext.Provider>
 }

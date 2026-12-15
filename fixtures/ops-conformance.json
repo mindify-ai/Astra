@@ -794,6 +794,86 @@
       ]
     },
     {
+      "name": "plan: a membership level and the no-card trial; a plan from before levels reads them as null",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000PL11",
+          "hlc": "0001732180000100:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "plan",
+              "id": "p-lin",
+              "personId": "p-lin",
+              "tier": "pro",
+              "renewsAt": "2026-12-21T08:30:00Z",
+              "cancelAtPeriodEnd": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000PL12",
+          "hlc": "0001732180000100:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "plan",
+              "id": "p-mark",
+              "personId": "p-mark",
+              "tier": "pro",
+              "renewsAt": "2026-12-21T08:30:00Z",
+              "cancelAtPeriodEnd": true,
+              "level": "pro",
+              "trialEndsAt": "2026-12-21T08:30:00Z"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000PL13",
+          "hlc": "0001732180000200:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "plan",
+              "id": "p-mark",
+              "personId": "p-mark",
+              "tier": "pro",
+              "renewsAt": "2027-01-21T08:30:00Z",
+              "cancelAtPeriodEnd": false,
+              "level": "max",
+              "trialEndsAt": "2026-12-21T08:30:00Z"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "plan",
+          "id": "p-lin",
+          "fields": {
+            "tier": "pro",
+            "level": null,
+            "trialEndsAt": null
+          }
+        },
+        {
+          "kind": "plan",
+          "id": "p-mark",
+          "fields": {
+            "tier": "pro",
+            "level": "max",
+            "renewsAt": "2027-01-21T08:30:00Z",
+            "cancelAtPeriodEnd": false,
+            "trialEndsAt": "2026-12-21T08:30:00Z"
+          }
+        }
+      ]
+    },
+    {
       "name": "viorant adapter: an agent with a Viorant endpoint round-trips; the node connects it",
       "initial": [],
       "ops": [

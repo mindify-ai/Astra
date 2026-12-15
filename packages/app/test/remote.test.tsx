@@ -196,11 +196,11 @@ describe('GitHub on this machine (desktop app)', () => {
       />,
     )
     const user = userEvent.setup()
-    // Both are offered, separately.
-    expect((await screen.findByRole('link', { name: 'Sign in to sync' })).getAttribute('href')).toMatch(
+    // Both are offered, separately: the account first, GitHub (to clone) a line below.
+    expect((await screen.findByRole('link', { name: 'Sign in to sync →' })).getAttribute('href')).toMatch(
       /\/signin$/,
     )
-    await user.click(screen.getByRole('link', { name: 'Continue with GitHub →' }))
+    await user.click(screen.getByRole('link', { name: 'Clone from GitHub' }))
     expect(await screen.findByLabelText('Your code')).toBeTruthy()
     expect(
       screen.getByText(/to let Astra see your profile and list and clone your repositories/),

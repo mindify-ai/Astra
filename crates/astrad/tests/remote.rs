@@ -329,6 +329,8 @@ async fn remote_access_needs_astra_pro_where_the_relay_sells_it() {
             secret_key: Some("sk_test_relay".into()),
             webhook_secret: Some("whsec_test".into()),
             pro_price_id: Some("price_pro".into()),
+            member_pro_price_id: None,
+            member_max_price_id: None,
             automatic_tax: false,
             trial_days: 0,
             portal_configuration: None,
@@ -364,6 +366,8 @@ async fn remote_access_needs_astra_pro_where_the_relay_sells_it() {
             tier: PlanTier::Pro,
             renews_at: None,
             cancel_at_period_end: false,
+            level: None,
+            trial_ends_at: None,
             event_at: 1,
         })
         .await

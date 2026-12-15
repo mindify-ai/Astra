@@ -1,8 +1,10 @@
 //! Astra credit and the Claude gateway: Astra's own Anthropic key, metered per person, for an agent that has no key
 //! of its own.
 //!
-//! - Every Astra account gets a one-time grant (`ASTRA_CREDIT_GRANT_USD`, US$5 by default), and an Astra Member
-//!   gets an allowance each calendar month (`ASTRA_CREDIT_MEMBER_MONTHLY_USD`), spent first and not carried over.
+//! - Every Astra account gets a one-time grant (`ASTRA_CREDIT_GRANT_USD`, US$5 by default), which is also what the
+//!   7-day trial spends, and an Astra Member gets an allowance each calendar month that depends on the membership
+//!   (`ASTRA_CREDIT_MEMBER_MONTHLY_USD` for Sync, `ASTRA_CREDIT_PRO_MONTHLY_USD`, `ASTRA_CREDIT_MAX_MONTHLY_USD`),
+//!   spent first and not carried over.
 //! - `GET /v1/credit` reads the signed-in person's balance; `GET /v1/credit/offer` says, to anyone, whether this
 //!   relay offers credit at all.
 //! - `POST /v1/llm/token` trades a session for a token that only the gateway accepts ([`TOKEN_AUDIENCE`]), for a
@@ -26,7 +28,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use astra_protocol::PlanTier;
+use astra_protocol::PlanLevel;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
@@ -57,8 +59,12 @@ pub const MAX_IN_FLIGHT: u32 = 8;
 pub const REQUESTS_PER_MIN: u32 = 120;
 /// The one-time grant when `ASTRA_CREDIT_GRANT_USD` is unset.
 pub const DEFAULT_GRANT_USD: f64 = 5.0;
-/// A member's monthly allowance when `ASTRA_CREDIT_MEMBER_MONTHLY_USD` is unset.
+/// A Sync member's monthly allowance when `ASTRA_CREDIT_MEMBER_MONTHLY_USD` is unset.
 pub const DEFAULT_MEMBER_MONTHLY_USD: f64 = 5.0;
+/// A Pro member's monthly allowance when `ASTRA_CREDIT_PRO_MONTHLY_USD` is unset.
+pub const DEFAULT_PRO_MONTHLY_USD: f64 = 15.0;
+/// A Max member's monthly allowance when `ASTRA_CREDIT_MAX_MONTHLY_USD` is unset.
+pub const DEFAULT_MAX_MONTHLY_USD: f64 = 90.0;
 /// Sent upstream when the caller names no `anthropic-version`.
 pub const DEFAULT_ANTHROPIC_VERSION: &str = "2023-06-01";
 /// How long an upstream response may go without a byte before it is given up.
@@ -87,8 +93,12 @@ pub struct LlmConfig {
     pub api_base: String,
     /// `ASTRA_CREDIT_GRANT_USD`, in micro-USD: what a new account gets, once.
     pub grant_micros: i64,
-    /// `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, in micro-USD: what an Astra Member gets each calendar month (UTC).
+    /// `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, in micro-USD: what a Sync member gets each calendar month (UTC).
     pub member_monthly_micros: i64,
+    /// `ASTRA_CREDIT_PRO_MONTHLY_USD`, in micro-USD: what a Pro member gets each calendar month.
+    pub pro_monthly_micros: i64,
+    /// `ASTRA_CREDIT_MAX_MONTHLY_USD`, in micro-USD: what a Max member gets each calendar month.
+    pub max_monthly_micros: i64,
     /// `ASTRA_CREDIT_DAILY_BUDGET_USD`, in micro-USD: the most all one-time grants together may spend in a UTC
     /// day. Past it, requests that would draw on a grant are refused until the next day. `None`: no limit.
     pub daily_budget_micros: Option<i64>,
@@ -101,6 +111,8 @@ impl Default for LlmConfig {
             api_base: "https://api.anthropic.com".into(),
             grant_micros: usd_to_micros(DEFAULT_GRANT_USD),
             member_monthly_micros: usd_to_micros(DEFAULT_MEMBER_MONTHLY_USD),
+            pro_monthly_micros: usd_to_micros(DEFAULT_PRO_MONTHLY_USD),
+            max_monthly_micros: usd_to_micros(DEFAULT_MAX_MONTHLY_USD),
             daily_budget_micros: None,
         }
     }
@@ -113,6 +125,8 @@ impl std::fmt::Debug for LlmConfig {
             .field("api_base", &self.api_base)
             .field("grant_micros", &self.grant_micros)
             .field("member_monthly_micros", &self.member_monthly_micros)
+            .field("pro_monthly_micros", &self.pro_monthly_micros)
+            .field("max_monthly_micros", &self.max_monthly_micros)
             .field("daily_budget_micros", &self.daily_budget_micros)
             .finish()
     }
@@ -128,6 +142,14 @@ impl LlmConfig {
     /// True when this relay offers credit (it has a key to pay with).
     pub fn ready(&self) -> bool {
         self.key().is_some()
+    }
+    /// What a member at `level` gets each month.
+    pub fn monthly_for(&self, level: PlanLevel) -> i64 {
+        match level {
+            PlanLevel::Sync => self.member_monthly_micros,
+            PlanLevel::Pro => self.pro_monthly_micros,
+            PlanLevel::Max => self.max_monthly_micros,
+        }
     }
 }
 
@@ -412,7 +434,8 @@ impl CreditStore {
     }
 
     /// Starts the member allowance for `period` unless the account is already on it: `allowance` to spend,
-    /// nothing spent. What was left of an earlier month is gone.
+    /// nothing spent. What was left of an earlier month is gone. On the same month, a larger allowance (an
+    /// upgrade) raises it; a smaller one leaves it until the month ends.
     pub async fn open_member_period(
         &self,
         person_id: &str,
@@ -427,6 +450,8 @@ impl CreditStore {
                     account.member_period = Some(period.to_string());
                     account.member_granted = allowance;
                     account.member_used = 0;
+                } else if account.member_granted < allowance {
+                    account.member_granted = allowance;
                 }
                 Ok(account.clone())
             }
@@ -436,6 +461,16 @@ impl CreditStore {
                      SET member_period = $2, member_granted_micros = $3, member_used_micros = 0,
                          updated_at = now()
                      WHERE person_id = $1 AND member_period IS DISTINCT FROM $2",
+                )
+                .bind(person_id)
+                .bind(period)
+                .bind(allowance)
+                .execute(pool)
+                .await
+                .map_err(db)?;
+                sqlx::query(
+                    "UPDATE credit_accounts SET member_granted_micros = $3, updated_at = now()
+                     WHERE person_id = $1 AND member_period = $2 AND member_granted_micros < $3",
                 )
                 .bind(person_id)
                 .bind(period)
@@ -972,26 +1007,32 @@ fn models_json() -> Value {
     )
 }
 
-/// The person's account as it stands now: made if they are new, and on this month's allowance if they are a
-/// member. Returns the month too, or `None` for someone with no allowance.
+/// The person's account as it stands now: made if they are new, and on this month's allowance for their
+/// membership if they have one (the trial has none: it spends the grant). Returns the month too, or `None` for
+/// someone with no allowance.
 async fn current(
     state: &AppState,
     person: &str,
-    member: bool,
+    membership: Option<crate::billing::Membership>,
     now: DateTime<Utc>,
 ) -> Result<(Account, Option<String>), String> {
     let cfg = &state.config.llm;
     let account = state.credit.account(person, cfg.grant_micros).await?;
-    if !member || cfg.member_monthly_micros <= 0 {
+    let allowance = membership
+        .filter(|m| !m.trial)
+        .map_or(0, |m| cfg.monthly_for(m.level));
+    if allowance <= 0 {
         return Ok((account, None));
     }
     let period = period_of(now);
-    let account = if account.member_period.as_deref() == Some(period.as_str()) {
+    let account = if account.member_period.as_deref() == Some(period.as_str())
+        && account.member_granted >= allowance
+    {
         account
     } else {
         state
             .credit
-            .open_member_period(person, &period, cfg.member_monthly_micros)
+            .open_member_period(person, &period, allowance)
             .await?
     };
     Ok((account, Some(period)))
@@ -1010,10 +1051,16 @@ async fn budget_spent(state: &AppState, now: DateTime<Utc>) -> Result<bool, Stri
 pub async fn offer(State(state): State<AppState>) -> Response {
     let cfg = &state.config.llm;
     let enabled = cfg.ready();
+    let monthly = |level| if enabled { cfg.monthly_for(level) } else { 0 };
     Json(json!({
         "enabled": enabled,
         "grantMicros": if enabled { cfg.grant_micros } else { 0 },
-        "memberMonthlyMicros": if enabled { cfg.member_monthly_micros } else { 0 },
+        "memberMonthlyMicros": monthly(PlanLevel::Sync),
+        "levels": {
+            "sync": {"monthlyMicros": monthly(PlanLevel::Sync)},
+            "pro": {"monthlyMicros": monthly(PlanLevel::Pro)},
+            "max": {"monthlyMicros": monthly(PlanLevel::Max)},
+        },
         "models": if enabled { models_json() } else { json!([]) },
         // Astra Agent on Astra Cloud (for Astra Members, the trial included): the relay runs it with its own key.
         "astraAgent": state.config.agent.ready(),
@@ -1031,8 +1078,8 @@ pub async fn credit(State(state): State<AppState>, headers: HeaderMap) -> Respon
     }
     let now = Utc::now();
     let read = async {
-        let member = crate::billing::member(&state, &claims.sub).await?;
-        let (account, period) = current(&state, &claims.sub, member, now).await?;
+        let membership = crate::billing::membership(&state, &claims.sub).await?;
+        let (account, period) = current(&state, &claims.sub, membership, now).await?;
         let spent = budget_spent(&state, now).await?;
         Ok::<_, String>((account, period, spent))
     };
@@ -1205,12 +1252,12 @@ pub async fn messages(
     let now = Utc::now();
     let read = async {
         // The membership on record decides; `GET /v1/credit` is where it is checked against Stripe.
-        let member = state
+        let membership = state
             .billing
             .get(&person)
             .await?
-            .is_some_and(|s| s.tier == PlanTier::Pro);
-        let (account, period) = current(&state, &person, member, now).await?;
+            .and_then(|s| s.membership(now.timestamp()));
+        let (account, period) = current(&state, &person, membership, now).await?;
         let spent = budget_spent(&state, now).await?;
         Ok::<_, String>((account, period, spent))
     };

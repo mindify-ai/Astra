@@ -254,19 +254,26 @@ export interface RunnerNode {
 }
 
 export type PlanTier = 'free' | 'pro'
+/** Which Astra Member plan: Sync ($10 a month), Pro ($20) or Max ($100). Every one includes syncing. */
+export type PlanLevel = 'sync' | 'pro' | 'max'
 
 /**
- * A person's Astra plan; `pro` is Astra Member (the paid membership, $10 a month), which unlocks remote access and
- * monitoring. Only the relay writes it, from Stripe; the id is the person's id.
+ * A person's Astra plan; `pro` is Astra Member (any membership, the free trial included), which unlocks syncing,
+ * remote access and monitoring, and `level` says which. Only the relay writes it, from Stripe and from the trial it
+ * starts at sign-up; the id is the person's id.
  */
 export interface Plan {
   kind: 'plan'
   id: Id
   personId: Id
   tier: PlanTier
-  /** When the paid period ends: it renews then, unless `cancelAtPeriodEnd`. Null on the free tier. */
+  /** When the paid period (or the trial) ends: it renews then, unless `cancelAtPeriodEnd`. Null on the free tier. */
   renewsAt: Timestamp | null
   cancelAtPeriodEnd: boolean
+  /** Which membership; null on the free tier, and on plans from before levels (which mean `sync`). */
+  level: PlanLevel | null
+  /** When the no-card trial ends (it stays set afterwards: a trial is once per person); null if there was none. */
+  trialEndsAt: Timestamp | null
 }
 
 export type Entity =

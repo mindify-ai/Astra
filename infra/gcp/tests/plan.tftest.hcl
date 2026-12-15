@@ -209,6 +209,77 @@ run "astra_pro_billing" {
   }
 }
 
+# Three levels: Sync ($10), Pro ($20) and Max ($100), with the no-card trial new accounts start at sign-up.
+run "astra_member_levels" {
+  command = plan
+
+  variables {
+    stripe_secret_key          = "not-a-real-secret"
+    stripe_webhook_secret      = "not-a-real-secret-either"
+    stripe_pro_price_id        = "price_sync"
+    stripe_member_pro_price_id = "price_pro"
+    stripe_member_max_price_id = "price_max"
+  }
+
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if endswith(e.name, "_PRICE_ID") } == { STRIPE_PRO_PRICE_ID = "price_sync", STRIPE_MEMBER_PRO_PRICE_ID = "price_pro", STRIPE_MEMBER_MAX_PRICE_ID = "price_max" }
+    error_message = "The relay gets each level's price."
+  }
+  assert {
+    condition     = output.member_setup.member_levels_sold == tolist(["sync", "pro", "max"])
+    error_message = "All three levels are sold."
+  }
+}
+
+run "each_level_has_its_own_price" {
+  command = plan
+
+  variables {
+    stripe_secret_key          = "not-a-real-secret"
+    stripe_webhook_secret      = "not-a-real-secret-either"
+    stripe_pro_price_id        = "price_sync"
+    stripe_member_pro_price_id = "price_sync"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+run "pro_and_max_need_sync" {
+  command = plan
+
+  variables {
+    stripe_member_max_price_id = "price_max"
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
+# Pro and Max members get larger monthly allowances of Astra credit.
+run "plan_allowances" {
+  command = plan
+
+  variables {
+    anthropic_api_key      = "sk-ant-test"
+    credit_pro_monthly_usd = 20
+    credit_max_monthly_usd = 120
+  }
+
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if contains(["ASTRA_CREDIT_PRO_MONTHLY_USD", "ASTRA_CREDIT_MAX_MONTHLY_USD"], e.name) } == { ASTRA_CREDIT_PRO_MONTHLY_USD = "20", ASTRA_CREDIT_MAX_MONTHLY_USD = "120" }
+    error_message = "The relay gets the Pro and Max allowances."
+  }
+}
+
+run "plan_allowances_need_the_anthropic_key" {
+  command = plan
+
+  variables {
+    credit_pro_monthly_usd = 20
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
+}
+
 run "astra_credit" {
   command = plan
 
@@ -456,6 +527,8 @@ run "goastra_deployment" {
     web_domain                     = ""
     sync_domain                    = ""
     stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC"
+    stripe_member_pro_price_id     = "price_1UmmUdJhtf8ntAD8MGlMf6A7"
+    stripe_member_max_price_id     = "price_1UmmUjJhtf8ntAD8GFtcBWcu"
     stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"
     stripe_secret_key              = "not-a-real-secret"
     stripe_webhook_secret          = "not-a-real-secret-either"
@@ -476,6 +549,10 @@ run "goastra_deployment" {
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION_ID"], e.name)]) == 2
     error_message = "The relay gets the price and the portal configuration."
+  }
+  assert {
+    condition     = output.member_setup.member_levels_sold == tolist(["sync", "pro", "max"])
+    error_message = "goastra.cloud.run sells Sync, Pro and Max."
   }
   assert {
     condition     = google_cloud_run_v2_service.relay.name == "astra-cloud-service" && google_cloud_run_v2_service.relay.ingress == "INGRESS_TRAFFIC_ALL"

@@ -1,18 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
+import memberPlans from '../../../fixtures/member-plans.json'
 import {
   BillingError,
   billingBeginUrl,
+  billingLevel,
   billingReturn,
   clearPendingBilling,
   demoSeed,
   explainBillingError,
   isMember,
+  MEMBER_LEVELS,
   MockClient,
+  memberOfferOf,
+  onTrial,
+  type Plan,
+  parseMemberOffer,
   pendingBilling,
+  pendingBillingLevel,
+  planLevel,
+  planName,
+  planPrice,
   RelayBilling,
   savePendingBilling,
   starterSeed,
   tauriBilling,
+  trialDaysLeft,
 } from '../src'
 
 const invoke = vi.hoisted(() => vi.fn())
@@ -31,7 +43,7 @@ describe('RelayBilling', () => {
     const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
     expect(String(url)).toBe('https://sync.example.com/v1/billing/checkout')
     expect(init.headers.authorization).toBe('Bearer tok')
-    expect(JSON.parse(init.body)).toEqual({ returnUrl: 'https://app.example.com/settings' })
+    expect(JSON.parse(init.body)).toEqual({ returnUrl: 'https://app.example.com/settings', level: 'sync' })
   })
 
   it('opens the billing portal', async () => {
@@ -41,6 +53,17 @@ describe('RelayBilling', () => {
       reply(200, { url: 'https://billing.stripe.com/p/1' }),
     )
     expect(await b.portal('https://app.example.com/settings')).toBe('https://billing.stripe.com/p/1')
+  })
+
+  it('asks the portal for its page to switch to the plan picked', async () => {
+    const fetchImpl = reply(200, { url: 'https://billing.stripe.com/p/switch' })
+    const b = new RelayBilling('https://sync.example.com', 'tok', fetchImpl)
+    expect(await b.portal('https://app.example.com/settings', 'max')).toBe(
+      'https://billing.stripe.com/p/switch',
+    )
+    const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
+    expect(String(url)).toBe('https://sync.example.com/v1/billing/portal')
+    expect(JSON.parse(init.body)).toEqual({ returnUrl: 'https://app.example.com/settings', level: 'max' })
   })
 
   it("maps the relay's errors", async () => {
@@ -80,10 +103,18 @@ describe('billing links', () => {
     expect(billingReturn('')).toBeNull()
   })
 
-  it("builds the desktop app's link through the relay", () => {
+  it("builds the desktop app's link through the relay, with the plan an upgrade is for", () => {
     expect(billingBeginUrl('https://sync.example.com', 'manage')).toBe(
       'https://sync.example.com/v1/billing/begin?action=manage',
     )
+    expect(billingBeginUrl('https://sync.example.com', 'upgrade', 'max')).toBe(
+      'https://sync.example.com/v1/billing/begin?action=upgrade&level=max',
+    )
+    expect(billingBeginUrl('https://sync.example.com', 'manage', 'max')).toBe(
+      'https://sync.example.com/v1/billing/begin?action=manage',
+    )
+    expect(billingLevel('?astraBilling=upgrade&astraLevel=pro')).toBe('pro')
+    expect(billingLevel('?astraLevel=gold')).toBeNull()
   })
 
   it("keeps the desktop app's link across sign-in until Stripe opens", () => {
@@ -94,12 +125,14 @@ describe('billing links', () => {
       removeItem: (k: string) => void kept.delete(k),
     })
     expect(pendingBilling()).toBeNull()
-    savePendingBilling('upgrade')
+    savePendingBilling('upgrade', 'max')
     // Still there after a page reload, which reads it again.
     expect(pendingBilling()).toBe('upgrade')
     expect(pendingBilling()).toBe('upgrade')
+    expect(pendingBillingLevel()).toBe('max')
     clearPendingBilling()
     expect(pendingBilling()).toBeNull()
+    expect(pendingBillingLevel()).toBeNull()
     kept.set('astra.pendingBilling', 'success')
     expect(pendingBilling()).toBeNull()
     vi.unstubAllGlobals()
@@ -117,7 +150,9 @@ describe('billing links', () => {
   })
 
   it('explains every error in plain words', () => {
-    expect(explainBillingError(new BillingError('alreadyPro'))).toBe('You are already an Astra Member.')
+    expect(explainBillingError(new BillingError('alreadyPro'))).toBe(
+      'You are already an Astra Member. Change your plan in Manage billing.',
+    )
     expect(explainBillingError(new Error('?'))).toMatch(/Try again/)
   })
 })
@@ -127,10 +162,13 @@ describe('tauriBilling', () => {
     const billing = tauriBilling()
     invoke.mockResolvedValueOnce(null)
     await billing.upgrade()
-    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'upgrade' })
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'upgrade', level: null })
     invoke.mockResolvedValueOnce(null)
     await billing.manage()
-    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage' })
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage', level: null })
+    invoke.mockResolvedValueOnce(null)
+    await billing.manage('pro')
+    expect(invoke).toHaveBeenLastCalledWith('billing_open', { action: 'manage', level: 'pro' })
 
     invoke.mockRejectedValueOnce('alreadyPro')
     await expect(billing.upgrade()).rejects.toMatchObject({ name: 'BillingError', code: 'alreadyPro' })
@@ -157,5 +195,93 @@ describe('isMember', () => {
     const client = new MockClient({ seed: demoSeed, latency: 0 })
     await new Promise((r) => setTimeout(r, 10))
     expect(client.getState().agents['a-astra']?.status).toBe('notConnected')
+  })
+})
+
+describe('membership levels', () => {
+  const plan = (over: Partial<Plan>): Plan => ({
+    kind: 'plan',
+    id: 'p-me',
+    personId: 'p-me',
+    tier: 'pro',
+    renewsAt: '2027-01-01T00:00:00Z',
+    cancelAtPeriodEnd: false,
+    level: 'sync',
+    trialEndsAt: null,
+    ...over,
+  })
+  const now = Date.parse('2026-12-14T12:00:00Z')
+
+  it('names and prices each plan as the relay and Stripe do (fixtures/member-plans.json)', () => {
+    expect(memberPlans.plans.map((p) => p.level)).toEqual(MEMBER_LEVELS.map((l) => l.level))
+    for (const p of memberPlans.plans) {
+      const level = p.level as Plan['level'] & string
+      expect(planName(level)).toBe(p.name)
+      expect(planPrice(level)).toBe(p.price)
+      expect(MEMBER_LEVELS.find((l) => l.level === level)?.usd).toBe(p.usd)
+      expect(`${planName(level)} · ${planPrice(level)}`).toBe(p.stripeNickname)
+    }
+  })
+
+  it('sells Sync, Pro and Max for $10, $20 and $100, each with more credit', () => {
+    expect(MEMBER_LEVELS.map((l) => [l.level, l.usd])).toEqual([
+      ['sync', 10],
+      ['pro', 20],
+      ['max', 100],
+    ])
+    const credit = MEMBER_LEVELS.map((l) => l.monthlyCreditUsd)
+    expect([...credit].sort((a, b) => a - b)).toEqual(credit)
+  })
+
+  it('reads the level of a plan, and plans from before levels as Sync', () => {
+    expect(planLevel(plan({ level: 'max' }))).toBe('max')
+    expect(planLevel(plan({ level: null }))).toBe('sync')
+    expect(planLevel(plan({ tier: 'free', level: null }))).toBeNull()
+    expect(planLevel(null)).toBeNull()
+  })
+
+  it('tells the no-card trial from a paid plan, and counts its days', () => {
+    const ends = '2026-12-17T09:00:00Z'
+    const trial = plan({ level: 'pro', trialEndsAt: ends, renewsAt: ends, cancelAtPeriodEnd: true })
+    expect(onTrial(trial, now)).toBe(true)
+    expect(trialDaysLeft(trial, now)).toBe(3)
+    expect(onTrial(trial, Date.parse(ends) + 1)).toBe(false)
+    expect(trialDaysLeft(trial, Date.parse(ends) + 1)).toBe(0)
+    // Paying after a trial: the trial date stays, but it renews.
+    expect(onTrial(plan({ trialEndsAt: ends, renewsAt: '2027-01-17T09:00:00Z' }), now)).toBe(false)
+    expect(onTrial(plan({ tier: 'free', trialEndsAt: ends, renewsAt: null }), now)).toBe(false)
+  })
+
+  it('reads what a relay sells, and nothing from one before levels', async () => {
+    expect(parseMemberOffer({ enabled: true, levels: ['max', 'sync', 'gold'], trialDays: 7.9 })).toEqual({
+      enabled: true,
+      levels: ['sync', 'max'],
+      trialDays: 7,
+    })
+    expect(parseMemberOffer({ enabled: true, levels: [] }).enabled).toBe(false)
+    expect(parseMemberOffer({ enabled: false, levels: ['sync'] }).enabled).toBe(false)
+    expect(parseMemberOffer(null).enabled).toBe(false)
+    const fetchImpl = reply(200, { enabled: true, levels: ['sync', 'pro', 'max'], trialDays: 7 })
+    expect(await memberOfferOf('https://sync.example.com', fetchImpl)).toEqual({
+      enabled: true,
+      levels: ['sync', 'pro', 'max'],
+      trialDays: 7,
+    })
+    expect(String((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0])).toBe(
+      'https://sync.example.com/v1/billing/offer',
+    )
+    expect((await memberOfferOf('https://old.example.com', reply(404, {}))).enabled).toBe(false)
+    const down = vi.fn(async () => Promise.reject(new Error('down'))) as unknown as typeof fetch
+    expect((await memberOfferOf('https://sync.example.com', down)).enabled).toBe(false)
+  })
+
+  it('checks out the plan chosen', async () => {
+    const fetchImpl = reply(200, { url: 'https://checkout.stripe.com/c/pay/cs_2' })
+    await new RelayBilling('https://sync.example.com', 'tok', fetchImpl).checkout(
+      'https://a.example/s',
+      'max',
+    )
+    const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
+    expect(JSON.parse(init.body)).toEqual({ returnUrl: 'https://a.example/s', level: 'max' })
   })
 })

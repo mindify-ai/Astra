@@ -183,7 +183,8 @@ async fn the_check_asks_the_relay_without_running() {
     let ((ok, err), status) = check(403, json!({"error": "proRequired"})).await;
     assert!(!ok);
     assert_eq!(err.as_deref(), Some(AGENT_MEMBERS));
-    assert_eq!(status, AgentStatus::NotConnected);
+    // A failed TEST keeps an agent that was set up, marked offline.
+    assert_eq!(status, AgentStatus::Offline);
 }
 
 /// A workspace made before Astra Agent moved to Astra Cloud still holds its earlier row: a Viorant adapter at

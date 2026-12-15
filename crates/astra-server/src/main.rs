@@ -84,6 +84,14 @@ struct Cli {
     /// The Astra Member price (`price_…`, US$10 a month, recurring).
     #[arg(long, env = "STRIPE_PRO_PRICE_ID")]
     stripe_pro_price_id: Option<String>,
+
+    /// The Astra Member Pro price (US$20 a month). Unset: Pro is not sold.
+    #[arg(long, env = "STRIPE_MEMBER_PRO_PRICE_ID")]
+    stripe_member_pro_price_id: Option<String>,
+
+    /// The Astra Member Max price (US$100 a month). Unset: Max is not sold.
+    #[arg(long, env = "STRIPE_MEMBER_MAX_PRICE_ID")]
+    stripe_member_max_price_id: Option<String>,
     /// Stripe Tax on Astra Member (Checkout and renewals). Only once the Stripe account's tax settings are complete.
     /// Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off` from the environment.
     #[arg(long, env = "STRIPE_AUTOMATIC_TAX", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
@@ -116,6 +124,12 @@ struct Cli {
     /// US dollars of credit an Astra Member gets each calendar month (UTC). `0` gives none.
     #[arg(long, env = "ASTRA_CREDIT_MEMBER_MONTHLY_USD", default_value_t = llm::DEFAULT_MEMBER_MONTHLY_USD)]
     credit_member_monthly_usd: f64,
+    /// US dollars of credit an Astra Member on Pro gets each calendar month (UTC). `0` gives none.
+    #[arg(long, env = "ASTRA_CREDIT_PRO_MONTHLY_USD", default_value_t = llm::DEFAULT_PRO_MONTHLY_USD)]
+    credit_pro_monthly_usd: f64,
+    /// US dollars of credit an Astra Member on Max gets each calendar month (UTC). `0` gives none.
+    #[arg(long, env = "ASTRA_CREDIT_MAX_MONTHLY_USD", default_value_t = llm::DEFAULT_MAX_MONTHLY_USD)]
+    credit_max_monthly_usd: f64,
     /// The most all one-time grants together may spend in a day (UTC), in US dollars. Past it only a member's
     /// allowance pays, until the next day. `0` stops grants being spent at all. Unset: no limit.
     #[arg(long, env = "ASTRA_CREDIT_DAILY_BUDGET_USD")]
@@ -206,6 +220,8 @@ async fn main() -> anyhow::Result<()> {
             secret_key: cli.stripe_secret_key,
             webhook_secret: cli.stripe_webhook_secret,
             pro_price_id: cli.stripe_pro_price_id,
+            member_pro_price_id: cli.stripe_member_pro_price_id,
+            member_max_price_id: cli.stripe_member_max_price_id,
             automatic_tax: cli.stripe_automatic_tax,
             trial_days: cli.stripe_trial_days,
             portal_configuration: cli.stripe_portal_configuration_id,
@@ -216,6 +232,8 @@ async fn main() -> anyhow::Result<()> {
             api_base: cli.anthropic_api_base.trim_end_matches('/').into(),
             grant_micros: llm::usd_to_micros(cli.credit_grant_usd),
             member_monthly_micros: llm::usd_to_micros(cli.credit_member_monthly_usd),
+            pro_monthly_micros: llm::usd_to_micros(cli.credit_pro_monthly_usd),
+            max_monthly_micros: llm::usd_to_micros(cli.credit_max_monthly_usd),
             daily_budget_micros: cli.credit_daily_budget_usd.map(llm::usd_to_micros),
         },
         agent: AgentConfig {

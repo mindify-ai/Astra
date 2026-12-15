@@ -16,7 +16,8 @@ It works remotely or fully locally, with or without internet.
    ops in an append-only log, and they sync when a connection exists.
 2. **Agents run where you put them.** Only _runner nodes_ execute agents: the desktop app, or `astrad` on your own
    server. Your API keys live in that machine's keychain. The SaaS backend never sees them and never runs agents;
-   the one provider key it holds is Astra's own Anthropic key, which pays for Astra credit.
+   the only provider keys it holds are Astra's own: its Anthropic key and its Viorant run key, which Astra credit
+   pays for.
 3. **One UI, every platform.** One React app is mounted by the Tauri shell (desktop, iOS, Android) and by the
    web build. Layouts adapt per platform (title bars, phone chrome), but screens are shared.
 4. **One protocol.** The same op format and sync frames are used between every pair of nodes: phone ↔ relay,
@@ -256,7 +257,10 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   - **Built-in loop**: the catalog's _Astra local_ (`a-astra`). `astra-llm`'s tool loop runs inside the runner,
     on Claude online and a local model offline (see "Astra local models" below).
 - **Connecting and disconnecting.** An agent is connected on the Agents screen (`connectAgent`: the node checks
-  it can reach it). _Disconnect_ on the same screen, after a confirm that says how many missions it is working
+  it for real, `crates/astra-runtime/src/probe.rs`: an ACP agent is started and must answer the protocol
+  handshake, a LangGraph server must be healthy and know the graph, an endpoint must answer, and passing network
+  failures are tried again). _Test_ runs the same check; a connected agent that fails it is marked offline rather
+  than disconnected. _Disconnect_ on the same screen, after a confirm that says how many missions it is working
   in, sends `disconnectAgent`: the agent is marked not connected, its running sessions stop, its pending
   approvals are denied, and each role it held says in its thread why it stopped. Its setup and its missions stay;
   a role is switched to another agent, or the agent connected again, to carry on. Nothing starts a disconnected
@@ -459,8 +463,8 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 
 - **Keys.** Your keys stay in the OS keychain on runner nodes, nothing secret is synced, and the relay never sees
   them. That includes the desktop app's GitHub token (scopes `repo read:user`), used only to list and clone your
-  repositories. The relay holds exactly one provider key: Astra's own Anthropic key, used only by the credit
-  gateway (see "Astra credit" below).
+  repositories. The relay holds only Astra's own provider keys: its Anthropic key, used only by the credit
+  gateway, and its Viorant run key, used only for the one Viorant agent it hosts (see "Astra credit" below).
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
