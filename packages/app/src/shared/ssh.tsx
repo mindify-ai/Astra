@@ -1,14 +1,25 @@
-import type {
-  Codespace,
-  SshAddOptions,
-  SshConnectOptions,
-  SshHost,
-  SshHostEntry,
-  SshState,
-  SshStatus,
+import {
+  type Codespace,
+  codespaceName,
+  type FilesHost,
+  type SshAddOptions,
+  type SshConnectOptions,
+  type SshHost,
+  type SshHostEntry,
+  type SshState,
+  type SshStatus,
 } from '@astra/client'
 import type { Tone } from '@astra/ui'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 /** How each connection state reads: a tone and a word (status is always a dot and a word). */
 export const sshStateLabel: Record<SshState, { tone: Tone; label: string }> = {
@@ -50,6 +61,9 @@ export function codespaceStateLabel(state: string): { tone: Tone; label: string 
   }
 }
 
+/** How a host reads in the editor and the terminal: a codespace by its name, any other host by its alias. */
+export const hostLabel = (alias: string) => codespaceName(alias) ?? alias
+
 /** Connected, or on the way there: the host has a session to disconnect. */
 export const sshLive = (s: SshState) =>
   s === 'connecting' || s === 'installing' || s === 'starting' || s === 'connected'
@@ -87,6 +101,19 @@ export interface SshApi {
   codespaces: () => Promise<Codespace[]>
   /** Stops a codespace on GitHub (busy under its alias); `then` runs once it has stopped or failed. */
   stopCodespace: (codespace: Codespace, then?: () => void) => void
+  /**
+   * The connected host the code editor and the terminal work on, or null for this machine. Connecting a host
+   * makes it the one; disconnecting it falls back to another connected host, else this machine.
+   */
+  target: string | null
+  /** Works on a connected host (its alias), or on this machine (null). */
+  setTarget: (alias: string | null) => void
+  /** Connected hosts, by alias, that the editor and the terminal can work on. */
+  connected: readonly string[]
+  /** A host's files (null when this desktop can't reach them), the same object each time for an alias. */
+  files: (alias: string) => FilesHost | null
+  /** The folder to open on a host when none was picked; rejects with why. */
+  home: (alias: string) => Promise<string>
 }
 
 const SshContext = createContext<SshApi | null>(null)
@@ -99,10 +126,25 @@ export const sshStatusOf = (api: SshApi, alias: string): SshStatus => api.status
 
 const NO_HOSTS: readonly SshHostEntry[] = []
 
+/**
+ * Which host to work on: the one chosen (`local` for this machine) while it is still connected, else the
+ * first connected host, else this machine.
+ */
+export function workTarget(chosen: string | null, connected: readonly string[]): string | null {
+  if (chosen === LOCAL) return null
+  if (chosen && connected.includes(chosen)) return chosen
+  return connected[0] ?? null
+}
+
+/** `chosen` when you picked this machine over a connected host. */
+const LOCAL = '\u0000local'
+
 export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; children: ReactNode }) {
   const [load, setLoad] = useState<SshLoad>({ kind: 'loading' })
   const [statuses, setStatuses] = useState<Record<string, SshStatus>>({})
   const [busy, setBusy] = useState<Record<string, true>>({})
+  const [chosen, setChosen] = useState<string | null>(null)
+  const fileHosts = useRef(new Map<string, FilesHost | null>())
 
   const refresh = useCallback(async () => {
     if (!ssh) return
@@ -113,12 +155,27 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
     }
   }, [ssh])
 
+  // A host that has just connected becomes the one the editor and the terminal work on.
+  const wasConnected = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    const now = new Set(
+      Object.values(statuses)
+        .filter((s) => s.state === 'connected')
+        .map((s) => s.alias),
+    )
+    const fresh = [...now].filter((a) => !wasConnected.current.has(a))
+    wasConnected.current = now
+    if (fresh.length > 0) setChosen(fresh.sort()[0] ?? null)
+  }, [statuses])
+
   useEffect(() => {
     if (!ssh) return
     let live = true
     setLoad({ kind: 'loading' })
     setStatuses({})
     setBusy({})
+    setChosen(null)
+    fileHosts.current = new Map()
     const stop = ssh.subscribe((s) => {
       if (live) setStatuses((prev) => ({ ...prev, [s.alias]: s }))
     })
@@ -165,6 +222,30 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
     [ssh],
   )
 
+  const connected = useMemo(
+    () =>
+      Object.values(statuses)
+        .filter((s) => s.state === 'connected')
+        .map((s) => s.alias)
+        .sort(),
+    [statuses],
+  )
+  const files = useCallback(
+    (alias: string) => {
+      const known = fileHosts.current.get(alias)
+      if (known !== undefined) return known
+      const host = ssh?.files ? ssh.files(alias) : null
+      fileHosts.current.set(alias, host)
+      return host
+    },
+    [ssh],
+  )
+  const home = useCallback(
+    (alias: string) =>
+      ssh?.home ? ssh.home(alias) : Promise.reject(new Error('This desktop can’t open files on hosts.')),
+    [ssh],
+  )
+
   const api = useMemo<SshApi | null>(() => {
     if (!ssh) return null
     return {
@@ -191,8 +272,87 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
       codespaces,
       stopCodespace: (codespace, then) =>
         run(codespace.alias, () => ssh.stopCodespace(codespace.name).finally(() => then?.())),
+      target: workTarget(chosen, connected),
+      setTarget: (alias) => setChosen(alias ?? LOCAL),
+      connected,
+      files,
+      home,
     }
-  }, [ssh, load, statuses, busy, run, refresh, codespaces])
+  }, [ssh, load, statuses, busy, run, refresh, codespaces, chosen, connected, files, home])
 
   return <SshContext.Provider value={api}>{children}</SshContext.Provider>
+}
+
+const folderKey = (alias: string) => `astra.remote.folder.${alias}`
+
+export type RemoteFolder =
+  | { status: 'loading' }
+  | { status: 'ready'; path: string }
+  | { status: 'error'; error: string }
+
+/**
+ * The folder the editor and new shells open on a host: the one you picked last (kept on this computer), else
+ * the host's own default (a codespace's repository, else the home folder there). `choose` picks another.
+ */
+export function useRemoteFolder(alias: string | null): {
+  folder: RemoteFolder
+  choose: (path: string) => void
+} {
+  const ssh = useSsh()
+  const home = ssh?.home
+  const [folder, setFolder] = useState<RemoteFolder>({ status: 'loading' })
+  const [picked, setPicked] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `picked` reads the stored folder again
+  useEffect(() => {
+    if (!alias || !home) return
+    let live = true
+    const kept = readFolder(alias)
+    if (kept) {
+      setFolder({ status: 'ready', path: kept })
+      return
+    }
+    setFolder({ status: 'loading' })
+    home(alias).then(
+      (path) => live && setFolder({ status: 'ready', path }),
+      (e: unknown) =>
+        live && setFolder({ status: 'error', error: message(e, 'Astra could not reach the host.') }),
+    )
+    return () => {
+      live = false
+    }
+  }, [alias, home, picked])
+  const choose = useCallback(
+    (path: string) => {
+      if (!alias) return
+      writeFolder(alias, path)
+      setPicked((n) => n + 1)
+    },
+    [alias],
+  )
+  return { folder, choose }
+}
+
+/** Folders picked this session, for when storage is off. */
+const pickedFolders = new Map<string, string>()
+
+function readFolder(alias: string): string | null {
+  let kept: string | null = pickedFolders.get(alias) ?? null
+  try {
+    kept = localStorage.getItem(folderKey(alias)) ?? kept
+  } catch {
+    /* storage is off */
+  }
+  return kept?.startsWith('/') ? kept : null
+}
+
+/** Keeps the folder picked on a host; an empty path goes back to the host's default. */
+function writeFolder(alias: string, path: string) {
+  if (path) pickedFolders.set(alias, path)
+  else pickedFolders.delete(alias)
+  try {
+    if (path) localStorage.setItem(folderKey(alias), path)
+    else localStorage.removeItem(folderKey(alias))
+  } catch {
+    /* storage is off: the folder holds until the next launch */
+  }
 }

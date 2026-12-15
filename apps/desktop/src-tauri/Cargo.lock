@@ -178,14 +178,12 @@ dependencies = [
 name = "astra-gpu"
 version = "0.3.0"
 dependencies = [
- "async-trait",
  "chrono",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "which",
 ]
 
 [[package]]
@@ -254,6 +252,8 @@ version = "0.3.0"
 dependencies = [
  "astra-node",
  "async-trait",
+ "base64 0.23.1",
+ "getrandom 0.4.3",
  "hex",
  "serde",
  "serde_json",
@@ -261,6 +261,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "which",
 ]
 
 [[package]]

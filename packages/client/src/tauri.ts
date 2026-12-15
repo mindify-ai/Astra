@@ -162,7 +162,7 @@ export function tauriLoopback(openUrl: (url: string) => void): RedirectDriver {
 
 /** The desktop app's terminal: a login shell in a pseudo-terminal, run by the Rust shell. */
 export const tauriTerminal: TerminalHost = {
-  async open({ cwd, cols, rows, onData, onExit }) {
+  async open({ cwd, cols, rows, remote, onData, onExit }) {
     const [{ invoke }, { listen }] = await Promise.all([
       import('@tauri-apps/api/core'),
       import('@tauri-apps/api/event'),
@@ -177,7 +177,7 @@ export const tauriTerminal: TerminalHost = {
       }),
     ])
     try {
-      await invoke('terminal_open', { id, cwd, cols, rows })
+      await invoke('terminal_open', { id, cwd, cols, rows, remote: remote ?? null })
     } catch (err) {
       for (const u of unlisten) u()
       throw err
