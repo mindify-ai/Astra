@@ -184,8 +184,29 @@ pub enum Adapter {
         provider: ProviderPolicy,
         model: Option<String>,
     },
-    /// The Astra agent that runs on OpenCode, managed by the runner node. `model: null` is the default model.
-    Opencode { model: Option<String> },
+}
+
+/// The adapter an earlier version wrote for the agent it ran on OpenCode. It no longer exists, so a stored agent
+/// that still names it loads as having no adapter (not connected) instead of making the whole op unreadable.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum RemovedAdapter {
+    Opencode,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredAdapter {
+    Removed(RemovedAdapter),
+    Current(Adapter),
+}
+
+/// `Agent::adapter` as stored: [`Adapter`], or `None` for a removed one. Anything else unreadable is still an error.
+fn adapter_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Adapter>, D::Error> {
+    Ok(match Option::<StoredAdapter>::deserialize(d)? {
+        Some(StoredAdapter::Current(adapter)) => Some(adapter),
+        Some(StoredAdapter::Removed(_)) | None => None,
+    })
 }
 
 /// Author of a message.
@@ -266,6 +287,7 @@ pub struct Agent {
     pub vendor: String,
     pub category: AgentCategory,
     pub transport: String,
+    #[serde(default, deserialize_with = "adapter_or_none")]
     pub adapter: Option<Adapter>,
     pub runs_on: RunsOn,
     pub node_id: Option<String>,
@@ -720,3 +742,47 @@ entity_from!(
     Skill => Skill,
     McpServer => McpServer,
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn agent(adapter: serde_json::Value) -> serde_json::Value {
+        json!({
+            "kind": "agent", "id": "a", "name": "A", "vendor": "V", "category": "codingAgent",
+            "transport": "t", "adapter": adapter, "runsOn": "local", "nodeId": null,
+            "commandPolicy": "askMe", "status": "notConnected", "requiresNetwork": false
+        })
+    }
+
+    #[test]
+    fn a_removed_adapter_loads_as_none() {
+        let legacy = agent(json!({ "type": "opencode", "model": "m" }));
+        let Entity::Agent(a) = serde_json::from_value(legacy.clone()).unwrap() else {
+            panic!("an agent");
+        };
+        assert_eq!(a.adapter, None);
+        let bytes = rmp_serde::to_vec_named(&legacy).unwrap();
+        let Entity::Agent(a) = rmp_serde::from_slice(&bytes).unwrap() else {
+            panic!("an agent");
+        };
+        assert_eq!(a.adapter, None);
+    }
+
+    #[test]
+    fn other_adapters_are_unchanged_and_garbage_still_errors() {
+        let Entity::Agent(a) =
+            serde_json::from_value(agent(json!({ "type": "astraAgent" }))).unwrap()
+        else {
+            panic!("an agent");
+        };
+        assert_eq!(a.adapter, Some(Adapter::AstraAgent));
+        let Entity::Agent(a) = serde_json::from_value(agent(json!(null))).unwrap() else {
+            panic!("an agent");
+        };
+        assert_eq!(a.adapter, None);
+        assert!(serde_json::from_value::<Entity>(agent(json!({ "type": "nope" }))).is_err());
+        assert!(serde_json::from_value::<Entity>(agent(json!(7))).is_err());
+    }
+}

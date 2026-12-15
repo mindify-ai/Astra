@@ -11,7 +11,7 @@ import { buttonClass } from '@astra/ui'
 import { Link, Navigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { useHost } from '../context'
-import { offerWords, useCredit } from '../credit'
+import { useCredit } from '../credit'
 import { PlanCards } from '../shared/plans'
 import { AppHeader } from '../shell/AppHeader'
 import { SignIn } from './SignIn'
@@ -37,8 +37,8 @@ const localFolder = (
  */
 export function AccountSignIn({ provider }: { provider?: Provider }) {
   const { account, openUrl, copy, focusWindow } = useHost()
-  // What the sync server this app would sign in to gives a new account, when it gives anything.
-  const { offer, members } = useCredit()
+  // What the sync server this app would sign in to sells, and whether it runs Astra Agent.
+  const { offer, members, astraAgent } = useCredit()
   const trialDays = members?.trialDays ?? 0
   const [server, setServer] = useState(account?.server || DEFAULT_SYNC_SERVER)
   const base = serverBaseUrl(server)
@@ -50,9 +50,9 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
       server={{ value: server, onChange: setServer, valid: auth !== null }}
       lead={
         trialDays > 0
-          ? `Sign up with your Astra account and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra’s own agents work on your code at once, Astra Code and Astra Agent on Astra Cloud${offer ? `, with ${offerWords(offer)}` : ''}, and this workspace syncs with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
-          : offer
-            ? `Sign in with your Astra account. It is free, and comes with ${offerWords(offer)} for the built-in agent: no card. Astra Members also sync this workspace with their team, the web app and their phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
+          ? `Sign up with your Astra account and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra Agent on Astra Cloud works on your code at once, and this workspace syncs with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.`
+          : astraAgent
+            ? 'Sign in with your Astra account. It is free, and Astra Agent on Astra Cloud works on your code with no key of your own. Astra Members also sync this workspace with their team, the web app and their phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.'
             : 'Sign in with your Astra account to sync this workspace with your team, the web app and your phone. Signing in with GitHub is separate: it only lists and clones your repositories on this machine.'
       }
       trialDays={trialDays}
@@ -67,7 +67,7 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
         focusWindow?.()
         return account.signIn(base ?? '', session)
       }}
-      header={<AppHeader border={false} byline={offer ? 'YOUR ASTRA ACCOUNT' : 'SIGN IN TO SYNC'} />}
+      header={<AppHeader border={false} byline="SIGN IN TO SYNC" />}
       // An Astra account, in the browser. GitHub is not offered here: it is its own sign-in (`GithubSignIn`).
       member={{ kind: 'browser' }}
       localAction={localFolder}

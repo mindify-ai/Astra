@@ -34,7 +34,6 @@ export type Adapter =
   | { type: 'astraAgent' }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: ProviderPolicy; model: string | null }
-  | { type: 'opencode'; model: string | null }
 
 export type Author = { type: 'person'; personId: string } | { type: 'agent'; missionAgentId: string }
 

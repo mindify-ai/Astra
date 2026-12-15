@@ -28,12 +28,10 @@ describe('the Agents page', () => {
     const add = within(section(/^Add an agent$/))
     expect(add.getByRole('button', { name: 'Cursor CLI' })).toBeTruthy()
     const first = add.getAllByRole('listitem')[0] as HTMLElement
-    expect(within(first).getByText('Astra Code')).toBeTruthy()
+    expect(within(first).getByText('Astra Agent')).toBeTruthy()
     expect(within(first).getByText('Recommended')).toBeTruthy()
     // It needs no key, so it is the one picked to set up.
-    const second = add.getAllByRole('listitem')[1] as HTMLElement
-    expect(within(second).getByText('Astra Agent')).toBeTruthy()
-    expect(screen.getByRole('complementary', { name: 'Set up Astra Code' })).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Set up Astra Agent' })).toBeTruthy()
   })
 
   it('finds agents by name or vendor, filters by kind, and offers a custom command when nothing matches', async () => {
@@ -91,9 +89,7 @@ describe('the Agents page', () => {
     mount('/agents', 'ios')
     expect(await screen.findByText(/Your agents · 4 connected/i)).toBeTruthy()
     expect(
-      screen.getByText(
-        /more agents, Astra Code and Astra Agent among them, can be connected from the desktop/,
-      ),
+      screen.getByText(/more agents, Astra Agent among them, can be connected from the desktop/),
     ).toBeTruthy()
   })
 })

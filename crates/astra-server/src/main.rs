@@ -108,8 +108,8 @@ struct Cli {
         default_value = "https://api.stripe.com"
     )]
     stripe_api_base: String,
-    /// Astra credit: Astra's own Anthropic API key (server-side only), which pays for the built-in agent's
-    /// requests. Unset: `/v1/credit` and `/v1/llm/*` answer `notConfigured`.
+    /// Astra credit: Astra's own Anthropic API key (server-side only), which pays for the requests an agent
+    /// makes on Astra credit. Unset: `/v1/credit` and `/v1/llm/*` answer `notConfigured`.
     #[arg(long, env = "ASTRA_ANTHROPIC_API_KEY", hide_env_values = true)]
     anthropic_api_key: Option<String>,
     #[arg(

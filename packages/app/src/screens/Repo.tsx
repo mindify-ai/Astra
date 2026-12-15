@@ -1,16 +1,16 @@
 import { Button, buttonClass, cx, Dot, Eyebrow, inlineLinkClass, TextInput } from '@astra/ui'
 import { Link, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useGetStarted } from '../builtin'
 import { useAstraState, useHost, useUi } from '../context'
+import { useGetStarted } from '../getStarted'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { GithubRepos } from './GithubRepos'
 
 const sourceLabel = { github: 'GITHUB', gitlab: 'GITLAB', local: 'LOCAL FOLDER' } as const
 
 /**
- * 2 · Select a repository. Opening your first folder goes straight on: with no agent connected yet, the built-in
- * agent connects itself when it can run and Home opens; when it cannot, Connect opens instead.
+ * 2 · Select a repository. Opening your first folder goes straight on: Home when an agent is connected, else
+ * Connect, so you can pick one.
  */
 export function Repo() {
   const state = useAstraState()

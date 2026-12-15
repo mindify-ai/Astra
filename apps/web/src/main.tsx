@@ -406,7 +406,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
         trialDays={members?.trialDays ?? 0}
         lead={
           members && members.trialDays > 0
-            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: Astra Code and Astra Agent on Astra Cloud work on your code at once, and your workspace syncs across your devices and your team.`
+            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: Astra Agent on Astra Cloud works on your code at once, and your workspace syncs across your devices and your team.`
             : undefined
         }
         plans={
@@ -540,7 +540,7 @@ const firstRunSeed: SeedFile = {
 
 /**
  * `?firstrun`: the desktop app's first launch, in the browser, to try and to screenshot the way in. Nothing is
- * real: signing in is a click, the folder picker answers with a made-up path, and the credit is a mock.
+ * real: signing in is a click, and the folder picker answers with a made-up path.
  * `?firstrun=in` starts signed in.
  */
 const startsSignedIn = params.get('firstrun') === 'in'
@@ -557,8 +557,8 @@ function FirstRun() {
       }),
     [],
   )
+  const mock = useMemo(() => new MockCredit(), [])
   const host = useMemo<HostCapabilities>(() => {
-    const mock = new MockCredit({ balanceMicros: 5_000_000, usedMicros: 0 })
     const account: HostAccount = {
       server: 'goastra.cloud.run',
       person: signedIn ? { kind: 'person', id: starterSeed.me, name: 'You', initials: 'ME' } : null,
@@ -585,7 +585,7 @@ function FirstRun() {
       },
       appVersion: __ASTRA_VERSION__,
     }
-  }, [signedIn])
+  }, [signedIn, mock])
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
 

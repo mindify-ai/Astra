@@ -1,5 +1,5 @@
-// Astra credit through the relay (docs/PROTOCOL.md "Credit and the Claude gateway"): what the built-in agent
-// spends on Claude before anyone has an API key. The relay keeps Astra's provider key and the ledger; this only
+// Astra credit through the relay (docs/PROTOCOL.md "Credit and the Claude gateway"): what is paid for
+// with Astra's own Claude account before anyone has an API key. The relay keeps Astra's provider key and the ledger; this only
 // reads the balance. Amounts are micro-USD (a millionth of a US dollar).
 
 import type { PlanLevel } from './types'
@@ -18,7 +18,7 @@ export const ASTRA_CREDIT = {
 export interface CreditModel {
   id: string
   name: string
-  /** The one the built-in agent uses unless another is chosen. */
+  /** The one used unless another is chosen. */
   default: boolean
 }
 
@@ -191,7 +191,7 @@ export async function creditOffer(
   }
 }
 
-/** The models the built-in agent offers before a relay has said which it covers. */
+/** The models offered before a relay has said which it covers. */
 export const DEFAULT_CREDIT_MODELS: CreditModel[] = [
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', default: true },
   { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', default: false },

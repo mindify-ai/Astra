@@ -1,14 +1,10 @@
 import {
   type Adapter,
   type AgentConnection,
-  ANTHROPIC_API_KEY,
   agentSecretEnvVar,
-  BUILTIN_AGENT_ID,
   type CommandOutcome,
   type CommandPolicy,
   connectAgent,
-  creditSpendable,
-  DEFAULT_CREDIT_MODELS,
   defaultRunner,
   disconnectAgent,
   formatCommandLine,
@@ -43,8 +39,7 @@ import {
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost } from '../context'
-import { CreditMeter, offerWords, useCredit } from '../credit'
-import { agentCatalog, personName, platformLabel } from '../select'
+import { ASTRA_CLOUD_AGENT_ID, agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { AgentTypesSection } from './AgentTypes'
 import { McpServersSection } from './McpServers'
@@ -197,9 +192,6 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   // A Viorant run key typed here goes to this machine's keychain, never into an op. Cleared once saved.
   const [runKey, setRunKey] = useState('')
   const [keySaved, setKeySaved] = useState(false)
-  // Your own Anthropic key for the built-in agent goes the same way: this machine's keychain, never an op.
-  const [ownKeyText, setOwnKeyText] = useState('')
-  const credit = useCredit()
   // Disconnecting asks first: it stops what the agent is doing.
   const [confirming, setConfirming] = useState(false)
   const using = useMemo(() => missionsUsingAgent(state, agent.id).length, [state, agent.id])
@@ -210,27 +202,6 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const endpointProblem = adapter.type === 'viorant' ? viorantEndpointProblem(adapter.endpoint) : null
   /** A key can be typed here only for an agent that runs on this machine (the desktop app). */
   const keyHere = needsKey && !!secrets && !!nodeId && nodeId === client.nodeId
-  /** The built-in agent's key field: the same rule, on this machine only. */
-  const ownKeyHere = adapter.type === 'opencode' && !!secrets && !!nodeId && nodeId === client.nodeId
-  const models = credit.balance?.models.length
-    ? credit.balance.models
-    : credit.offer?.models.length
-      ? credit.offer.models
-      : DEFAULT_CREDIT_MODELS
-  const defaultModel = models.find((m) => m.default)?.id ?? models[0]?.id ?? ''
-  const forgetOwnKey = async () => {
-    if (!secrets) return
-    try {
-      await secrets.set(ANTHROPIC_API_KEY, '')
-      credit.refresh()
-      setNote({ tone: 'success', text: 'Key forgotten. The agent uses Astra credit from its next session.' })
-    } catch (e) {
-      setNote({
-        tone: 'danger',
-        text: `Could not forget the key: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
-  }
   useEffect(() => {
     if (!needsKey || !secrets) return
     let live = true
@@ -277,19 +248,6 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
       }
       setRunKey('')
       setKeySaved(true)
-    }
-    if (ownKeyHere && secrets && ownKeyText.trim()) {
-      try {
-        await secrets.set(ANTHROPIC_API_KEY, ownKeyText)
-      } catch (e) {
-        setNote({
-          tone: 'danger',
-          text: `Could not save the key: ${e instanceof Error ? e.message : String(e)}`,
-        })
-        return
-      }
-      setOwnKeyText('')
-      credit.refresh()
     }
     setNote({ tone: 'working', text: checkingText(adapter, name) })
     report(
@@ -435,115 +393,23 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         </div>
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
-        <>
-          <Field label="Command">
-            {(id) => (
-              <TextInput
-                id={id}
-                mono
-                value={commandLine}
-                placeholder={adapter.type === 'acp' ? 'opencode acp' : 'my-agent --once'}
-                onChange={(e) => {
-                  setCommandLine(e.target.value)
-                  const { command, args } = parseCommandLine(e.target.value)
-                  // An ACP server can only be spoken to over ACP.
-                  const type = speaksAcp(command, args) ? 'acp' : adapter.type
-                  setAdapter({ type, command, args })
-                }}
-              />
-            )}
-          </Field>
-        </>
-      ) : null}
-      {adapter.type === 'opencode' ? (
-        <>
-          <Field label="Model">
-            {(id) => (
-              <Select
-                id={id}
-                value={adapter.model ?? defaultModel}
-                onChange={(e) =>
-                  setAdapter({ ...adapter, model: e.target.value === defaultModel ? null : e.target.value })
-                }
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Fieldset legend="Paid by">
-            {ownKeyHere && credit.ownKey ? (
-              <>
-                <Status tone="success">Your Anthropic key, saved on this machine</Status>
-                <p className="m-0 text-[13px] text-ink-muted">
-                  Anthropic bills you directly. Astra credit is not used while a key is saved.
-                </p>
-              </>
-            ) : credit.balance ? (
-              <>
-                <CreditMeter balance={credit.balance} className="pb-2" />
-                {creditSpendable(credit.balance) ? null : credit.balance.paused ? null : (
-                  <Status tone="needsYou">
-                    Astra credit is used up. Add your own Anthropic key, or become an Astra Member.
-                  </Status>
-                )}
-              </>
-            ) : host.account && host.account.person === null ? (
-              <p className="m-0 text-[13px] text-ink-muted">
-                {credit.offer ? (
-                  <>
-                    <Link to="/signin" className={inlineLinkClass}>
-                      Sign in with an Astra account
-                    </Link>{' '}
-                    for {offerWords(credit.offer)}, no card. Or use your own Anthropic key.
-                  </>
-                ) : (
-                  'Your own Anthropic key. Astra credit is not offered on this sync server.'
-                )}
-              </p>
-            ) : (
-              <p className="m-0 text-[13px] text-ink-muted">
-                {ownKeyHere
-                  ? 'Your own Anthropic key.'
-                  : 'Astra credit of the account its runner node is signed in with.'}
-              </p>
-            )}
-            {ownKeyHere ? (
-              <>
-                <Field label="Your Anthropic API key (optional)">
-                  {(id) => (
-                    <TextInput
-                      id={id}
-                      mono
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={credit.ownKey ? 'Saved. Type a new key to replace it' : 'sk-ant-…'}
-                      value={ownKeyText}
-                      onChange={(e) => setOwnKeyText(e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Spec as="p" className="m-0">
-                  Kept in this machine’s keychain. It goes to Anthropic only, never to Astra.
-                </Spec>
-                {credit.ownKey ? (
-                  <Button variant="text" size="sm" className="self-start" onClick={() => void forgetOwnKey()}>
-                    Forget the key
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <Spec as="p" className="m-0">
-                To pay with your own key there, set {agentSecretEnvVar(ANTHROPIC_API_KEY)} on{' '}
-                {remoteName(nodeId) ?? 'the runner node'}, then restart it.
-              </Spec>
-            )}
-          </Fieldset>
-        </>
+        <Field label="Command">
+          {(id) => (
+            <TextInput
+              id={id}
+              mono
+              value={commandLine}
+              placeholder={adapter.type === 'acp' ? 'opencode acp' : 'my-agent --once'}
+              onChange={(e) => {
+                setCommandLine(e.target.value)
+                const { command, args } = parseCommandLine(e.target.value)
+                // An ACP server can only be spoken to over ACP.
+                const type = speaksAcp(command, args) ? 'acp' : adapter.type
+                setAdapter({ type, command, args })
+              }}
+            />
+          )}
+        </Field>
       ) : null}
       {adapter.type === 'builtin' ? (
         <>
@@ -696,8 +562,6 @@ function checkingText(adapter: Adapter, name: string): string {
       return 'Checking the server is up and has the graph'
     case 'viorant':
       return 'Checking the agent answers'
-    case 'opencode':
-      return 'Checking OpenCode and how it is paid for'
     case 'astraAgent':
       return 'Asking Astra Cloud whether Astra Agent is yours to run'
     default:
@@ -705,15 +569,15 @@ function checkingText(adapter: Adapter, name: string): string {
   }
 }
 
-/** Where an agent sits in the list to add from: Astra Code, then Astra Agent, then the rest as they come. */
+/** Where an agent sits in the list to add from: Astra Agent, then the rest as they come. */
 function firstness(agent: AgentConnection): number {
-  return agent.id === BUILTIN_AGENT_ID ? 2 : agent.adapter?.type === 'astraAgent' ? 1 : 0
+  return agent.adapter?.type === 'astraAgent' ? 1 : 0
 }
 
 /** "CODING AGENT · ANTHROPIC". */
 function kindLabel(agent: AgentConnection): string {
   const kind =
-    agent.id === BUILTIN_AGENT_ID || agent.category === 'local' || agent.adapter?.type === 'astraAgent'
+    agent.category === 'local' || agent.adapter?.type === 'astraAgent'
       ? 'BUILT IN'
       : agent.category === 'codingAgent'
         ? 'CODING AGENT'
@@ -726,8 +590,6 @@ function kindLabel(agent: AgentConnection): string {
 /** One sentence on what connecting this agent takes. */
 function intro(agent: AgentConnection, type: Adapter['type']): string {
   switch (type) {
-    case 'opencode':
-      return 'Astra’s own coding agent. Pick a model and connect: it runs on Astra credit, or your own Anthropic key.'
     case 'astraAgent':
       // The form says it all: nothing to set up.
       return ''
@@ -747,8 +609,8 @@ function intro(agent: AgentConnection, type: Adapter['type']): string {
 
 /**
  * 3 · Agents. One tab at a time: the agents themselves (yours first, then a searchable list to add from, with the
- * built-in Astra Code and Astra Agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the
- * list; only what connecting needs is shown, the rest is under MORE OPTIONS.
+ * built-in Astra Agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the list;
+ * only what connecting needs is shown, the rest is under MORE OPTIONS.
  */
 export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
   const state = useAstraState()
@@ -757,7 +619,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<Kind>('all')
   const mine = agents.filter(isSetUp)
-  const builtin = agents.find((a) => a.id === BUILTIN_AGENT_ID)
+  const builtin = agents.find((a) => a.id === ASTRA_CLOUD_AGENT_ID)
   // The built-in agent while it is not set up, else your first agent, else the first there is.
   const [selectedId, setSelectedId] = useState<string>(
     () =>
@@ -823,7 +685,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
                   </ul>
                 ) : (
                   <p className="m-0 border-t border-line px-3 pt-3 text-ink-muted">
-                    No agent yet. Astra Code and Astra Agent below need no key: pick one and connect.
+                    No agent yet. Astra Agent below needs no key: pick it and connect.
                   </p>
                 )}
               </section>
@@ -856,7 +718,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
                         key={a.id}
                         agent={a}
                         selected={a.id === selectedId}
-                        recommended={a.id === BUILTIN_AGENT_ID}
+                        recommended={a.id === ASTRA_CLOUD_AGENT_ID}
                         onSelect={() => setSelectedId(a.id)}
                       />
                     ))}

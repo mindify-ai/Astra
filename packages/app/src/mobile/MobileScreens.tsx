@@ -1,7 +1,6 @@
 import {
   type AgentConnection,
   ASTRA_MEMBER,
-  BUILTIN_AGENT_ID,
   createMission,
   disconnectAgent,
   type MissionMode,
@@ -34,7 +33,7 @@ import {
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
-import { CreditMeter, offerWords, useCredit } from '../credit'
+import { useCredit } from '../credit'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
@@ -46,6 +45,7 @@ import {
   canSteer,
   connectedAgents,
   hhmm,
+  isRetiredAgent,
   mcpServers,
   members,
   missionNo,
@@ -71,19 +71,21 @@ const rowLink =
  */
 function MobileMemberCard() {
   const { account } = useHost()
-  const { offer, members } = useCredit()
+  const { astraAgent, members, offer } = useCredit()
   const render = useLinkRenderer()
   if (!account || account.person !== null) return null
   const trialDays = members?.trialDays ?? 0
   const trial = trialDays > 0
+  // Where the sync server sells no membership, Astra Agent is for everyone signed in.
+  const free = !trial && astraAgent
   return (
     <Card className="gap-3" aria-label={ASTRA_MEMBER.name}>
       <Eyebrow>{ASTRA_MEMBER.name}</Eyebrow>
       <p className="m-0 text-ink-muted">
         {trial
-          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra Code and Astra Agent on Astra Cloud work on your code, and your workspace syncs to this phone.`
-          : offer
-            ? `Sign up free: ${offerWords(offer)} for Astra Code, no card.`
+          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra Agent on Astra Cloud works on your code, and your workspace syncs to this phone.`
+          : free
+            ? 'Sign up free and Astra Agent on Astra Cloud works on your code, no key needed.'
             : 'Sign in to sync your workspace to this phone and follow your agents from anywhere.'}
       </p>
       <div className="flex flex-col gap-2">
@@ -92,16 +94,16 @@ function MobileMemberCard() {
           className: buttonClass('primary', 'touch'),
           children: trial
             ? `Start ${trialDays}-day free trial →`
-            : offer
+            : free
               ? 'Start free →'
               : 'Sign in to sync →',
         })}
-        {trial || offer
+        {trial || free
           ? render({ to: '/signin', className: buttonClass('outline', 'touch'), children: 'Log in' })
           : null}
       </div>
       {members ? (
-        <PlanCards mobile compact offer={offer} offered={members.levels} credit={offer !== null} />
+        <PlanCards mobile compact offer={offer} offered={members.levels} credit={offer?.enabled === true} />
       ) : null}
     </Card>
   )
@@ -472,7 +474,6 @@ function MobileAgentRow({ agent }: { agent: AgentConnection }) {
 
 export function MobileAgents() {
   const s = useAstraState()
-  const { balance } = useCredit()
   const ui = useUi()
   const render = useLinkRenderer()
   const skillList = skills(s)
@@ -480,9 +481,10 @@ export function MobileAgents() {
   // Yours first; the agents still to connect are set up on the desktop or the web, so only their number shows.
   // One you disconnect here stays in the list until you leave, saying so.
   const seen = useRef(new Set<string>())
-  for (const a of Object.values(s.agents)) if (a.status !== 'notConnected') seen.current.add(a.id)
-  const mine = Object.values(s.agents).filter((a) => seen.current.has(a.id))
-  const more = Object.values(s.agents).length - mine.length
+  const agents = Object.values(s.agents).filter((a) => !isRetiredAgent(a))
+  for (const a of agents) if (a.status !== 'notConnected') seen.current.add(a.id)
+  const mine = agents.filter((a) => seen.current.has(a.id))
+  const more = agents.length - mine.length
   return (
     <MobileFrame
       top={<BrandBar />}
@@ -504,12 +506,9 @@ export function MobileAgents() {
           <p className="m-0 border-t border-line pt-3 text-ink-muted">No agent is connected yet.</p>
         )}
       </section>
-      {balance && Object.values(s.agents).some((a) => a.id === BUILTIN_AGENT_ID) ? (
-        <CreditMeter balance={balance} />
-      ) : null}
       <p className="m-0 text-ink-muted">
         {more > 0
-          ? `${more} more ${more === 1 ? 'agent' : 'agents'}, Astra Code and Astra Agent among them, can be connected from the desktop or web app, where they run.`
+          ? `${more} more ${more === 1 ? 'agent' : 'agents'}, Astra Agent among them, can be connected from the desktop or web app, where they run.`
           : 'Connect new agents from the desktop or web app, where they run.'}
       </p>
       {skillList.length > 0 ? (

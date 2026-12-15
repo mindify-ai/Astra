@@ -116,31 +116,16 @@ describe('disconnecting an agent from Astra', () => {
   })
 })
 
-describe('Astra Code on OpenCode', () => {
-  it('is the first agent of both catalogs, and the local one keeps its own name', () => {
+describe('the catalogs', () => {
+  it('no longer hold Astra Code, and the local agent keeps its own name', () => {
     for (const file of [starter, seed] as SeedFile[]) {
       const agents = file.entities.filter((e) => e.kind === 'agent')
-      expect(agents[0]).toMatchObject({
-        id: 'a-astra-code',
-        name: 'Astra Code',
-        category: 'codingAgent',
-        adapter: { type: 'opencode', model: null },
-        status: 'notConnected',
-        requiresNetwork: true,
-      })
+      expect(agents.find((a) => a.id === 'a-astra-code')).toBeUndefined()
+      expect(JSON.stringify(file)).not.toContain('Astra Code')
       expect(agents.find((a) => a.id === 'a-astra')).toMatchObject({
         name: 'Astra local',
         adapter: { type: 'builtin', provider: 'auto', model: null },
       })
     }
-  })
-
-  it('connects like any other agent', async () => {
-    const c = new MockClient({ seed: starter as SeedFile, latency: 0 })
-    expect(await connectAgent(c, 'a-astra-code')).toEqual({ ok: true, error: null })
-    expect(c.getState().agents['a-astra-code']).toMatchObject({
-      status: 'connected',
-      adapter: { type: 'opencode', model: null },
-    })
   })
 })

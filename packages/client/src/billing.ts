@@ -6,7 +6,7 @@ import type { Plan, PlanLevel } from './types'
 /**
  * Astra Member, as shown in the apps. Every membership includes syncing through the sync server, remote access to
  * your computers and monitoring their agents from anywhere; the relay enforces each (`proRequired`). Each also adds
- * Astra Agent on Astra Cloud, and Astra credit every month for Astra Code: a little with Sync, more with Pro and
+ * Astra Agent on Astra Cloud, and Astra credit every month: a little with Sync, more with Pro and
  * Max.
  * Stripe's prices (`STRIPE_PRO_PRICE_ID` for Sync, `STRIPE_MEMBER_PRO_PRICE_ID`, `STRIPE_MEMBER_MAX_PRICE_ID` on
  * the relay) are what is charged; the wire names (`pro`, `alreadyPro`, `proRequired`) predate the name.
@@ -39,7 +39,7 @@ export interface MemberLevel {
   usd: number
   /** One sentence: who it is for. */
   pitch: string
-  /** Astra credit each month for Astra Code, in US dollars (the relay's settings decide the real amount). */
+  /** Astra credit each month, in US dollars (the relay's settings decide the real amount). */
   monthlyCreditUsd: number
   /** What it adds to the plan below it. */
   adds: string[]
@@ -57,7 +57,7 @@ export const MEMBER_LEVELS: readonly MemberLevel[] = [
     adds: [
       ...ASTRA_MEMBER.includes,
       'Astra Agent on Astra Cloud, without keys of your own',
-      'A little Astra credit each month for Astra Code',
+      'A little Astra credit each month',
     ],
   },
   {

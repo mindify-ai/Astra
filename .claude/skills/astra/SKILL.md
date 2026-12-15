@@ -18,25 +18,25 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 
 ## Map
 
-| Path                                            | What                                                                                            | Notes                                                             |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `packages/tokens`                               | `tokens.json` → `src/generated/{theme.css,tokens.ts}`                                           | Never edit generated files; run `pnpm tokens`                     |
-| `packages/ui`                                   | Design-system primitives (`@astra/ui`)                                                          | Presentational only: no client or router imports                  |
-| `packages/client`                               | Protocol types, HLC/ULID, LWW reducer, `MockClient`/`TauriClient`/`RemoteClient`, actions, auth | `src/generated/protocol.ts` comes from Rust                       |
-| `packages/app`                                  | Routes (`src/router.tsx`), screens, phone screens, context                                      | Talks only to `AstraClient`, never to a transport                 |
-| `apps/web`                                      | SaaS entry, service worker, `scripts/screenshots.mjs`                                           | Demo workspace when `VITE_ASTRA_RELAY_URL` is unset               |
-| `apps/desktop`                                  | Tauri 2 app (desktop + iOS + Android); `src-tauri` embeds `astra-node`                          | `src-tauri` is **outside** the Cargo workspace (needs webkit2gtk) |
-| `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                    | Mirrors `packages/client/src/types.ts`                            |
-| `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                  |                                                                   |
-| `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
-| `crates/astra-remote` · `astra-gpu`             | SSH hosts as runner nodes; cloud GPU machines to rent (Lambda, Glows.AI, `gcloud`)              | Desktop only; a rented GPU becomes an SSH host                    |
-| `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
-| `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                             | Desktop only; shell escape off, builds outside the repository     |
-| `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           | Astra credit and its Claude gateway: `astra-server/src/llm.rs`    |
-| `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build       | See `docs/THERMAL.md`; native and wasm must agree                 |
-| `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                       | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
-| `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                     | Has offline `terraform test`                                      |
-| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `thermal-conformance.json`                | Shared by the Rust and TS tests                                   |
+| Path                                            | What                                                                                                    | Notes                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `packages/tokens`                               | `tokens.json` → `src/generated/{theme.css,tokens.ts}`                                                   | Never edit generated files; run `pnpm tokens`                     |
+| `packages/ui`                                   | Design-system primitives (`@astra/ui`)                                                                  | Presentational only: no client or router imports                  |
+| `packages/client`                               | Protocol types, HLC/ULID, LWW reducer, `MockClient`/`TauriClient`/`RemoteClient`, actions, auth         | `src/generated/protocol.ts` comes from Rust                       |
+| `packages/app`                                  | Routes (`src/router.tsx`), screens, phone screens, context                                              | Talks only to `AstraClient`, never to a transport                 |
+| `apps/web`                                      | SaaS entry, service worker, `scripts/screenshots.mjs`                                                   | Demo workspace when `VITE_ASTRA_RELAY_URL` is unset               |
+| `apps/desktop`                                  | Tauri 2 app (desktop + iOS + Android); `src-tauri` embeds `astra-node`                                  | `src-tauri` is **outside** the Cargo workspace (needs webkit2gtk) |
+| `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                            | Mirrors `packages/client/src/types.ts`                            |
+| `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                          |                                                                   |
+| `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                                     |                                                                   |
+| `crates/astra-remote` · `astra-gpu`             | SSH hosts and GitHub Codespaces (`gh`) as runner nodes; cloud GPUs to rent (Lambda, Glows.AI, `gcloud`) | Desktop only; a rented GPU or a codespace becomes an SSH host     |
+| `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                                      | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
+| `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                                     | Desktop only; shell escape off, builds outside the repository     |
+| `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                                   | Astra credit and its Claude gateway: `astra-server/src/llm.rs`    |
+| `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build               | See `docs/THERMAL.md`; native and wasm must agree                 |
+| `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                               | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
+| `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                             | Has offline `terraform test`                                      |
+| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `thermal-conformance.json`                        | Shared by the Rust and TS tests                                   |
 
 ## Commands
 

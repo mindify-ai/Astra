@@ -46,8 +46,6 @@ fn start(gateway: Option<Arc<dyn LlmGateway>>, prompt: &str) -> AgentSession {
             logs: LogRing::new(10),
             mcp_servers: vec![],
             llm_gateway: gateway,
-            opencode_bin: None,
-            data_dir: std::env::temp_dir(),
         })
         .expect("start")
 }
@@ -256,6 +254,6 @@ fn only_astras_own_viorant_agents_move_to_astra_cloud() {
         };
         assert_eq!(resolve(adapter.clone()), adapter, "{endpoint}");
     }
-    let other = Adapter::Opencode { model: None };
+    let other = Adapter::AstraAgent;
     assert_eq!(resolve(other.clone()), other);
 }

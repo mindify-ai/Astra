@@ -11,9 +11,7 @@ import {
 } from '@astra/ui'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { useBuiltinAgent } from '../builtin'
-import { useAstraState, useClient, useHost, useUi } from '../context'
-import { CreditMeter, offerWords, useCredit } from '../credit'
+import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
@@ -69,62 +67,20 @@ const EXAMPLE_GOALS = [
   'Read the README, follow its setup steps, and fix whatever is out of date',
 ]
 
-/**
- * Under the goal box while no agent is connected: a mission needs one. Offers the shortest way to one that is
- * open right now: the built-in agent when it can run, an account for its credit, or the Connect screen.
- */
+/** Under the goal box while no agent is connected: a mission needs one. */
 function NoAgent() {
-  const builtin = useBuiltinAgent()
-  const { account } = useHost()
-  const { offer } = useCredit()
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const settingUp = busy || builtin.agent?.status === 'settingUp'
-  const use = () => {
-    setBusy(true)
-    setError(null)
-    void builtin.connect().then((o) => {
-      setBusy(false)
-      if (o === null) setError('This machine did not answer. Is Astra running here?')
-      else if (!o.ok) setError(o.error ?? 'Could not connect Astra Code.')
-    })
-  }
   return (
     <div
       role="status"
       className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface-alt px-4 py-3"
     >
-      {settingUp ? (
-        <Status tone="working">Connecting Astra Code</Status>
-      ) : (
-        <Status tone="needsYou">No agent is connected</Status>
-      )}
+      <Status tone="needsYou">No agent is connected</Status>
       <span className="min-w-0 grow basis-60 text-[13px] text-ink-muted">
-        {settingUp
-          ? 'You can write the goal meanwhile.'
-          : builtin.canRun
-            ? 'A mission needs an agent. Astra Code, the built-in coding agent, is ready on this machine.'
-            : builtin.here
-              ? 'A mission needs an agent. Astra Code, the built-in coding agent, runs on Astra credit or your own Anthropic key.'
-              : 'A mission needs an agent to work on it.'}
+        A mission needs an agent to work on it.
       </span>
-      {error ? <Status tone="danger">{error}</Status> : null}
-      {settingUp ? null : builtin.canRun ? (
-        <Button variant="outline" size="sm" onClick={use}>
-          Use Astra Code
-        </Button>
-      ) : (
-        <>
-          {builtin.here && account && account.person === null && offer ? (
-            <Link to="/signin" className={buttonClass('outline', 'sm')}>
-              Start free: {offerWords(offer)} →
-            </Link>
-          ) : null}
-          <Link to="/setup/agents" className={buttonClass('text', 'sm')}>
-            Connect an agent →
-          </Link>
-        </>
-      )}
+      <Link to="/setup/agents" className={buttonClass('text', 'sm')}>
+        Connect an agent →
+      </Link>
     </div>
   )
 }
@@ -145,8 +101,6 @@ export function Home() {
   const missions = orderedMissions(s, ui.repoId).slice(0, 3)
   const agents = connectedAgents(s)
   const team = defaultTeam(s, mode)
-  const builtin = useBuiltinAgent()
-  const { balance, ownKey } = useCredit()
   const goalBox = useRef<HTMLTextAreaElement>(null)
   // A first visit (no mission in this repository yet) starts in the goal box: typing is all that is left.
   const firstVisit = missions.length === 0
@@ -387,11 +341,6 @@ export function Home() {
                 </li>
               ))}
             </ul>
-            {builtin.connected && ownKey ? (
-              <Spec>Astra Code · paid by your Anthropic key</Spec>
-            ) : builtin.connected && balance ? (
-              <CreditMeter balance={balance} className="py-1" />
-            ) : null}
             <Link to="/setup/agents" className={inlineLinkClass}>
               + Connect an agent
             </Link>

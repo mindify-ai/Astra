@@ -16,7 +16,6 @@ pub mod astra_agent;
 pub mod builtin;
 pub mod command;
 pub mod langgraph;
-pub mod opencode;
 pub mod viorant;
 
 /// Events from a running agent.
@@ -81,13 +80,8 @@ pub struct AgentContext {
     /// The workspace's MCP servers for this session, values filled in (see `crate::mcp`). Only adapters whose
     /// agents take MCP servers (ACP) use them.
     pub mcp_servers: Vec<crate::mcp::McpLaunch>,
-    /// The relay this node is signed in to: Astra credit, for Astra Code when the person has no key of their own,
-    /// and Astra Agent on Astra Cloud. `None`: not offered here.
+    /// The relay this node is signed in to, which runs Astra Agent on Astra Cloud. `None`: not offered here.
     pub llm_gateway: Option<Arc<dyn LlmGateway>>,
-    /// The OpenCode binary the node was given (the desktop app's own copy). `None`: look on the machine.
-    pub opencode_bin: Option<PathBuf>,
-    /// The node's data directory. The Astra agent keeps OpenCode's own data and state under it.
-    pub data_dir: PathBuf,
 }
 
 /// A started session.
@@ -151,9 +145,6 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
             policy: *provider,
             model: model.clone(),
             router_override: None,
-        }),
-        Adapter::Opencode { model } => Box::new(opencode::OpencodeAdapter {
-            model: model.clone(),
         }),
     }
 }

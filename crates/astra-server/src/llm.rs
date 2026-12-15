@@ -1,4 +1,5 @@
-//! Astra credit and the Claude gateway: what lets the built-in agent work before anyone has an API key.
+//! Astra credit and the Claude gateway: Astra's own Anthropic key, metered per person, for an agent that has no key
+//! of its own.
 //!
 //! - Every Astra account gets a one-time grant (`ASTRA_CREDIT_GRANT_USD`, US$5 by default), which is also what the
 //!   7-day trial spends, and an Astra Member gets an allowance each calendar month that depends on the membership

@@ -9,6 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
 use crate::RemoteError;
+use crate::codespaces::{explain_gh, gh_program};
 use crate::hosts::{Destination, parse_destination};
 
 /// Runs scripts on a host and forwards a port from it.
@@ -45,6 +46,9 @@ pub struct HostRef {
     /// Accept the host's key the first time (`StrictHostKeyChecking=accept-new`): for a machine Astra has just
     /// rented, whose address came from its provider's API. A key that later changes is still refused.
     pub accept_new_host_key: bool,
+    /// A GitHub codespace, by name: reached with `gh codespace ssh -c <name>`, which picks the user and key and
+    /// tunnels `ssh` through GitHub, so `destination` is not used.
+    pub codespace: Option<String>,
 }
 
 impl HostRef {
@@ -56,6 +60,20 @@ impl HostRef {
                 port: None,
             },
             accept_new_host_key: false,
+            codespace: None,
+        }
+    }
+
+    /// A codespace (`codespace:<name>`); the name must already be valid.
+    pub(crate) fn codespace(alias: &str, name: &str) -> HostRef {
+        HostRef {
+            alias: alias.into(),
+            destination: Destination {
+                target: alias.into(),
+                port: None,
+            },
+            accept_new_host_key: false,
+            codespace: Some(name.into()),
         }
     }
 
@@ -64,16 +82,21 @@ impl HostRef {
             alias: alias.into(),
             destination: parse_destination(alias)?,
             accept_new_host_key,
+            codespace: None,
         })
     }
 }
 
-/// The system `ssh` client.
+/// The system `ssh` client, and `gh` for codespaces.
 #[derive(Debug, Clone)]
 pub struct SystemSsh {
     pub program: PathBuf,
     /// How long a script may take (connecting and starting `astrad`).
     pub timeout: Duration,
+    /// The GitHub CLI for codespaces; `None` finds `gh` on the `PATH`.
+    pub gh: Option<PathBuf>,
+    /// How long a script on a codespace may take: `gh` starts a stopped codespace first, which takes a while.
+    pub codespace_timeout: Duration,
 }
 
 impl Default for SystemSsh {
@@ -81,6 +104,8 @@ impl Default for SystemSsh {
         SystemSsh {
             program: PathBuf::from("ssh"),
             timeout: Duration::from_secs(90),
+            gh: None,
+            codespace_timeout: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -98,8 +123,19 @@ const BASE: &[&str] = &[
     "ServerAliveCountMax=3",
 ];
 
-/// The arguments for `ssh`: `extra` options, then `-- <destination> <command>`.
+/// The arguments for `ssh`: `extra` options, then `-- <destination> <command>`. For a codespace, the arguments
+/// for `gh` instead: `codespace ssh -c <name> -- <options> <command>`, where `gh` puts its own destination
+/// (the codespace's user at its end of GitHub's tunnel) between the options and the command.
 pub(crate) fn ssh_args(host: &HostRef, extra: &[String], command: &str) -> Vec<String> {
+    if let Some(name) = &host.codespace {
+        let mut args: Vec<String> = ["codespace", "ssh", "-c", name.as_str(), "--"]
+            .map(String::from)
+            .to_vec();
+        args.extend(BASE.iter().map(|s| (*s).to_string()));
+        args.extend(extra.iter().cloned());
+        args.push(command.into());
+        return args;
+    }
     let mut args: Vec<String> = BASE.iter().map(|s| (*s).to_string()).collect();
     if let Some(port) = host.destination.port {
         args.push("-p".into());
@@ -145,16 +181,42 @@ pub(crate) fn explain(host: &str, stderr: &str) -> String {
     }
 }
 
+/// What went wrong reaching `host`, for people.
+fn explain_for(host: &HostRef, stderr: &str) -> String {
+    if host.codespace.is_some() {
+        explain_gh(&host.alias, stderr)
+    } else {
+        explain(&host.alias, stderr)
+    }
+}
+
 impl SystemSsh {
-    fn command(&self, args: &[String]) -> Command {
-        let mut cmd = Command::new(&self.program);
+    /// How long a script on `host` may take.
+    fn timeout_for(&self, host: &HostRef) -> Duration {
+        if host.codespace.is_some() {
+            self.timeout.max(self.codespace_timeout)
+        } else {
+            self.timeout
+        }
+    }
+
+    fn command(&self, host: &HostRef, args: &[String]) -> Result<Command, RemoteError> {
+        let mut cmd = if host.codespace.is_some() {
+            let mut cmd = Command::new(gh_program(self.gh.as_ref())?);
+            // There is no terminal to answer a prompt.
+            cmd.env("GH_PROMPT_DISABLED", "1")
+                .env("GH_NO_UPDATE_NOTIFIER", "1");
+            cmd
+        } else {
+            Command::new(&self.program)
+        };
         cmd.args(args).kill_on_drop(true);
         #[cfg(windows)]
         {
             // No console window flashing up for each ssh run.
             cmd.creation_flags(0x0800_0000);
         }
-        cmd
+        Ok(cmd)
     }
 }
 
@@ -162,7 +224,7 @@ impl SystemSsh {
 impl Transport for SystemSsh {
     async fn run(&self, host: &HostRef, script: &str) -> Result<String, RemoteError> {
         let mut child = self
-            .command(&ssh_args(host, &[], "sh -s"))
+            .command(host, &ssh_args(host, &[], "sh -s"))?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -182,15 +244,15 @@ impl Transport for SystemSsh {
             feed.await;
             child.wait_with_output().await
         };
-        let out = tokio::time::timeout(self.timeout, wait)
+        let out = tokio::time::timeout(self.timeout_for(host), wait)
             .await
             .map_err(|_| RemoteError::Ssh(format!("{} did not answer in time", host.alias)))?
             .map_err(|e| RemoteError::Ssh(format!("ssh: {e}")))?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         } else {
-            Err(RemoteError::Ssh(explain(
-                &host.alias,
+            Err(RemoteError::Ssh(explain_for(
+                host,
                 &String::from_utf8_lossy(&out.stderr),
             )))
         }
@@ -211,13 +273,18 @@ impl Transport for SystemSsh {
         // The remote command reads stdin until it closes: if this app goes away without closing the tunnel, the
         // pipe closes with it and the session (and the forward) ends instead of lingering.
         let mut child = self
-            .command(&ssh_args(host, &extra, "cat >/dev/null"))
+            .command(host, &ssh_args(host, &extra, "cat >/dev/null"))?
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| RemoteError::Ssh(format!("could not run ssh: {e}")))?;
-        let deadline = tokio::time::Instant::now() + self.timeout.min(Duration::from_secs(30));
+        let open_within = if host.codespace.is_some() {
+            self.timeout_for(host)
+        } else {
+            self.timeout.min(Duration::from_secs(30))
+        };
+        let deadline = tokio::time::Instant::now() + open_within;
         loop {
             if let Some(status) = child
                 .try_wait()
@@ -230,7 +297,7 @@ impl Transport for SystemSsh {
                 return Err(RemoteError::Ssh(format!(
                     "the tunnel to {} closed ({status}): {}",
                     host.alias,
-                    explain(&host.alias, &err)
+                    explain_for(host, &err)
                 )));
             }
             if tokio::net::TcpStream::connect(("127.0.0.1", local_port))
@@ -240,7 +307,7 @@ impl Transport for SystemSsh {
                 return Ok(Box::new(SshTunnel {
                     child,
                     local_port,
-                    alias: host.alias.clone(),
+                    host: host.clone(),
                 }));
             }
             if tokio::time::Instant::now() > deadline {
@@ -266,7 +333,7 @@ fn free_port() -> Result<u16, RemoteError> {
 struct SshTunnel {
     child: Child,
     local_port: u16,
-    alias: String,
+    host: HostRef,
 }
 
 #[async_trait::async_trait]
@@ -283,9 +350,9 @@ impl Tunnel for SshTunnel {
         }
         match status {
             Ok(s) if err.trim().is_empty() => {
-                format!("the connection to {} closed ({s})", self.alias)
+                format!("the connection to {} closed ({s})", self.host.alias)
             }
-            _ => explain(&self.alias, &err),
+            _ => explain_for(&self.host, &err),
         }
     }
 }
@@ -330,6 +397,27 @@ mod tests {
         assert!(args.contains(&"BatchMode=yes".to_string()));
         let plain = ssh_args(&HostRef::config("build-box"), &[], "sh -s");
         assert!(!plain.iter().any(|a| a.starts_with("StrictHostKeyChecking")));
+    }
+
+    #[test]
+    fn a_codespace_goes_through_gh_which_places_the_destination() {
+        let host = HostRef::codespace("codespace:fuzzy-train-1", "fuzzy-train-1");
+        let extra = vec!["-L".into(), "127.0.0.1:1:127.0.0.1:2".into()];
+        let args = ssh_args(&host, &extra, "cat >/dev/null");
+        assert_eq!(
+            &args[..5],
+            ["codespace", "ssh", "-c", "fuzzy-train-1", "--"]
+        );
+        // Only ssh options and the command follow: gh puts its own `user@localhost` before the command.
+        assert_eq!(args.last().map(String::as_str), Some("cat >/dev/null"));
+        assert_eq!(args.iter().filter(|a| *a == "--").count(), 1);
+        assert!(!args.contains(&"codespace:fuzzy-train-1".to_string()));
+        assert!(args.contains(&"BatchMode=yes".to_string()));
+        assert!(args.contains(&"-L".to_string()));
+        assert!(!args.iter().any(|a| a.starts_with("StrictHostKeyChecking")));
+        let ssh = SystemSsh::default();
+        assert!(ssh.timeout_for(&host) > ssh.timeout);
+        assert_eq!(ssh.timeout_for(&HostRef::config("box")), ssh.timeout);
     }
 
     #[test]

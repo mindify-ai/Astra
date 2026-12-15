@@ -6,7 +6,6 @@ import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../
 import { features } from '../features'
 import { currentMissionId } from '../select'
 import { PaletteButton } from './CommandPalette'
-import { CreditStrip } from './CreditStrip'
 import { BrowserButton } from './MiniBrowser'
 import { RemoteIndicator } from './RemoteIndicator'
 import { SyncPaused } from './SyncPaused'
@@ -366,7 +365,6 @@ export function Page({
     <div className={cx('flex min-h-dvh flex-col bg-surface text-ink', className)}>
       {header}
       <SyncPaused />
-      <CreditStrip />
       {children}
     </div>
   )
