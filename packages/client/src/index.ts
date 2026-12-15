@@ -48,6 +48,10 @@ export * from './skills'
 export {
   ASTRAD_SOURCE,
   astradInstallCommand,
+  CODESPACE_PREFIX,
+  type Codespace,
+  codespaceAlias,
+  codespaceName,
   MockSshHost,
   type SshAddOptions,
   type SshConnectOptions,
@@ -60,6 +64,7 @@ export {
   sshKeyCopyCommand,
   sshNodeId,
   tauriSsh,
+  validCodespaceName,
   validDestination,
 } from './ssh'
 export * from './store'

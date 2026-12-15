@@ -9,8 +9,7 @@ const HIDDEN_KEY = 'astra.syncPaused.hidden'
 
 /**
  * Under the header while the sync server does not sync this account: syncing is part of Astra Member. A free
- * account is an ordinary way to use Astra (its credit runs the built-in agent), so this informs rather than
- * warns, and HIDE puts it away on this device; Settings keeps saying how sync stands. BECOME A MEMBER goes
+ * account is an ordinary way to use Astra, so this informs rather than warns, and HIDE puts it away on this device; Settings keeps saying how sync stands. BECOME A MEMBER goes
  * straight to Stripe's payment page (the web app in this tab; the desktop and phone apps in the browser). The
  * session is still good and the client keeps retrying, so this goes away by itself once Stripe has confirmed the
  * payment. Without a way to open Stripe from here, it points at the membership in Settings instead.

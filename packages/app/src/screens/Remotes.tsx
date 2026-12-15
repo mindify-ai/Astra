@@ -1,5 +1,6 @@
 import {
   astradInstallCommand,
+  type Codespace,
   runnerNodes,
   type SshHostEntry,
   type SshState,
@@ -9,10 +10,10 @@ import {
 } from '@astra/client'
 import { Button, cx, Eyebrow, Field, Spec, SpecStatus, Status, TextInput } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, usePlatform } from '../context'
 import { personName, platformLabel } from '../select'
-import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
+import { codespaceStateLabel, type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 import { CommandWell, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { paletteShortcut } from '../shell/CommandPalette'
@@ -77,6 +78,43 @@ function Steps({ alias, state }: { alias: string; state: SshState }) {
   )
 }
 
+/**
+ * What a connection is doing, under its row: the steps, the install hint, why it failed (with the key help for
+ * a refused SSH key) and, once connected, the runner node it became.
+ */
+function ConnectionDetails({ ssh, status, nodeId }: { ssh: SshApi; status: SshStatus; nodeId: string }) {
+  const state = useAstraState()
+  const node = state.nodes[nodeId]
+  const a = status.alias
+  return (
+    <>
+      {status.state === 'connecting' || status.state === 'starting' ? (
+        <Steps alias={a} state={status.state} />
+      ) : null}
+      {status.state === 'installing' ? <p className="m-0 text-ink-muted">{INSTALL_TIME}</p> : null}
+      {status.missing ? (
+        <InstallHint ssh={ssh} status={status} />
+      ) : status.state === 'error' && sshDenied(status.detail) && !a.startsWith('codespace:') ? (
+        <>
+          <p className="m-0 text-danger">{status.detail}</p>
+          <SshDeniedHelp destination={a} />
+        </>
+      ) : status.detail ? (
+        <p className={status.state === 'error' ? 'm-0 text-danger' : 'm-0 text-ink-muted'}>{status.detail}</p>
+      ) : null}
+      {status.state === 'connected' && node ? (
+        <Link
+          to="/setup/agents"
+          title="Set up an agent that runs on this host"
+          className="self-start font-mono text-spec uppercase text-signal no-underline hover:underline"
+        >
+          RUNS ON · {node.name}
+        </Link>
+      ) : null}
+    </>
+  )
+}
+
 function HostRow({
   ssh,
   entry,
@@ -88,10 +126,8 @@ function HostRow({
   status: SshStatus
   focused: boolean
 }) {
-  const state = useAstraState()
   const ref = useRef<HTMLLIElement>(null)
   const { tone, label } = sshStateLabel[status.state]
-  const node = state.nodes[entry.nodeId]
   const live = sshLive(status.state)
   const busy = !!ssh.busy[entry.alias]
   const a = entry.alias
@@ -171,29 +207,7 @@ function HostRow({
           ) : null}
         </span>
       </div>
-      {status.state === 'connecting' || status.state === 'starting' ? (
-        <Steps alias={a} state={status.state} />
-      ) : null}
-      {status.state === 'installing' ? <p className="m-0 text-ink-muted">{INSTALL_TIME}</p> : null}
-      {status.missing ? (
-        <InstallHint ssh={ssh} status={status} />
-      ) : status.state === 'error' && sshDenied(status.detail) ? (
-        <>
-          <p className="m-0 text-danger">{status.detail}</p>
-          <SshDeniedHelp destination={a} />
-        </>
-      ) : status.detail ? (
-        <p className={status.state === 'error' ? 'm-0 text-danger' : 'm-0 text-ink-muted'}>{status.detail}</p>
-      ) : null}
-      {status.state === 'connected' && node ? (
-        <Link
-          to="/setup/agents"
-          title="Set up an agent that runs on this host"
-          className="self-start font-mono text-spec uppercase text-signal no-underline hover:underline"
-        >
-          RUNS ON · {node.name}
-        </Link>
-      ) : null}
+      <ConnectionDetails ssh={ssh} status={status} nodeId={entry.nodeId} />
     </li>
   )
 }
@@ -347,6 +361,174 @@ function SshHosts({ ssh, focus }: { ssh: SshApi; focus?: string }) {
   )
 }
 
+type CodespaceLoad =
+  | { kind: 'loading' }
+  | { kind: 'ready'; list: Codespace[] }
+  | { kind: 'error'; message: string }
+
+/** Connect, Disconnect or Retry for a codespace, and Stop codespace while it runs. */
+function CodespaceRow({
+  ssh,
+  codespace,
+  focused,
+  reload,
+}: {
+  ssh: SshApi
+  codespace: Codespace
+  focused: boolean
+  reload: () => void
+}) {
+  const ref = useRef<HTMLLIElement>(null)
+  const a = codespace.alias
+  const status = sshStatusOf(ssh, a)
+  const busy = !!ssh.busy[a]
+  const live = sshLive(status.state)
+  const link = sshStateLabel[status.state]
+  const gh = codespaceStateLabel(codespace.state)
+  const running = codespace.state === 'Available' || status.state === 'connected'
+  const name = codespace.displayName || codespace.name
+  const where = [codespace.repository, codespace.branch].filter(Boolean).join(' · ')
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView?.({ block: 'center' })
+  }, [focused])
+  return (
+    <li
+      ref={ref}
+      aria-current={focused ? 'true' : undefined}
+      className={cx(
+        'flex flex-col gap-2 border-b border-line-subtle px-3 py-2',
+        focused && 'border-l-2 border-l-signal bg-signal-soft',
+      )}
+    >
+      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="flex min-w-0 flex-[1_1_220px] flex-col">
+          <span className="truncate">{name}</span>
+          <Spec className="truncate">{where}</Spec>
+        </span>
+        <Spec className="flex-[0_0_140px] truncate">{codespace.machine ?? ''}</Spec>
+        <span className="flex-[1_1_120px]">
+          {status.state === 'idle' ? (
+            <Status tone={gh.tone}>{gh.label}</Status>
+          ) : (
+            <Status tone={link.tone}>{link.label}</Status>
+          )}
+        </span>
+        <span className="flex flex-[0_0_auto] items-center justify-end gap-4">
+          {running ? (
+            <Button
+              variant="text"
+              size="sm"
+              disabled={busy}
+              aria-label={`Stop codespace ${name}`}
+              onClick={() => ssh.stopCodespace(codespace, reload)}
+            >
+              Stop codespace
+            </Button>
+          ) : null}
+          {live ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`Disconnect ${name}`}
+              onClick={() => ssh.disconnect(a, false)}
+            >
+              Disconnect
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`${status.state === 'error' ? 'Retry' : 'Connect'} ${name}`}
+              onClick={() => ssh.connect(a)}
+            >
+              {status.state === 'error' ? 'Retry' : running ? 'Connect' : 'Start and connect'}
+            </Button>
+          )}
+        </span>
+      </div>
+      <ConnectionDetails ssh={ssh} status={status} nodeId={codespace.nodeId} />
+    </li>
+  )
+}
+
+/** Your GitHub codespaces, through your own gh: connect one and it becomes a runner node. */
+function Codespaces({ ssh, focus }: { ssh: SshApi; focus?: string }) {
+  const [load, setLoad] = useState<CodespaceLoad>({ kind: 'loading' })
+  const { codespaces } = ssh
+  const reload = useCallback(() => {
+    setLoad((l) => (l.kind === 'ready' ? l : { kind: 'loading' }))
+    codespaces().then(
+      (list) => setLoad({ kind: 'ready', list }),
+      (e: unknown) =>
+        setLoad({
+          kind: 'error',
+          message: e instanceof Error && e.message ? e.message : 'Astra could not list your codespaces.',
+        }),
+    )
+  }, [codespaces])
+  useEffect(reload, [reload])
+  // A codespace that has just connected was started by it: read its state again.
+  const connected =
+    load.kind === 'ready'
+      ? load.list
+          .filter((c) => sshStatusOf(ssh, c.alias).state === 'connected')
+          .map((c) => c.name)
+          .join(' ')
+      : ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload when the set of connected codespaces changes
+  useEffect(() => {
+    if (connected) reload()
+  }, [connected])
+  return (
+    <section aria-labelledby="codespaces" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3 px-3">
+        <Eyebrow as="h2" id="codespaces">
+          GitHub Codespaces
+        </Eyebrow>
+        <Button variant="text" size="sm" disabled={load.kind === 'loading'} onClick={reload}>
+          Refresh
+        </Button>
+      </div>
+      <p className="m-0 max-w-[640px] px-3 text-ink-muted">
+        Astra reaches your codespaces with your own GitHub CLI and its sign-in. Connecting a stopped codespace
+        starts it, and GitHub bills it until it stops; Astra does not start one again after GitHub stops it.
+      </p>
+      {load.kind === 'loading' ? (
+        <span className="px-3">
+          <Status tone="working">Reading your codespaces</Status>
+        </span>
+      ) : null}
+      {load.kind === 'error' ? (
+        <div role="alert" className="flex max-w-[640px] flex-col gap-2 px-3">
+          <Status tone="danger">{load.message}</Status>
+          <p className="m-0 text-ink-muted">
+            Install the GitHub CLI from cli.github.com, then sign it in with access to codespaces:
+          </p>
+          <CommandWell
+            command="gh auth login && gh auth refresh -h github.com -s codespace"
+            what="the GitHub CLI sign-in command"
+          />
+        </div>
+      ) : null}
+      {load.kind === 'ready' ? (
+        <ul aria-label="Codespaces" className="m-0 list-none border-t border-line p-0">
+          {load.list.map((c) => (
+            <CodespaceRow key={c.name} ssh={ssh} codespace={c} focused={c.alias === focus} reload={reload} />
+          ))}
+          {load.list.length === 0 ? (
+            <li className="border-b border-line-subtle p-3 text-ink-muted">
+              You have no codespaces. Create one from a repository on GitHub (Code, then Codespaces), then
+              refresh.
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </section>
+  )
+}
+
 /** The workspace's runner nodes, read-only: where agents can run now. */
 function RunnerNodeList() {
   const state = useAstraState()
@@ -394,8 +576,9 @@ export function Remotes({ focus }: { focus?: string } = {}) {
           <Eyebrow>Remote hosts</Eyebrow>
           <h1 className="m-0 text-title">Run agents on a machine you reach over SSH</h1>
           <p className="m-0 text-ink-muted">
-            Astra connects with your own ssh command, keys and agent, starts astrad on the host and keeps it
-            connected. The host then shows under Runs on when you set up an agent.
+            Astra connects with your own ssh command, keys and agent, or your GitHub CLI for a codespace,
+            starts astrad on the host and keeps it connected. The host then shows under Runs on when you set
+            up an agent.
           </p>
           {ssh ? (
             <Spec as="p" className="m-0">
@@ -405,7 +588,10 @@ export function Remotes({ focus }: { focus?: string } = {}) {
           ) : null}
         </div>
         {ssh ? (
-          <SshHosts ssh={ssh} focus={focus} />
+          <>
+            <SshHosts ssh={ssh} focus={focus} />
+            <Codespaces ssh={ssh} focus={focus} />
+          </>
         ) : (
           <p className="m-0 max-w-[640px]">
             SSH hosts are added from the desktop app. These runner nodes are already in this workspace.

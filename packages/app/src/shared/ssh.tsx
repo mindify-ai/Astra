@@ -1,4 +1,5 @@
 import type {
+  Codespace,
   SshAddOptions,
   SshConnectOptions,
   SshHost,
@@ -17,6 +18,36 @@ export const sshStateLabel: Record<SshState, { tone: Tone; label: string }> = {
   starting: { tone: 'working', label: 'Starting astrad' },
   connected: { tone: 'success', label: 'Connected' },
   error: { tone: 'danger', label: 'Error' },
+}
+
+/**
+ * How a codespace's GitHub state reads. `Available` is running (and billing for compute); `Shutdown` is
+ * stopped. States Astra does not know read as GitHub names them.
+ */
+export function codespaceStateLabel(state: string): { tone: Tone; label: string } {
+  switch (state) {
+    case 'Available':
+      return { tone: 'success', label: 'Running' }
+    case 'Shutdown':
+      return { tone: 'idle', label: 'Stopped' }
+    case 'ShuttingDown':
+      return { tone: 'working', label: 'Stopping' }
+    case 'Starting':
+    case 'Queued':
+    case 'Provisioning':
+    case 'Awaiting':
+    case 'Created':
+      return { tone: 'working', label: 'Starting' }
+    case 'Rebuilding':
+    case 'Updating':
+    case 'Exporting':
+      return { tone: 'working', label: state }
+    case 'Failed':
+    case 'Unavailable':
+      return { tone: 'danger', label: state === 'Failed' ? 'Failed' : 'Unavailable' }
+    default:
+      return { tone: 'idle', label: state || 'Unknown' }
+  }
 }
 
 /** Connected, or on the way there: the host has a session to disconnect. */
@@ -52,6 +83,10 @@ export interface SshApi {
   /** Saves a destination, then connects to it; a failure shows as that host's error. */
   addAndConnect: (destination: string, options?: SshAddOptions & SshConnectOptions) => void
   refresh: () => Promise<void>
+  /** Your GitHub codespaces (through `gh`); rejects with what to do when `gh` can't list them. */
+  codespaces: () => Promise<Codespace[]>
+  /** Stops a codespace on GitHub (busy under its alias); `then` runs once it has stopped or failed. */
+  stopCodespace: (codespace: Codespace, then?: () => void) => void
 }
 
 const SshContext = createContext<SshApi | null>(null)
@@ -124,6 +159,12 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
     [refresh],
   )
 
+  // Stable, so a screen that lists codespaces reads them once, not on every status change.
+  const codespaces = useCallback(
+    () => (ssh ? ssh.codespaces() : Promise.reject(new Error('Codespaces connect from the desktop app.'))),
+    [ssh],
+  )
+
   const api = useMemo<SshApi | null>(() => {
     if (!ssh) return null
     return {
@@ -147,8 +188,11 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
           await ssh.connect(entry.alias, options)
         }),
       refresh,
+      codespaces,
+      stopCodespace: (codespace, then) =>
+        run(codespace.alias, () => ssh.stopCodespace(codespace.name).finally(() => then?.())),
     }
-  }, [ssh, load, statuses, busy, run, refresh])
+  }, [ssh, load, statuses, busy, run, refresh, codespaces])
 
   return <SshContext.Provider value={api}>{children}</SshContext.Provider>
 }

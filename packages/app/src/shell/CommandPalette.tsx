@@ -92,6 +92,30 @@ function remoteItems(ssh: SshApi, query: string, manage: () => void): Item[] {
       run: () => ssh.connect(a),
     })
   }
+  // Connections that are not saved hosts (codespaces): disconnect them from here too.
+  for (const st of Object.values(ssh.statuses)) {
+    const a = st.alias
+    if (!sshLive(st.state) || ssh.hosts.some((h) => h.alias === a)) continue
+    const state = sshStateLabel[st.state].label.toUpperCase()
+    const keywords = `ssh remote host codespace ${a}`
+    out.push({
+      id: `ssh-off-${a}`,
+      group: 'Remote',
+      label: `Disconnect ${a}`,
+      hint: state,
+      keywords,
+      run: () => ssh.disconnect(a, false),
+    })
+    if (st.state === 'connected')
+      out.push({
+        id: `ssh-stop-${a}`,
+        group: 'Remote',
+        label: `Stop astrad on ${a}`,
+        hint: state,
+        keywords: `${keywords} disconnect`,
+        run: () => ssh.disconnect(a, true),
+      })
+  }
   const d = paletteDestination(query)
   // `ssh build` is looking for build-box, not adding a host called build.
   if (d && !ssh.hosts.some((h) => h.alias.includes(d)))
@@ -107,7 +131,7 @@ function remoteItems(ssh: SshApi, query: string, manage: () => void): Item[] {
     id: 'remotes',
     group: 'Remote',
     label: 'Manage remote hosts',
-    keywords: 'ssh remote server host astrad',
+    keywords: 'ssh remote server host astrad codespace codespaces github',
     run: manage,
   })
   return out

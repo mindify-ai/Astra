@@ -159,13 +159,21 @@ export function currentMissionId(s: State, preferred: Id | null): Id | null {
 const catalog = starterSeed.entities.filter((e): e is AgentConnection => e.kind === 'agent')
 
 /**
+ * Astra Code, the built-in agent that ran on OpenCode, is gone. A workspace made before still holds its row
+ * (its adapter may no longer be readable), which is never offered or put to work; missions that used it keep
+ * its name.
+ */
+export const isRetiredAgent = (a: AgentConnection): boolean =>
+  a.id === 'a-astra-code' || (a.adapter?.type as string | undefined) === 'opencode'
+
+/**
  * Agents you can connect: the workspace's own, plus any from the built-in catalog it has not seen yet (a
  * workspace on a sync server starts empty). Connecting a catalog agent puts it into the workspace.
  */
 export function agentCatalog(agents: State['agents']): AgentConnection[] {
   const known = new Set(catalog.map((a) => a.id))
   const extra = Object.values(agents)
-    .filter((a) => !known.has(a.id))
+    .filter((a) => !known.has(a.id) && !isRetiredAgent(a))
     .map(asAstraAgent)
   // An earlier Astra Agent row stands in for the catalog's until the workspace has the new one.
   const earlier = extra.some((a) => a.adapter?.type === 'astraAgent')
@@ -178,7 +186,7 @@ export function agentCatalog(agents: State['agents']): AgentConnection[] {
 }
 
 /** The catalog's Astra Agent: it runs on Astra Cloud. */
-const ASTRA_CLOUD_AGENT_ID = 'a-astra-agent'
+export const ASTRA_CLOUD_AGENT_ID = 'a-astra-agent'
 
 /**
  * Workspaces made before Astra Agent moved to Astra Cloud hold its earlier row: a Viorant adapter at Astra's
@@ -205,7 +213,7 @@ export function platformLabel(platform: string): string {
 }
 
 export function connectedAgents(s: State): AgentConnection[] {
-  return Object.values(s.agents).filter((a) => a.status === 'connected')
+  return Object.values(s.agents).filter((a) => a.status === 'connected' && !isRetiredAgent(a))
 }
 
 export const personName = (s: State, id: Id | null) => (id ? (s.people[id]?.name ?? id) : '')

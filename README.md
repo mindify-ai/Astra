@@ -11,9 +11,6 @@ Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI
 Cloud, or your own command) to a repository. Give them one goal, split the work or race them, steer
 them with your team, approve what they run, and merge the result.
 
-The desktop app also includes its own coding agent, Astra Code, which runs on OpenCode. A free Astra account comes
-with US$5 of Claude credit for it, with no card, so you can start a first mission before you have any API key.
-
 ![A mission in Astra: Claude Code plans, Codex builds, LangGraph tests and Gemini CLI reviews, while a teammate steers and a command waits for approval](docs/images/astra-mission.png)
 
 ## Why Astra
@@ -25,9 +22,8 @@ with US$5 of Claude credit for it, with no card, so you can start a first missio
 - **Your keys stay on your machine.** Agents run on _runner nodes_ (the desktop app, or `astrad` on your server).
   The sync relay passes ops between devices; it never sees your API keys and never runs agents. The one provider
   key it holds is Astra's own, which pays for Astra credit.
-- **Built-in agents.** Astra Code ships inside the desktop app. It runs on Astra credit (US$5 with a free
-  account, and US$5 more each month for Astra Members) or on your own Anthropic key. Astra Agent runs on
-  Astra Cloud with nothing to set up, and comes with Astra Member and its free trial.
+- **A built-in agent.** Astra Agent runs on Astra Cloud with nothing to set up, and comes with Astra Member and
+  its free trial.
 - **Local first.** Works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 - **Every platform, one UI.** Desktop (macOS, Windows, Linux), web, iOS and Android.
 
@@ -60,11 +56,9 @@ says the app is damaged, see [Troubleshooting](#troubleshooting).
 yourself ([Self-hosting](#self-hosting)).
 
 New here? [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) is a step-by-step tour from first launch to your first
-merge (the app has the same guide built in). In short: on Welcome, _Start free_ signs you in with an Astra account
-(US$5 of Claude credit for the built-in agent, no card), then _Open a local folder_, wait for Astra Code to
-connect itself, type a goal on Home and press _Start mission_. Signing in is optional: without an account,
-_Open a local folder_ still works, and Astra Code then needs your own Anthropic key (_Connect agents_, _Astra
-Code_), or you connect another agent such as Claude Code or Codex.
+merge (the app has the same guide built in). In short: on Welcome, _Open a local folder_, then pick an agent on _Connect agents_
+(Astra Agent, Claude Code, Codex, …), type a goal on Home and press _Start mission_. Signing in with an Astra
+account is optional; Astra Agent needs one.
 
 ## How it works
 
@@ -104,9 +98,6 @@ To run the desktop app (a local runner node with SQLite, agents and git):
 pnpm --filter @astra/desktop app:dev
 ```
 
-This first downloads the OpenCode binary Astra Code, the built-in coding agent, runs on, at the version pinned in
-`apps/desktop/opencode.lock.json`, and checks it against the checksum there.
-
 To run the tests:
 
 ```bash
@@ -142,8 +133,6 @@ ASTRA_TOKEN=<token> ./target/debug/astrad run --workspace ws-dev --me p-dev-ada 
 
 The runner announces itself to the workspace (as `--name`, else its host name). On _Connect agents_, pick it under
 _Runs on_ to run an agent there. Start `astrad` the same way on a server to attach agents that run on that box.
-`astrad` does not download OpenCode: for Astra Code it uses the `opencode` on `PATH`, or the one named by
-`--opencode <path>` or `ASTRA_OPENCODE`.
 
 ```bash
 VITE_ASTRA_RELAY_URL=http://127.0.0.1:8787 VITE_ASTRA_DEV_AUTH=1 pnpm dev

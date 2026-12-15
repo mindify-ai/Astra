@@ -7,8 +7,7 @@
 const SERVICE: &str = "ai.mindify.astra";
 
 /// The secret names the webview may write. Anything else (the GitHub token, other agents' keys) is refused.
-/// `anthropic_api_key` is the person's own key for the Astra agent: with one saved, the agent talks to Anthropic
-/// directly instead of spending Astra credit.
+/// `anthropic_api_key` is the person's own Anthropic key, which the built-in local agent talks to Anthropic with.
 const ALLOWED: &[&str] = &["viorant_run_key", "anthropic_api_key"];
 
 /// A secret of a workspace MCP server: `mcp_<16 hex of its transport's fingerprint>_<variable>`, the name the

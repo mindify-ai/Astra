@@ -697,9 +697,9 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
         (Some(url), Some(token)) => Some(RelayConfig { url, token }),
         _ => None,
     };
-    // Astra credit for the Astra agent comes from the sync server this app is signed in to. Read from the
-    // settings each time an agent starts, so a session that was replaced is the one used. A relay set by hand
-    // (no account) is found by the node from `relay`.
+    // Astra Agent runs on the sync server this app is signed in to. Read from the settings each time an agent
+    // starts, so a session that was replaced is the one used. A relay set by hand (no account) is found by the
+    // node from `relay`.
     let llm_session = settings.account.is_some().then(|| {
         let root = root.clone();
         Arc::new(move || {
@@ -719,7 +719,6 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
         relay,
         seed_if_empty: Some(starter_path),
         name: None,
-        opencode_bin: bundled_opencode(),
         llm_session,
     })
     .await
@@ -735,21 +734,6 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
             viewing: None,
         },
     ))
-}
-
-/// The OpenCode binary that ships inside the app, which the Astra agent runs on. Tauri puts a bundled program
-/// (`externalBin`, see `tauri.<platform>.conf.json`) beside the app's own executable, under its name without the
-/// target triple. `None` on phones, or if it is missing: the runner then looks on `PATH`.
-fn bundled_opencode() -> Option<PathBuf> {
-    if cfg!(any(target_os = "ios", target_os = "android")) {
-        return None;
-    }
-    let name = format!("astra-opencode{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::current_exe().ok()?.parent()?.join(name);
-    // A placeholder from `fetch-opencode.mjs --placeholder` is an empty file, not a program.
-    std::fs::metadata(&path)
-        .is_ok_and(|m| m.is_file() && m.len() > 0)
-        .then_some(path)
 }
 
 /// Forwards node events to the webview.
@@ -969,6 +953,10 @@ pub fn run() {
             ssh::ssh_disconnect,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::ssh_statuses,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::codespaces_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::codespace_stop,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_providers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

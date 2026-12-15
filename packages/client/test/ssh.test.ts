@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   ASTRAD_SOURCE,
   astradInstallCommand,
+  codespaceAlias,
+  codespaceName,
   MockSshHost,
   type SshStatus,
   sshDenied,
   sshKeyCopyCommand,
   sshNodeId,
+  validCodespaceName,
   validDestination,
 } from '../src/ssh'
 
@@ -122,5 +125,31 @@ describe('MockSshHost', () => {
     await ssh.remove('me@box:2222')
     expect((await ssh.hosts()).map((h) => h.alias)).toEqual(['build-box', 'gpu-01'])
     await expect(ssh.add('-oProxyCommand=x')).rejects.toThrow('Not an SSH destination')
+  })
+})
+
+describe('codespaces', () => {
+  it('aliases never collide with SSH destinations', () => {
+    expect(codespaceAlias('fuzzy-train-1')).toBe('codespace:fuzzy-train-1')
+    expect(codespaceName('codespace:fuzzy-train-1')).toBe('fuzzy-train-1')
+    expect(codespaceName('codespace:-oProxyCommand=x')).toBeNull()
+    expect(codespaceName('build-box')).toBeNull()
+    expect(validDestination('codespace:fuzzy-train-1')).toBe(false)
+    for (const bad of ['', '-c', 'a b', 'a;b', 'a/b', 'a'.repeat(101)])
+      expect(validCodespaceName(bad)).toBe(false)
+  })
+
+  it('the mock lists codespaces and starts a stopped one when it connects', async () => {
+    const ssh = new MockSshHost()
+    const before = await ssh.codespaces()
+    const stopped = before.find((c) => c.state === 'Shutdown')
+    expect(stopped?.alias).toBe(codespaceAlias(stopped?.name ?? ''))
+    expect(stopped?.nodeId).toBe(sshNodeId(stopped?.alias ?? '', 'ws-local'))
+    await ssh.connect(stopped?.alias ?? '')
+    expect((await ssh.statuses()).find((s) => s.alias === stopped?.alias)?.state).toBe('connected')
+    expect((await ssh.codespaces()).find((c) => c.name === stopped?.name)?.state).toBe('Available')
+    await ssh.stopCodespace(stopped?.name ?? '')
+    expect((await ssh.codespaces()).find((c) => c.name === stopped?.name)?.state).toBe('Shutdown')
+    expect(await ssh.statuses()).toEqual([])
   })
 })

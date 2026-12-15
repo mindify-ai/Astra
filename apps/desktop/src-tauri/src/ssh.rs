@@ -1,6 +1,7 @@
 //! Remote SSH hosts as runner nodes (desktop only), for `tauriSsh` in `@astra/client`. The work is in
 //! `astra-remote`: it starts `astrad` on the host through the system `ssh` and keeps it connected. Status
-//! changes reach the webview as `astra://ssh` events.
+//! changes reach the webview as `astra://ssh` events. GitHub codespaces connect the same way, under the alias
+//! `codespace:<name>`, through your own `gh codespace ssh` and its sign-in (no GitHub token passes here).
 //!
 //! Signed in, each host's `astrad` syncs with the sync server on its own (the session token goes to the host
 //! over ssh's stdin, never a command line). In a local-only workspace this node syncs through the one
@@ -10,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use astra_node::Node;
-use astra_remote::{Remotes, RemotesConfig, SshHostEntry, SshStatus, Upstream};
+use astra_remote::{CodespaceEntry, Remotes, RemotesConfig, SshHostEntry, SshStatus, Upstream};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct Ssh(pub Remotes);
@@ -86,4 +87,16 @@ pub async fn ssh_disconnect(
 #[tauri::command]
 pub fn ssh_statuses(ssh: State<'_, Ssh>) -> Vec<SshStatus> {
     ssh.0.statuses()
+}
+
+/// Your GitHub codespaces, through `gh codespace list`.
+#[tauri::command]
+pub async fn codespaces_list(ssh: State<'_, Ssh>) -> Result<Vec<CodespaceEntry>, String> {
+    ssh.0.codespaces().await.map_err(|e| e.to_string())
+}
+
+/// Stops a codespace on GitHub, disconnecting it first.
+#[tauri::command]
+pub async fn codespace_stop(ssh: State<'_, Ssh>, name: String) -> Result<(), String> {
+    ssh.0.stop_codespace(&name).await.map_err(|e| e.to_string())
 }

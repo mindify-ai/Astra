@@ -1,4 +1,4 @@
-//! The Astra agent runtime for runner nodes: agent adapters (ACP, OpenCode, command, LangGraph, Viorant, built-in),
+//! The Astra agent runtime for runner nodes: agent adapters (ACP, command, LangGraph, Viorant, built-in),
 //! process supervision, git worktrees, command policy, secrets and the orchestrator that executes protocol
 //! commands.
 
@@ -13,7 +13,7 @@ pub mod secrets;
 pub mod skills;
 pub mod thermal;
 
-pub use gateway::{GatewayAccess, LlmGateway, RelayGateway, RelaySession};
+pub use gateway::{LlmGateway, RelayGateway, RelaySession};
 pub use orchestrator::{
     NodeHost, Orchestrator, OrchestratorConfig, SideProviderFactory, default_side_provider,
 };

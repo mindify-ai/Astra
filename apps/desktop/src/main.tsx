@@ -151,7 +151,7 @@ function startNode() {
               // Astra Member: the shell opens Stripe's pages in the default browser, asked of the sync server
               // with this app's own session (signed in to a sync server), so there is no second sign-in on the way.
               billing: signedIn ? { ...tauriBilling(), elsewhere: true } : undefined,
-              // Astra credit for the built-in agent: the balance through the shell with this app's session, and
+              // Astra credit: the balance through the shell with this app's session, and
               // what the sync server gives a new account, asked before anyone has signed in.
               credit: {
                 balance: signedIn ? () => tauriCredit().balance() : undefined,

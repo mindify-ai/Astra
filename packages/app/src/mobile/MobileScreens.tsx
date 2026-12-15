@@ -1,6 +1,5 @@
 import {
   type AgentConnection,
-  BUILTIN_AGENT_ID,
   createMission,
   disconnectAgent,
   type MissionMode,
@@ -31,7 +30,6 @@ import {
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
-import { CreditMeter, useCredit } from '../credit'
 import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
@@ -43,6 +41,7 @@ import {
   canSteer,
   connectedAgents,
   hhmm,
+  isRetiredAgent,
   mcpServers,
   members,
   missionNo,
@@ -425,7 +424,6 @@ function MobileAgentRow({ agent }: { agent: AgentConnection }) {
 
 export function MobileAgents() {
   const s = useAstraState()
-  const { balance } = useCredit()
   const ui = useUi()
   const render = useLinkRenderer()
   const skillList = skills(s)
@@ -438,13 +436,12 @@ export function MobileAgents() {
     >
       <h1 className="m-0 text-display-sm uppercase">Agents</h1>
       <ul className="m-0 list-none border-t border-line p-0">
-        {Object.values(s.agents).map((a) => (
-          <MobileAgentRow key={a.id} agent={a} />
-        ))}
+        {Object.values(s.agents)
+          .filter((a) => !isRetiredAgent(a))
+          .map((a) => (
+            <MobileAgentRow key={a.id} agent={a} />
+          ))}
       </ul>
-      {balance && Object.values(s.agents).some((a) => a.id === BUILTIN_AGENT_ID) ? (
-        <CreditMeter balance={balance} />
-      ) : null}
       <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
       {skillList.length > 0 ? (
         <section aria-labelledby="m-skills" className="flex flex-col gap-1">

@@ -3,14 +3,18 @@
  * `user@host[:port]`; the Rust shell uses the system `ssh` to start `astrad` there and keeps it connected. The
  * host then shows as a runner node under **Runs on**. No secret crosses this interface: the shell keeps the
  * session token and uses your own SSH keys and agent.
+ *
+ * GitHub codespaces connect the same way, through your own `gh codespace ssh` and its sign-in: a codespace's
+ * alias is `codespace:<name>` (see `codespaceAlias`), and `connect`, `disconnect` and statuses take it like any
+ * other host's. It is never saved, so `hosts()` does not list it: `codespaces()` does.
  */
 
 /** A host you can connect to. */
 export interface SshHostEntry {
   /** A `Host` alias from `~/.ssh/config`, or a `user@host[:port]` you added. */
   alias: string
-  /** `config`: read from `~/.ssh/config`; `saved`: added in Astra. */
-  source: 'config' | 'saved'
+  /** `config`: read from `~/.ssh/config`; `saved`: added in Astra; `codespace`: a GitHub codespace. */
+  source: 'config' | 'saved' | 'codespace'
   /** The runner node id the host gets in this workspace. */
   nodeId: string
 }
@@ -56,6 +60,45 @@ export interface SshConnectOptions {
   install?: boolean
 }
 
+/**
+ * One of your GitHub codespaces, from `gh codespace list`. `state` is GitHub's: `Available` (running),
+ * `Shutdown` (stopped), `Starting`, `ShuttingDown`, `Rebuilding`, `Failed`, … (see `codespaceStateLabel`).
+ */
+export interface Codespace {
+  /** GitHub's name for it (what `gh codespace ssh -c` takes). */
+  name: string
+  /** The name it shows on GitHub; the name when it has none. */
+  displayName: string
+  /** `owner/repo`. */
+  repository: string
+  branch: string | null
+  state: string
+  /** The machine type, e.g. `basicLinux32gb`. */
+  machine: string | null
+  /** What it connects under: `codespace:<name>`. */
+  alias: string
+  /** The runner node id it gets in this workspace. */
+  nodeId: string
+}
+
+/** The prefix of a codespace's alias. */
+export const CODESPACE_PREFIX = 'codespace:'
+
+/** Whether a codespace name is one Astra accepts (letters, digits and `-`; mirrors the Rust shell). */
+export function validCodespaceName(name: string): boolean {
+  return name.length > 0 && name.length <= 100 && !name.startsWith('-') && /^[A-Za-z0-9-]+$/.test(name)
+}
+
+/** The alias a codespace connects under. */
+export const codespaceAlias = (name: string) => `${CODESPACE_PREFIX}${name}`
+
+/** The codespace an alias names, or null when it is not a codespace's alias. */
+export function codespaceName(alias: string): string | null {
+  if (!alias.startsWith(CODESPACE_PREFIX)) return null
+  const name = alias.slice(CODESPACE_PREFIX.length)
+  return validCodespaceName(name) ? name : null
+}
+
 export interface SshHost {
   /**
    * True in a local-only workspace: the desktop syncs through the one host it is connected to, so only one
@@ -76,6 +119,13 @@ export interface SshHost {
   statuses(): Promise<SshStatus[]>
   /** Calls `listener` on every status change; returns an unsubscribe function. */
   subscribe(listener: (status: SshStatus) => void): () => void
+  /**
+   * Your GitHub codespaces, through `gh codespace list`. Rejects with what to do when `gh` is not installed or
+   * not signed in with access to codespaces.
+   */
+  codespaces(): Promise<Codespace[]>
+  /** Stops a codespace on GitHub (its compute stops billing; its disk is kept), disconnecting it first. */
+  stopCodespace(name: string): Promise<void>
 }
 
 /** Where `astrad` is built from on a host that has none (`ASTRAD_SOURCE` in `astra-remote`). */
@@ -155,6 +205,8 @@ export function tauriSsh(single: boolean): SshHost {
     connect: (alias, options) => invoke<void>('ssh_connect', { alias, install: options?.install ?? false }),
     disconnect: (alias, stopRemote) => invoke<void>('ssh_disconnect', { alias, stopRemote }),
     statuses: () => invoke<SshStatus[]>('ssh_statuses'),
+    codespaces: () => invoke<Codespace[]>('codespaces_list'),
+    stopCodespace: (name) => invoke<void>('codespace_stop', { name }),
     subscribe(listener) {
       let stop: (() => void) | null = null
       let cancelled = false
@@ -179,6 +231,9 @@ const named = (alias: string, prefix: string) => alias.startsWith(prefix) || ali
  * SSH hosts for tests and the demo: two hosts from `~/.ssh/config`. Connecting walks through `connecting` and
  * `starting` to `connected`; a host named `bare*` has no `astrad` (connecting with `install` builds it, and it
  * stays installed), one named `down*` cannot be reached, and one named `locked*` refuses your key.
+ *
+ * Codespaces: two by default (one running, one stopped). Connecting a stopped one starts it; one named
+ * `nossh*` has no SSH server. `codespaceError` makes listing fail (as `gh` does when it is not signed in).
  */
 export class MockSshHost implements SshHost {
   private saved: string[] = []
@@ -188,6 +243,26 @@ export class MockSshHost implements SshHost {
   private installed = new Set<string>()
   /** Calls made, for assertions. */
   readonly calls: string[] = []
+  /** Set to make `codespaces()` fail with this message. */
+  codespaceError: string | null = null
+  private spaces: Omit<Codespace, 'alias' | 'nodeId'>[] = [
+    {
+      name: 'fuzzy-train-4j7q9w',
+      displayName: 'fuzzy train',
+      repository: 'mindify-ai/astra',
+      branch: 'main',
+      state: 'Available',
+      machine: 'standardLinux32gb',
+    },
+    {
+      name: 'zany-fish-x2v4',
+      displayName: 'zany fish',
+      repository: 'mindify-ai/site',
+      branch: 'redesign',
+      state: 'Shutdown',
+      machine: 'basicLinux32gb',
+    },
+  ]
 
   constructor(
     readonly single = true,
@@ -196,6 +271,27 @@ export class MockSshHost implements SshHost {
     /** Milliseconds per step; 0 resolves each step on the next microtask. */
     private readonly latency = 0,
   ) {}
+
+  /** How many times the codespaces were listed (not in `calls`: listing is not an action). */
+  codespaceLists = 0
+
+  async codespaces(): Promise<Codespace[]> {
+    this.codespaceLists += 1
+    await this.wait()
+    if (this.codespaceError) throw new Error(this.codespaceError)
+    return this.spaces.map((c) => ({
+      ...c,
+      alias: codespaceAlias(c.name),
+      nodeId: sshNodeId(codespaceAlias(c.name), this.workspaceId),
+    }))
+  }
+
+  async stopCodespace(name: string) {
+    this.calls.push(`stop-codespace ${name}`)
+    if (!validCodespaceName(name)) throw new Error(`Not a codespace: ${name}`)
+    this.set({ alias: codespaceAlias(name), state: 'idle', detail: null, missing: null })
+    this.spaces = this.spaces.map((c) => (c.name === name ? { ...c, state: 'Shutdown' } : c))
+  }
 
   private entry(alias: string, source: SshHostEntry['source']): SshHostEntry {
     return { alias, source, nodeId: sshNodeId(alias, this.workspaceId) }
@@ -211,6 +307,7 @@ export class MockSshHost implements SshHost {
   async add(destination: string, options?: SshAddOptions) {
     const alias = destination.trim()
     this.calls.push(`add ${alias}${options?.acceptNewHostKey ? ' accept-new' : ''}`)
+    if (codespaceName(alias)) return this.entry(alias, 'codespace')
     if (!validDestination(alias)) throw new Error(`Not an SSH destination: ${alias || '(empty)'}`)
     if (!this.saved.includes(alias) && !this.config.includes(alias)) this.saved.push(alias)
     return this.entry(alias, this.config.includes(alias) ? 'config' : 'saved')
@@ -230,6 +327,24 @@ export class MockSshHost implements SshHost {
           this.set({ alias: s.alias, state: 'idle', detail: null, missing: null })
     this.set({ alias, state: 'connecting', detail: null, missing: null })
     await this.wait()
+    const space = codespaceName(alias)
+    if (space) {
+      if (space.startsWith('nossh')) {
+        this.set({
+          alias,
+          state: 'error',
+          detail: `${alias} has no SSH server. Add the feature "ghcr.io/devcontainers/features/sshd:1" to its devcontainer.json and rebuild it, then connect again.`,
+          missing: null,
+        })
+        return
+      }
+      if (!this.spaces.some((c) => c.name === space)) {
+        this.set({ alias, state: 'error', detail: `codespace not found: ${space}`, missing: null })
+        return
+      }
+      // gh starts a stopped codespace before it connects.
+      this.spaces = this.spaces.map((c) => (c.name === space ? { ...c, state: 'Available' } : c))
+    }
     if (named(alias, 'down')) {
       this.set({ alias, state: 'error', detail: `ssh: Could not resolve hostname ${alias}`, missing: null })
       return

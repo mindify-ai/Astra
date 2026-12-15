@@ -78,9 +78,6 @@ struct RunArgs {
     /// Seed document loaded when the store is empty.
     #[arg(long)]
     seed: Option<PathBuf>,
-    /// The OpenCode binary the Astra agent runs on (default: `opencode` on PATH, else ~/.opencode/bin/opencode).
-    #[arg(long, env = "ASTRA_OPENCODE", value_name = "PATH")]
-    opencode: Option<PathBuf>,
     /// Do not run agents (sync only).
     #[arg(long)]
     no_runtime: bool,
@@ -222,7 +219,6 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     config.relay = relay;
     config.seed_if_empty = args.seed.clone();
     config.name = args.name.clone();
-    config.opencode_bin = args.opencode.clone();
     let node = Node::open(config).await.context("open node")?;
     tracing::info!(node = %args.node_id, workspace = %args.workspace, data_dir = %args.data_dir.display(), "astrad running");
 
