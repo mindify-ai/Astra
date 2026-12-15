@@ -107,8 +107,8 @@ export function MobileGpu() {
     >
       <h1 className="m-0 text-display-sm uppercase">GPU compute</h1>
       <p className="m-0 text-ink-muted">
-        Rent a GPU machine from Lambda, Google Cloud or Glows.AI in the desktop app. Once it is attached it
-        shows here, and agents can train on it.
+        Rent a GPU machine from Lambda or Glows.AI in the desktop app. Once it is attached it shows here, and
+        agents can train on it.
       </p>
       <ul aria-label="Runner nodes" className="m-0 list-none border-t border-line p-0">
         {nodes.map((n) => (
