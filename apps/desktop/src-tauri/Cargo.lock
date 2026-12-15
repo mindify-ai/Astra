@@ -178,14 +178,12 @@ dependencies = [
 name = "astra-gpu"
 version = "0.2.8"
 dependencies = [
- "async-trait",
  "chrono",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "which",
 ]
 
 [[package]]
