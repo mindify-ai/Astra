@@ -33,7 +33,7 @@ Beyond code:
   it on the runner node with nothing to install, and show the run as a chart on Review. See
   [docs/SIMULATION.md](docs/SIMULATION.md).
 - **Robotics and GPUs.** Read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
-  simulation and training missions; rent a GPU from Lambda, Google Cloud or Glows.AI and attach it as a runner node.
+  simulation and training missions; rent a GPU from Lambda or Glows.AI and attach it as a runner node.
 - **Thermal design.** A small fluid and heat solver for lightweight parts, for people (a screen) and for agents
   (a tool). See [docs/THERMAL.md](docs/THERMAL.md).
 

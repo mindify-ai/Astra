@@ -163,7 +163,7 @@ export interface HostCapabilities {
   agentSecrets?: AgentSecretsHost
   /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
   ssh?: SshHost
-  /** Cloud GPUs to rent and attach as runner nodes: Lambda, Google Cloud and Glows.AI (desktop app). */
+  /** Cloud GPUs to rent and attach as runner nodes: Lambda and Glows.AI (desktop app). */
   gpu?: GpuHost
   /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
   syncServer?: string

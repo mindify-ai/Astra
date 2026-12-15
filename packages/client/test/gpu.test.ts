@@ -65,7 +65,7 @@ describe('MockGpuHost', () => {
     const gpu = new MockGpuHost()
     const providers = await gpu.providers()
     expect(providers.map((p) => p.provider)).toEqual([...GPU_PROVIDERS])
-    expect(providers.map((p) => p.state)).toEqual(['ready', 'needsCli', 'needsKey'])
+    expect(providers.map((p) => p.state)).toEqual(['ready', 'needsKey'])
     await expect(gpu.offers('glows')).rejects.toThrow('Glows.AI is not set up yet.')
   })
 
