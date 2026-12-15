@@ -8,14 +8,16 @@
 //! connected host's tunnel.
 //!
 //! Once a host is connected, the code editor works on its files (`remote_files_*`, through one `ssh` session
-//! per host) and the terminal opens its shells there (`terminal_open` with `remote`).
+//! per host) and the terminal opens its shells there (`terminal_open` with `remote`), and its ports can be
+//! forwarded here (`ports_*`): a dev server on the host's `localhost` opens in this machine's browser.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use astra_node::Node;
 use astra_remote::{
-    CodespaceEntry, Remotes, RemotesConfig, SshHostEntry, SshStatus, Upstream, files,
+    CodespaceEntry, ForwardedPort, ListeningPort, Remotes, RemotesConfig, SshHostEntry, SshStatus,
+    Upstream, files,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -104,6 +106,68 @@ pub async fn codespaces_list(ssh: State<'_, Ssh>) -> Result<Vec<CodespaceEntry>,
 #[tauri::command]
 pub async fn codespace_stop(ssh: State<'_, Ssh>, name: String) -> Result<(), String> {
     ssh.0.stop_codespace(&name).await.map_err(|e| e.to_string())
+}
+
+// ── A connected host's ports, opened in this machine's browser ───────────────────────────────────────────
+
+/// The ports listening on a connected host that a forward can reach.
+#[tauri::command]
+pub async fn ports_listening(
+    ssh: State<'_, Ssh>,
+    alias: String,
+) -> Result<Vec<ListeningPort>, String> {
+    ssh.0
+        .listening_ports(&alias)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Every port forwarded now.
+#[tauri::command]
+pub async fn ports_forwarded(ssh: State<'_, Ssh>) -> Result<Vec<ForwardedPort>, String> {
+    Ok(ssh.0.forwarded_ports().await)
+}
+
+/// Forwards a connected host's `localhost:<port>` here (the same port when it is free), or reuses the forward.
+#[tauri::command]
+pub async fn port_forward(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    port: u16,
+) -> Result<ForwardedPort, String> {
+    ssh.0
+        .forward_port(&alias, port)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Stops forwarding a port; one that is already closed is not an error.
+#[tauri::command]
+pub fn port_close(ssh: State<'_, Ssh>, alias: String, port: u16) -> Result<(), String> {
+    ssh.0.close_port(&alias, port);
+    Ok(())
+}
+
+/// Opens a forwarded port in the default browser. Only a forward that is open now can be opened: the webview
+/// names the host and port, and the address is this side's own `http://localhost:<port>/`.
+#[tauri::command]
+pub async fn port_open(
+    app: AppHandle,
+    ssh: State<'_, Ssh>,
+    alias: String,
+    port: u16,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let forward = ssh
+        .0
+        .forwarded_ports()
+        .await
+        .into_iter()
+        .find(|f| f.alias == alias && f.remote_port == port)
+        .ok_or_else(|| format!("Port {port} on {alias} is not forwarded."))?;
+    app.opener()
+        .open_url(forward.url, None::<&str>)
+        .map_err(|e| format!("Could not open the browser: {e}"))
 }
 
 // ── A connected host's files, for the code editor ────────────────────────────────────────────────────────

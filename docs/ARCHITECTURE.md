@@ -85,6 +85,18 @@ codespace stop`. A codespace needs an SSH server (GitHub's default image has one
 `ghcr.io/devcontainers/features/sshd:1` feature), and `gh` needs the `codespace` scope (`gh auth refresh -h
 github.com -s codespace`); the screen says which is missing.
 
+**Forwarded ports.** A connected host or codespace lists its ports under its row (`crates/astra-remote/src/ports.rs`),
+so a dev server running there opens in this machine's browser, like an editor's remote mode. The host's file
+session reads what listens there (`ss`, else `/proc/net/tcp*`, else `lsof`) every few seconds while the list is on
+screen, keeping only ports a forward can reach (bound to the loopback or every address) and leaving out SSH and
+`astrad`. _Forward_ runs an `ssh -L 127.0.0.1:<port>:localhost:<port>` (through `gh codespace ssh` for a
+codespace) on the same port number here when it is free on both loopbacks, so `http://localhost:3000` here is
+`localhost:3000` there and sign-in callbacks keep working; otherwise the OS picks a free port. A port that isn't
+listed is forwarded by number. _Open in browser_ goes through the Rust side (`port_open`), which opens only an
+address it forwarded itself. Forwards bind this machine's loopback only, are refused while the host isn't
+connected (so they never start a stopped codespace), and close when you stop them, the host disconnects or the app
+quits.
+
 **Remote access and monitoring (Astra Member).** Your phone opens a computer's workspace from anywhere, local-only workspaces
 included: missions, threads, side threads, approvals, steering, review and merge. The computer turns it on in
 Settings, signed in to your Astra account without leaving its workspace. It keeps a WebSocket open to the relay
@@ -200,7 +212,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
-| `crates/astra-remote`   | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`).          |
+| `crates/astra-remote`   | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`); ports.   |
 | `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda and Glows.AI (desktop app).                                |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
 | `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |

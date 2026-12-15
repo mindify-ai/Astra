@@ -13,6 +13,7 @@ import { Link } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, usePlatform } from '../context'
 import { personName, platformLabel } from '../select'
+import { HostPorts } from '../shared/ports'
 import { codespaceStateLabel, type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 import { CommandWell, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
@@ -111,6 +112,7 @@ function ConnectionDetails({ ssh, status, nodeId }: { ssh: SshApi; status: SshSt
           RUNS ON · {node.name}
         </Link>
       ) : null}
+      {status.state === 'connected' && ssh.ports ? <HostPorts alias={a} ports={ssh.ports} /> : null}
     </>
   )
 }
@@ -578,7 +580,7 @@ export function Remotes({ focus }: { focus?: string } = {}) {
           <p className="m-0 text-ink-muted">
             Astra connects with your own ssh command, keys and agent, or your GitHub CLI for a codespace,
             starts astrad on the host and keeps it connected. The host then shows under Runs on when you set
-            up an agent.
+            up an agent, and its ports can be forwarded to this machine to open a dev server in your browser.
           </p>
           {ssh ? (
             <Spec as="p" className="m-0">

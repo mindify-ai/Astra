@@ -6,6 +6,7 @@ import {
   type SshConnectOptions,
   type SshHost,
   type SshHostEntry,
+  type SshPorts,
   type SshState,
   type SshStatus,
 } from '@astra/client'
@@ -114,6 +115,8 @@ export interface SshApi {
   files: (alias: string) => FilesHost | null
   /** The folder to open on a host when none was picked; rejects with why. */
   home: (alias: string) => Promise<string>
+  /** Forwarding connected hosts' ports to this machine; null when this desktop can't. */
+  ports: SshPorts | null
 }
 
 const SshContext = createContext<SshApi | null>(null)
@@ -277,6 +280,7 @@ export function SshProvider({ ssh, children }: { ssh: SshHost | undefined; child
       connected,
       files,
       home,
+      ports: ssh.ports ?? null,
     }
   }, [ssh, load, statuses, busy, run, refresh, codespaces, chosen, connected, files, home])
 

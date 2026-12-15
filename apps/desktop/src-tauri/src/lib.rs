@@ -973,6 +973,16 @@ pub fn run() {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::remote_files_base,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ports_listening,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::ports_forwarded,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::port_forward,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::port_close,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::port_open,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_providers,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_key_set,

@@ -10,7 +10,8 @@
  *
  * Once a host is connected, the code editor and the terminal work on it, like an editor's remote-SSH mode:
  * `files(alias)` reads and writes the files there (through one `ssh` session the shell keeps per host) and
- * the terminal opens its shells there (`TerminalOpenOptions.remote`).
+ * the terminal opens its shells there (`TerminalOpenOptions.remote`), and `ports` forwards its ports here, so a
+ * dev server on the host's `localhost` opens in this machine's browser.
  */
 import { toBase64 } from './base64'
 import { type FileEntry, type FilesHost, memoryFiles } from './files'
@@ -87,6 +88,51 @@ export interface Codespace {
   nodeId: string
 }
 
+/**
+ * A port forwarded from a connected host (`ForwardedPort` in `astra-remote`): `localhost:<remotePort>` over
+ * there, reached at `localhost:<localPort>` on this machine's loopback (the same number when it was free here).
+ */
+export interface ForwardedPort {
+  alias: string
+  remotePort: number
+  localPort: number
+  /** `http://localhost:<localPort>/`. */
+  url: string
+}
+
+/** A TCP port listening on a connected host that a forward can reach (on its loopback or every address). */
+export interface ListeningPort {
+  port: number
+  /** The program listening, when the host says; null otherwise. */
+  process: string | null
+}
+
+/**
+ * Port forwarding for connected hosts, like an editor's remote mode: forwards bind this machine's loopback only,
+ * and close when stopped, when the host disconnects, or when the app quits. Every call but `forwarded` fails
+ * while the host isn't connected (so none starts a stopped codespace).
+ */
+export interface SshPorts {
+  /** What listens on the host that a forward can reach, by port. */
+  listening(alias: string): Promise<ListeningPort[]>
+  /** Every port forwarded now, across hosts. */
+  forwarded(): Promise<ForwardedPort[]>
+  /** Forwards a port (reusing an open forward); the same number here when it is free. */
+  forward(alias: string, port: number): Promise<ForwardedPort>
+  /** Stops forwarding a port; one already closed is not an error. */
+  close(alias: string, port: number): Promise<void>
+  /** Opens a forwarded port in this machine's default browser. */
+  open(alias: string, port: number): Promise<void>
+}
+
+/** Checks a port typed by hand: a whole number from 1 to 65535. */
+export function parsePort(input: string): number | null {
+  const t = input.trim().replace(/^:/, '')
+  if (!/^\d{1,5}$/.test(t)) return null
+  const n = Number(t)
+  return n > 0 && n < 65536 ? n : null
+}
+
 /** The prefix of a codespace's alias. */
 export const CODESPACE_PREFIX = 'codespace:'
 
@@ -142,6 +188,8 @@ export interface SshHost {
    * confined to it there, as on this machine. Calls fail while the host isn't connected.
    */
   files?(alias: string): FilesHost
+  /** A connected host's ports, forwarded to this machine. Hosts that can't forward leave it out. */
+  ports?: SshPorts
 }
 
 /** Where `astrad` is built from on a host that has none (`ASTRAD_SOURCE` in `astra-remote`). */
@@ -236,6 +284,13 @@ export function tauriSsh(single: boolean): SshHost {
         invoke<void>('remote_files_write_bytes', { alias, root, path, data: toBase64(bytes) }),
       base: (root, path) => invoke<string | null>('remote_files_base', { alias, root, path }),
     }),
+    ports: {
+      listening: (alias) => invoke<ListeningPort[]>('ports_listening', { alias }),
+      forwarded: () => invoke<ForwardedPort[]>('ports_forwarded'),
+      forward: (alias, port) => invoke<ForwardedPort>('port_forward', { alias, port }),
+      close: (alias, port) => invoke<void>('port_close', { alias, port }),
+      open: (alias, port) => invoke<void>('port_open', { alias, port }),
+    },
     subscribe(listener) {
       let stop: (() => void) | null = null
       let cancelled = false
@@ -266,6 +321,10 @@ const named = (alias: string, prefix: string) => alias.startsWith(prefix) || ali
  *
  * Each host has a small file tree in memory (a README and a script), which the editor reads while it is
  * connected; a codespace's opens at `/workspaces/<repo>`, any other host's at `/home/dev`.
+ *
+ * Ports: every host has a dev server on 5173 (`node`) and 8000 (`python3`) listening. Forwarding takes the same
+ * port here unless a number in `takenLocal` (or another forward) has it, then the next free one from 49152.
+ * `opened` records what `ports.open` opened.
  */
 export class MockSshHost implements SshHost {
   private saved: string[] = []
@@ -306,6 +365,67 @@ export class MockSshHost implements SshHost {
 
   /** How many times the codespaces were listed (not in `calls`: listing is not an action). */
   codespaceLists = 0
+
+  /** Local ports already in use on "this machine", for forwarding. */
+  readonly takenLocal = new Set<number>()
+  /** The URLs `ports.open` opened. */
+  readonly opened: string[] = []
+  private forwards = new Map<string, ForwardedPort>()
+  private extraListening = new Map<string, ListeningPort[]>()
+
+  /** Makes a host list another listening port (a server that has just started). */
+  listen(alias: string, port: number, process: string | null = null) {
+    this.extraListening.set(alias, [...(this.extraListening.get(alias) ?? []), { port, process }])
+  }
+
+  readonly ports: SshPorts = {
+    listening: async (alias) => {
+      await this.wait()
+      this.connected(alias)
+      const all = [
+        { port: 5173, process: 'node' },
+        { port: 8000, process: 'python3' },
+        ...(this.extraListening.get(alias) ?? []),
+      ]
+      return all.sort((a, b) => a.port - b.port)
+    },
+    forwarded: async () =>
+      [...this.forwards.values()].sort(
+        (a, b) => a.alias.localeCompare(b.alias) || a.remotePort - b.remotePort,
+      ),
+    forward: async (alias, port) => {
+      this.calls.push(`forward ${alias} ${port}`)
+      await this.wait()
+      this.connected(alias)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Not a port: ${port}`)
+      const key = `${alias}|${port}`
+      const open = this.forwards.get(key)
+      if (open) return open
+      const used = new Set([...this.takenLocal, ...[...this.forwards.values()].map((f) => f.localPort)])
+      let local = port
+      if (used.has(local)) {
+        local = 49152
+        while (used.has(local)) local += 1
+      }
+      const f: ForwardedPort = {
+        alias,
+        remotePort: port,
+        localPort: local,
+        url: `http://localhost:${local}/`,
+      }
+      this.forwards.set(key, f)
+      return f
+    },
+    close: async (alias, port) => {
+      this.calls.push(`close-port ${alias} ${port}`)
+      this.forwards.delete(`${alias}|${port}`)
+    },
+    open: async (alias, port) => {
+      const f = this.forwards.get(`${alias}|${port}`)
+      if (!f) throw new Error(`Port ${port} on ${alias} is not forwarded.`)
+      this.opened.push(f.url)
+    },
+  }
 
   /** Each host's files, made the first time the editor asks for them. */
   private trees = new Map<string, FilesHost>()
@@ -478,6 +598,9 @@ export class MockSshHost implements SshHost {
 
   private set(s: SshStatus) {
     this.status.set(s.alias, s)
+    // Forwards close with the connection, as the desktop shell's do.
+    if (s.state !== 'connected')
+      for (const [k, f] of this.forwards) if (f.alias === s.alias) this.forwards.delete(k)
     for (const l of this.listeners) l(s)
   }
 

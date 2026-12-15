@@ -13,7 +13,7 @@ use astra_remote::{
     CommandLine, Gh, HostRef, RemoteError, RemoteKind, Remotes, RemotesConfig, Source, SshState,
     SshStatus, Transport, Tunnel, Upstream, ssh_node_id,
 };
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
 async fn eventually(what: &str, mut f: impl FnMut() -> bool) {
@@ -344,10 +344,80 @@ async fn connects_a_host_over_ssh_and_keeps_it_connected() {
     assert!(remotes.fs_home("me@other:2222").await.is_err());
     assert!(remotes.shell("me@other:2222", None).is_err());
 
-    // The app restarts: closing every connection returns once the tunnels are gone, and astrad keeps running.
+    // A dev server on the host's loopback: it is listed, forwarded here, and opens through the forward.
+    let dev = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("dev server");
+    let dev_port = dev.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = dev.accept().await {
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+                .await;
+        }
+    });
+    let listening = remotes.listening_ports("build-box").await.expect("ports");
+    assert!(
+        listening.iter().any(|p| p.port == dev_port),
+        "{dev_port} in {listening:?}"
+    );
+    let forwarded = remotes
+        .forward_port("build-box", dev_port)
+        .await
+        .expect("forward");
+    assert_eq!(forwarded.remote_port, dev_port);
+    assert_eq!(
+        forwarded.url,
+        format!("http://localhost:{}/", forwarded.local_port)
+    );
+    let mut page = tokio::net::TcpStream::connect(("127.0.0.1", forwarded.local_port))
+        .await
+        .expect("open the forward");
+    let mut body = String::new();
+    page.read_to_string(&mut body).await.expect("read");
+    assert!(body.ends_with("hello"), "{body}");
+    assert_eq!(
+        remotes
+            .forward_port("build-box", dev_port)
+            .await
+            .expect("again"),
+        forwarded,
+        "an open forward is reused"
+    );
+    assert_eq!(
+        remotes.forwarded_ports().await,
+        std::slice::from_ref(&forwarded)
+    );
+    assert_eq!(
+        live.load(Ordering::SeqCst),
+        2,
+        "the sync tunnel and the port"
+    );
+    assert!(remotes.close_port("build-box", dev_port));
+    assert!(!remotes.close_port("build-box", dev_port));
+    assert!(remotes.forwarded_ports().await.is_empty());
     assert_eq!(live.load(Ordering::SeqCst), 1);
+    // A port is forwarded from a connected host only.
+    assert!(
+        remotes
+            .forward_port("me@other:2222", dev_port)
+            .await
+            .is_err()
+    );
+    assert!(remotes.listening_ports("me@other:2222").await.is_err());
+    remotes
+        .forward_port("build-box", dev_port)
+        .await
+        .expect("forward again");
+
+    // The app restarts: closing every connection returns once the tunnels are gone, and astrad keeps running.
+    assert_eq!(live.load(Ordering::SeqCst), 2);
     remotes.close_all().await;
-    assert_eq!(live.load(Ordering::SeqCst), 0, "the tunnel was closed");
+    assert_eq!(live.load(Ordering::SeqCst), 0, "the tunnels were closed");
+    assert!(
+        remotes.forwarded_ports().await.is_empty(),
+        "forwards close with the connection"
+    );
     assert!(remotes.statuses().is_empty());
     assert!(pid_alive(&pid));
     remotes.connect("build-box").expect("connect");
