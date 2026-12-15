@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { connectedAgents, missionAgentName, orderedMissions } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
+import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
 
@@ -63,6 +64,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   }, [connected])
   const [managing, setManaging] = useState(false)
   const repo = s.repositories[ui.repoId]
+  // While the editor works on a connected host, the mission runs there too.
+  const onHost = useMissionHost()
+  const [placeError, setPlaceError] = useState<string | null>(null)
 
   // People default to the access they had on the most recent mission; everyone else can watch.
   const [people, setPeople] = useState<Record<string, Access>>(() => {
@@ -106,10 +110,19 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
 
   const start = async () => {
     if (!goal.trim() || !repo) return
+    let place: MissionPlace
+    try {
+      place = await placeMission(client, onHost, repo)
+    } catch (e) {
+      setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
+      return
+    }
+    setPlaceError(null)
     const id = await createMission(client, {
       goal: goal.trim(),
       mode,
-      repoId: repo.id,
+      repoId: place.repoId,
+      nodeId: place.nodeId,
       baseBranch: repo.defaultBranch,
       branch: branch || undefined,
       agents: team.map(({ agentId, role, enabled, agentTypeId }) => ({
@@ -120,6 +133,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
       })),
       people: Object.entries(people).map(([personId, access]) => ({ personId, access })),
     })
+    if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
     ui.setLastMissionId(id)
     void navigate({ to: '/missions/$missionId', params: { missionId: id } })
   }
@@ -328,6 +342,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
           ) : null}
         </section>
 
+        {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-6">
           <Button className="px-6" onClick={start} disabled={!goal.trim() || !team.some((t) => t.enabled)}>
             Start mission →

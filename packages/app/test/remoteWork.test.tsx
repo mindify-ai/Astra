@@ -142,6 +142,89 @@ describe('working on a connected host', () => {
   })
 })
 
+describe('starting a mission while working on a host', () => {
+  const startFromHome = async (ssh: MockSshHost) => {
+    const client = new MockClient({ seed, latency: 0 })
+    const submit = vi.spyOn(client, 'submit')
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/' }}
+        host={{ files: localFiles(), ssh }}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.type(await screen.findByRole('textbox', { name: 'Goal' }), 'Fix the flaky test')
+    return { client, submit, user }
+  }
+  const started = (client: MockClient) => {
+    const s = client.getState()
+    return Object.values(s.missions).find((m) => m.goal === 'Fix the flaky test')
+  }
+  /** The node the `startMission` command went to, among the ops the app submitted. */
+  const startCommandNode = (calls: Parameters<MockClient['submit']>[]) =>
+    calls
+      .flatMap(([bodies]) => bodies)
+      .flatMap((b) => (b.type === 'command' && b.command.type === 'startMission' ? [b.node] : []))[0]
+
+  it('runs on the host, in the folder the editor has open there', async () => {
+    const ssh = new MockSshHost()
+    await ssh.connect('build-box')
+    const hostNode = (await ssh.hosts()).find((h) => h.alias === 'build-box')?.nodeId
+    const { client, submit, user } = await startFromHome(ssh)
+
+    const where = await screen.findByRole('status', { name: 'Where the mission runs' })
+    expect(within(where).getByText('SSH build-box')).toBeTruthy()
+    await waitFor(() => expect(within(where).getByText('/home/dev')).toBeTruthy())
+
+    await user.click(screen.getByRole('button', { name: /Start mission/ }))
+    await waitFor(() => expect(started(client)).toBeTruthy())
+    const mission = started(client)
+    const repo = mission ? client.getState().repositories[mission.repoId] : undefined
+    expect(repo).toMatchObject({ path: '/home/dev', name: 'dev on build-box', defaultBranch: 'main' })
+    expect(mission?.nodeId).toBe(hostNode)
+    expect(startCommandNode(submit.mock.calls)).toBe(hostNode)
+  })
+
+  it('reuses the host’s repository for the next mission there', async () => {
+    const ssh = new MockSshHost()
+    await ssh.connect('codespace:fuzzy-train-4j7q9w')
+    const { client, user } = await startFromHome(ssh)
+    const where = await screen.findByRole('status', { name: 'Where the mission runs' })
+    expect(within(where).getByText('CODESPACE fuzzy-train-4j7q9w')).toBeTruthy()
+    // The codespace's folder (an earlier test in this file may have picked another one there).
+    await waitFor(() => expect(within(where).queryByText('Finding the folder')).toBeNull())
+    const folder = within(where).getByText(/^\/workspaces\/astra/).textContent
+    const before = Object.keys(client.getState().repositories).length
+
+    await user.click(screen.getByRole('button', { name: /Start mission/ }))
+    await waitFor(() => expect(started(client)).toBeTruthy())
+    await user.click(screen.getByRole('link', { name: 'NEW MISSION' }))
+    await user.type(await screen.findByRole('textbox', { name: 'Goal' }), 'Second goal')
+    await user.click(screen.getByRole('button', { name: /Start mission/ }))
+    await waitFor(() =>
+      expect(Object.values(client.getState().missions).some((m) => m.goal === 'Second goal')).toBe(true),
+    )
+
+    const repos = Object.values(client.getState().repositories)
+    expect(repos).toHaveLength(before + 1)
+    const there = repos.filter((r) => r.path === folder)
+    expect(there).toHaveLength(1)
+    const missions = Object.values(client.getState().missions).filter((m) => m.repoId === there[0]?.id)
+    expect(missions).toHaveLength(2)
+  })
+
+  it('runs on this computer when nothing is connected', async () => {
+    const { client, submit, user } = await startFromHome(new MockSshHost())
+    expect(screen.queryByRole('status', { name: 'Where the mission runs' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Start mission/ }))
+    await waitFor(() => expect(started(client)).toBeTruthy())
+    expect(started(client)?.repoId).toBe('r-gateway')
+    expect(startCommandNode(submit.mock.calls)).not.toMatch(/^n-ssh-/)
+  })
+})
+
 describe('refreshing the editor', () => {
   it('lists folders and reads unedited open files again', async () => {
     const files = memoryFiles({ 'README.md': '# one', 'src/main.ts': 'const a = 1' })
