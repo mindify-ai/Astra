@@ -379,8 +379,9 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
   `astraBilling=success` or `astraBilling=cancelled`. Checkout tags the session and the subscription with the
   person (`client_reference_id`, `metadata.astra_person`) and reuses their Stripe customer when there is one.
 - **One page per plan.** Checkout uses the chosen level's own price, tags the session and the subscription with the
-  level (`metadata.astra_level`), and writes "Astra Member Pro, US$20 a month. …" above the pay button
-  (`custom_text.submit`), so the page names the plan whatever the Stripe product is called. A paying member who
+  level (`metadata.astra_level`), and writes "Astra Member Pro · $20 a month (USD). …" above the pay button
+  (`custom_text.submit`). Plans are named and priced alike in the apps, on that page and in Stripe (product name,
+  price nickname and lookup key): `fixtures/member-plans.json`, which both test suites read. A paying member who
   picks another plan in Settings gets the portal with `flow_data.type: subscription_update_confirm` for their
   subscription's membership item and that level's price, coming back to `returnUrl` afterwards: Stripe's page
   shows the new price and what changes on the next invoice. Already on that level, or when Stripe refuses the

@@ -84,6 +84,16 @@ export const MEMBER_LEVELS: readonly MemberLevel[] = [
 export const memberLevel = (level: PlanLevel): MemberLevel =>
   MEMBER_LEVELS.find((l) => l.level === level) ?? (MEMBER_LEVELS[0] as MemberLevel)
 
+/**
+ * A plan's full name, "Astra Member Pro": the same on Stripe's checkout page, invoices and billing portal
+ * (`fixtures/member-plans.json`).
+ */
+export const planName = (level: PlanLevel): string => `${ASTRA_MEMBER.name} ${memberLevel(level).name}`
+
+/** A plan's price as Stripe charges it, "$20 a month (USD)" (`fixtures/member-plans.json`). */
+export const planPrice = (level: PlanLevel): string =>
+  `${memberLevel(level).price} a ${ASTRA_MEMBER.interval} (${ASTRA_MEMBER.currency})`
+
 /** The membership a plan is, if it is one: plans from before levels are Sync. */
 export const planLevel = (plan: Plan | null | undefined): PlanLevel | null =>
   plan?.tier === 'pro' ? (plan.level ?? 'sync') : null

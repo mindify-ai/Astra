@@ -75,6 +75,16 @@ pub fn level_name(level: PlanLevel) -> &'static str {
     }
 }
 
+/// A plan's full name, "Astra Member Pro": the Stripe product's name and the apps' (`fixtures/member-plans.json`).
+pub fn plan_name(level: PlanLevel) -> String {
+    format!("Astra Member {}", level_name(level))
+}
+
+/// A plan's price as the apps show it, "$20 a month (USD)" (`fixtures/member-plans.json`).
+pub fn plan_price(level: PlanLevel) -> String {
+    format!("${} a month (USD)", level_cents(level) / 100)
+}
+
 /// What a membership costs, in US cents a month. The apps show these prices (`packages/client/src/billing.ts`),
 /// so the relay sells a level only when its Stripe price is exactly this ([`check_price`]).
 pub fn level_cents(level: PlanLevel) -> i64 {
@@ -162,8 +172,26 @@ pub async fn price_ok(state: &AppState, level: PlanLevel, price: &str) -> bool {
     if let Some(ok) = state.prices.fresh(price) {
         return ok;
     }
-    match stripe_get(state, &format!("/v1/prices/{price}"), &[]).await {
+    match stripe_get(
+        state,
+        &format!("/v1/prices/{price}"),
+        &[("expand[]", "product")],
+    )
+    .await
+    {
         Ok(v) => {
+            // A product named otherwise still sells, but the checkout page and invoices would not match the apps.
+            if let Some(name) = v["product"]["name"].as_str()
+                && name != plan_name(level)
+            {
+                tracing::warn!(
+                    price,
+                    "the Stripe product for Astra Member {} is named {name:?}; name it {:?} so Checkout, invoices \
+                     and the apps agree",
+                    level_name(level),
+                    plan_name(level)
+                );
+            }
             let result = check_price(level, &v);
             if let Err(e) = &result {
                 tracing::error!(
@@ -889,9 +917,9 @@ pub async fn checkout(
         (
             "custom_text[submit][message]",
             format!(
-                "Astra Member {}, US${} a month. Change plan or cancel any time in Astra's Settings.",
-                level_name(level),
-                level_cents(level) / 100
+                "{} · {}. Change plan or cancel any time in Astra's Settings.",
+                plan_name(level),
+                plan_price(level)
             ),
         ),
     ];
@@ -1629,6 +1657,28 @@ mod tests {
         one_off["type"] = json!("one_time");
         one_off["recurring"] = Value::Null;
         assert!(check_price(PlanLevel::Sync, &one_off).is_err());
+    }
+
+    #[test]
+    fn plans_are_named_and_priced_as_in_the_apps_and_stripe() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/member-plans.json"
+        );
+        let fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        let plans = fixture["plans"].as_array().expect("plans");
+        assert_eq!(plans.len(), LEVELS.len());
+        for (plan, level) in plans.iter().zip(LEVELS) {
+            assert_eq!(plan["level"], level_str(level));
+            assert_eq!(plan["name"], plan_name(level));
+            assert_eq!(plan["usd"].as_i64(), Some(level_cents(level) / 100));
+            assert_eq!(plan["price"], plan_price(level));
+            assert_eq!(
+                plan["stripeNickname"],
+                format!("{} · {}", plan_name(level), plan_price(level))
+            );
+        }
     }
 
     #[test]

@@ -24,9 +24,11 @@ now.
   Clerk account that signed in with GitHub to that person's earlier GitHub sign-in. The desktop app signs in
   through the web app (`ASTRA_WEB_URL`, default the first `ASTRA_ALLOWED_ORIGINS` entry).
 - **Astra Member (Stripe: Sync US$10, Pro US$20, Max US$100 a month).** Syncing through the sync server, remote access and monitoring, in every level: with these set, the relay refuses to sync for anyone who is not a member (signing in and billing stay open). In Stripe, create recurring
-  monthly USD prices of exactly $10, $20 and $100 (one product per plan, named Astra Member Sync, Pro and Max,
-  reads best on the checkout page and invoices; the relay refuses a level whose Stripe price is another amount,
-  currency or interval, or archived, and logs why) and a webhook endpoint at `https://<relay>/v1/billing/webhook` for
+  monthly USD prices of exactly $10, $20 and $100, one product per plan, named as the apps name them:
+  **Astra Member Sync**, **Astra Member Pro** and **Astra Member Max**, with the price nicknames
+  `Astra Member Pro · $20 a month (USD)` and lookup keys `astra_member_pro_monthly` (and so on;
+  `fixtures/member-plans.json` lists all three). The relay refuses a level whose Stripe price is another amount,
+  currency or interval, or archived, and warns when the product is named otherwise. Add a webhook endpoint at `https://<relay>/v1/billing/webhook` for
   `checkout.session.completed` and `customer.subscription.*`. Start the relay with `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` (that endpoint's own `whsec_…`; another endpoint's fails as `badSignature`) and `STRIPE_PRO_PRICE_ID` (the $10 Sync price; the variable keeps
   its old name), plus `STRIPE_MEMBER_PRO_PRICE_ID` (the $20 Pro price) and `STRIPE_MEMBER_MAX_PRICE_ID` (the $100

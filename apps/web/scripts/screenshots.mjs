@@ -103,7 +103,7 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page.screenshot({ path: `${out}/desktop-${platform}-22-first-signed-in.png`, fullPage: true })
   // The trial in Settings: days left, and the three plans to keep after it.
   await page.goto(`${base}/settings?firstrun=in&platform=${platform}&instant#membership`)
-  await page.getByText('Pro trial').waitFor()
+  await page.getByText('Astra Member Pro trial').waitFor()
   await page.locator('#membership').scrollIntoViewIfNeeded()
   await page
     .locator('#membership')

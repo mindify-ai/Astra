@@ -3663,8 +3663,16 @@ async fn each_plan_checks_out_at_its_own_stripe_price() {
 
     // Sync and Pro each get their own page, naming the plan and its price.
     for (level, price, words) in [
-        ("sync", "price_sync", "Astra+Member+Sync%2C+US%2410+a+month"),
-        ("pro", "price_pro20", "Astra+Member+Pro%2C+US%2420+a+month"),
+        (
+            "sync",
+            "price_sync",
+            "Astra+Member+Sync+%C2%B7+%2410+a+month+%28USD%29",
+        ),
+        (
+            "pro",
+            "price_pro20",
+            "Astra+Member+Pro+%C2%B7+%2420+a+month+%28USD%29",
+        ),
     ] {
         let page = format!("https://checkout.stripe.com/c/pay/cs_{level}");
         Mock::given(method("POST"))

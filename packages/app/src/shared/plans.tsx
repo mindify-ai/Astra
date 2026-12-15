@@ -8,6 +8,8 @@ import {
   MEMBER_LEVELS,
   type MemberLevel,
   type PlanLevel,
+  planName,
+  planPrice,
 } from '@astra/client'
 import { Badge, Button, Card, cx, Spec, Status } from '@astra/ui'
 
@@ -71,7 +73,7 @@ export function PlanCards({
           <li key={level.level} className="flex">
             <Card
               emphasis={mine || (!current && trialPlan) ? 'strong' : 'default'}
-              aria-label={`${level.name}, ${level.price} a month`}
+              aria-label={`${planName(level.level)}, ${planPrice(level.level)}`}
               className="w-full gap-3"
             >
               <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">

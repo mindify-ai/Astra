@@ -131,9 +131,9 @@ describe('first launch', () => {
     expect(screen.getByRole('link', { name: 'Log in' }).getAttribute('href')).toMatch(/\/signin$/)
     expect(screen.getByText(/Your first 7 days of Pro are free, with no card/)).toBeTruthy()
     const plans = screen.getByRole('list', { name: 'Astra Member plans' })
-    expect(within(plans).getByLabelText('Sync, $10 a month')).toBeTruthy()
-    expect(within(plans).getByLabelText('Pro, $20 a month')).toBeTruthy()
-    expect(within(plans).getByLabelText('Max, $100 a month')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Sync, $10 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Pro, $20 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Max, $100 a month (USD)')).toBeTruthy()
     expect(within(plans).getByText('Free for 7 days')).toBeTruthy()
     // Before signing in the cards only describe the plans.
     expect(within(plans).queryByRole('button')).toBeNull()

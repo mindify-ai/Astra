@@ -12,6 +12,8 @@ import {
   onTrial,
   type PlanLevel,
   planLevel,
+  planName,
+  planPrice,
   trialDaysLeft,
   type WorkspaceSummary,
 } from '@astra/client'
@@ -404,15 +406,13 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
             k: 'Plan',
             v: current ? (
               <Status tone="success">
-                {trial ? `${current.name} trial` : `${ASTRA_MEMBER.name} · ${current.name}`}
+                {trial ? `${planName(current.level)} trial` : planName(current.level)}
               </Status>
             ) : (
               <Status tone="idle">Free</Status>
             ),
           },
-          ...(current && !trial
-            ? [{ k: 'Price', v: `${current.price} a month (${ASTRA_MEMBER.currency})` }]
-            : []),
+          ...(current && !trial ? [{ k: 'Price', v: planPrice(current.level) }] : []),
           ...(trial && plan?.trialEndsAt ? [{ k: 'Trial ends', v: day(plan.trialEndsAt) }] : []),
           ...(paying && plan?.renewsAt
             ? [{ k: plan.cancelAtPeriodEnd ? 'Ends' : 'Renews', v: day(plan.renewsAt) }]

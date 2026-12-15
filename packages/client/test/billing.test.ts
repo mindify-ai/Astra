@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import memberPlans from '../../../fixtures/member-plans.json'
 import {
   BillingError,
   billingBeginUrl,
@@ -17,6 +18,8 @@ import {
   pendingBilling,
   pendingBillingLevel,
   planLevel,
+  planName,
+  planPrice,
   RelayBilling,
   savePendingBilling,
   starterSeed,
@@ -208,6 +211,17 @@ describe('membership levels', () => {
     ...over,
   })
   const now = Date.parse('2026-12-14T12:00:00Z')
+
+  it('names and prices each plan as the relay and Stripe do (fixtures/member-plans.json)', () => {
+    expect(memberPlans.plans.map((p) => p.level)).toEqual(MEMBER_LEVELS.map((l) => l.level))
+    for (const p of memberPlans.plans) {
+      const level = p.level as Plan['level'] & string
+      expect(planName(level)).toBe(p.name)
+      expect(planPrice(level)).toBe(p.price)
+      expect(MEMBER_LEVELS.find((l) => l.level === level)?.usd).toBe(p.usd)
+      expect(`${planName(level)} · ${planPrice(level)}`).toBe(p.stripeNickname)
+    }
+  })
 
   it('sells Sync, Pro and Max for $10, $20 and $100, each with more credit', () => {
     expect(MEMBER_LEVELS.map((l) => [l.level, l.usd])).toEqual([

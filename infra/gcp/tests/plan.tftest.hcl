@@ -527,6 +527,8 @@ run "goastra_deployment" {
     web_domain                     = ""
     sync_domain                    = ""
     stripe_pro_price_id            = "price_1UjBcNJhtf8ntAD8kI3jiBiC"
+    stripe_member_pro_price_id     = "price_1UmmUdJhtf8ntAD8MGlMf6A7"
+    stripe_member_max_price_id     = "price_1UmmUjJhtf8ntAD8GFtcBWcu"
     stripe_portal_configuration_id = "bpc_1UjBcaJhtf8ntAD8dvQJCR2W"
     stripe_secret_key              = "not-a-real-secret"
     stripe_webhook_secret          = "not-a-real-secret-either"
@@ -547,6 +549,10 @@ run "goastra_deployment" {
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if contains(["STRIPE_PRO_PRICE_ID", "STRIPE_PORTAL_CONFIGURATION_ID"], e.name)]) == 2
     error_message = "The relay gets the price and the portal configuration."
+  }
+  assert {
+    condition     = output.member_setup.member_levels_sold == tolist(["sync", "pro", "max"])
+    error_message = "goastra.cloud.run sells Sync, Pro and Max."
   }
   assert {
     condition     = google_cloud_run_v2_service.relay.name == "astra-cloud-service" && google_cloud_run_v2_service.relay.ingress == "INGRESS_TRAFFIC_ALL"

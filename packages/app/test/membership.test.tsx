@@ -55,9 +55,9 @@ describe('Astra Member in Settings', () => {
     const section = await screen.findByRole('region', { name: 'Astra Member' })
     expect(within(section).getByText('Free')).toBeTruthy()
     const plans = within(section).getByRole('list', { name: 'Astra Member plans' })
-    expect(within(plans).getByLabelText('Sync, $10 a month')).toBeTruthy()
-    expect(within(plans).getByLabelText('Pro, $20 a month')).toBeTruthy()
-    expect(within(plans).getByLabelText('Max, $100 a month')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Sync, $10 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Pro, $20 a month (USD)')).toBeTruthy()
+    expect(within(plans).getByLabelText('Astra Member Max, $100 a month (USD)')).toBeTruthy()
     expect(within(section).getByText(/Every plan syncs your workspace/)).toBeTruthy()
     expect(within(section).getByText(/Have a promotion code\? Add it on Stripe’s checkout page/)).toBeTruthy()
     // No credit on this sync server: the plans say nothing about it.
@@ -87,7 +87,7 @@ describe('Astra Member in Settings', () => {
       b,
     )
     const section = await screen.findByRole('region', { name: 'Astra Member' })
-    expect(within(section).getByText('Pro trial')).toBeTruthy()
+    expect(within(section).getByText('Astra Member Pro trial')).toBeTruthy()
     expect(within(section).getByText('Trial ends')).toBeTruthy()
     expect(within(section).getByText(/free trial of Pro: 3 days left, no card on file/)).toBeTruthy()
     expect(within(section).getByText('On your trial')).toBeTruthy()
