@@ -254,6 +254,8 @@ version = "0.2.8"
 dependencies = [
  "astra-node",
  "async-trait",
+ "base64 0.23.1",
+ "getrandom 0.4.3",
  "hex",
  "serde",
  "serde_json",
@@ -261,6 +263,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "which",
 ]
 
 [[package]]
