@@ -1,25 +1,21 @@
 /**
- * Cloud GPUs as runner nodes (the desktop app). You rent a GPU machine from Lambda, Google Cloud or Glows.AI,
+ * Cloud GPUs as runner nodes (the desktop app). You rent a GPU machine from Lambda or Glows.AI,
  * and once it is running Astra connects to it over SSH like any other remote host, so agents can train on it.
  *
  * The Rust shell talks to the providers. Lambda and Glows.AI keys are kept in this machine's keychain,
- * write-only: you can ask whether one is saved, never read it back. Google Cloud goes through your own `gcloud`
- * command and its sign-in, so Astra holds no Google credential. Nothing here is an op: keys, offers and
+ * write-only: you can ask whether one is saved, never read it back. Nothing here is an op: keys, offers and
  * instances never reach the relay or another device.
  */
 
-export type GpuProvider = 'lambda' | 'gcp' | 'glows'
+export type GpuProvider = 'lambda' | 'glows'
 
-/** Providers that sign in with a key typed into Astra (Google Cloud uses `gcloud` instead). */
-export type GpuKeyProvider = Exclude<GpuProvider, 'gcp'>
-
-export const GPU_PROVIDERS: readonly GpuProvider[] = ['lambda', 'gcp', 'glows']
+export const GPU_PROVIDERS: readonly GpuProvider[] = ['lambda', 'glows']
 
 export interface GpuProviderInfo {
   name: string
-  /** What the key is called on the provider's site; null when the provider uses a command-line sign-in. */
-  keyLabel: string | null
-  /** Where you create that key (or install the command line tool). */
+  /** What the key is called on the provider's site. */
+  keyLabel: string
+  /** Where you create that key. */
   keyUrl: string
   /** One line on what Astra needs from you. */
   setup: string
@@ -50,18 +46,6 @@ export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
     docsUrl: null,
     accessDocsUrl: null,
   },
-  gcp: {
-    name: 'Google Cloud',
-    keyLabel: null,
-    keyUrl: 'https://cloud.google.com/sdk/docs/install',
-    setup:
-      'Astra runs your own gcloud command. Install it, then run gcloud auth login and gcloud config set project.',
-    kinds: ['gpu'],
-    images: false,
-    startup: false,
-    docsUrl: null,
-    accessDocsUrl: null,
-  },
   glows: {
     name: 'Glows.AI',
     keyLabel: 'Glows.AI SDK token',
@@ -76,11 +60,8 @@ export const gpuProviderInfo: Record<GpuProvider, GpuProviderInfo> = {
   },
 }
 
-/**
- * Whether Astra can use a provider now. `needsKey`: no key is saved. `needsCli`: the provider's command line
- * tool is missing or not signed in (Google Cloud).
- */
-export type GpuProviderState = 'ready' | 'needsKey' | 'needsCli'
+/** Whether Astra can use a provider now. `needsKey`: no key is saved. */
+export type GpuProviderState = 'ready' | 'needsKey'
 
 export interface GpuProviderStatus {
   provider: GpuProvider
@@ -90,7 +71,7 @@ export interface GpuProviderStatus {
 }
 
 export interface GpuRegion {
-  /** What a launch is given (a region code, or a zone on Google Cloud). */
+  /** What a launch is given: a region code. */
   id: string
   /** How it reads; the id when the provider gives no description. */
   name: string
@@ -110,7 +91,7 @@ export const gpuMachineKindLabel: Record<GpuMachineKind, string> = {
   cpu: 'CPU only',
 }
 
-/** How a machine runs. Lambda and Google Cloud rent virtual machines; Glows.AI both. */
+/** How a machine runs. Lambda rents virtual machines; Glows.AI both. */
 export type GpuRuntime = 'container' | 'vm'
 
 /** More CPU, memory or disk on top of a machine, for a price. */
@@ -135,9 +116,9 @@ export interface GpuOffer {
   gpuCount: number
   vcpus: number
   memoryGib: number
-  /** Null when the provider does not say (Google Cloud: you choose the disk). */
+  /** Null when the provider does not say. */
   storageGib: number | null
-  /** One unit's cheapest price where it can be launched now, in US cents an hour; null when the provider's API gives no price (Google Cloud). */
+  /** One unit's cheapest price where it can be launched now, in US cents an hour; null when the provider's API gives no price. */
   priceCentsPerHour: number | null
   /** The image the machine boots, when the offer is tied to one (Glows.AI); null otherwise. */
   image: string | null
@@ -275,7 +256,7 @@ export interface GpuHost {
   /** Every provider, with whether Astra can use it now. */
   providers(): Promise<GpuProviderStatus[]>
   /** Saves a provider's key in this machine's keychain; an empty key forgets it. */
-  setKey(provider: GpuKeyProvider, key: string): Promise<void>
+  setKey(provider: GpuProvider, key: string): Promise<void>
   /** What the provider rents now, cheapest first. Rejects with the provider's message. */
   offers(provider: GpuProvider, query?: GpuOfferQuery): Promise<GpuOffer[]>
   /** Images and snapshots a machine can boot: yours first. Empty where the provider picks the image. */
@@ -536,7 +517,7 @@ export const tauriGpu: GpuHost = (() => {
 /** A region the provider says nothing more about than its name. */
 const at = (id: string, name = id): GpuRegion => ({ id, name, priceCentsPerHour: null, availableUnits: null })
 
-/** A fixed-size virtual machine (Lambda, Google Cloud). */
+/** A fixed-size virtual machine (Lambda). */
 const fixed = (o: Omit<GpuOffer, 'kind' | 'runtimes' | 'maxUnits' | 'extras'>): GpuOffer => ({
   ...o,
   kind: 'gpu',
@@ -587,18 +568,6 @@ const demoOffers: GpuOffer[] = [
     priceCentsPerHour: 2392,
     image: null,
     regions: [],
-  }),
-  fixed({
-    provider: 'gcp',
-    id: 'g2-standard-8',
-    gpu: 'NVIDIA L4',
-    gpuCount: 1,
-    vcpus: 8,
-    memoryGib: 32,
-    storageGib: null,
-    priceCentsPerHour: null,
-    image: null,
-    regions: [at('us-central1-a'), at('asia-east1-a')],
   }),
   {
     provider: 'glows',
@@ -721,8 +690,7 @@ const demoImages: GpuImage[] = [
 ]
 
 /**
- * Cloud GPUs for tests and the demo. Lambda starts ready, Google Cloud has no `gcloud`, and Glows.AI has no
- * key. A launched machine is `starting`, and `running` the next time `instances` is asked; a terminated one is
+ * Cloud GPUs for tests and the demo. Lambda starts ready and Glows.AI has no key. A launched machine is `starting`, and `running` the next time `instances` is asked; a terminated one is
  * `stopping`, then gone. An offer whose id starts with `fail` cannot be launched. Glows.AI lists the same
  * machines whatever image is chosen, and filters them by kind.
  */
@@ -750,16 +718,14 @@ export class MockGpuHost implements GpuHost {
   }
 
   async providers(): Promise<GpuProviderStatus[]> {
-    return GPU_PROVIDERS.map((provider) => {
-      if (this.ready.has(provider))
-        return { provider, state: 'ready', detail: provider === 'gcp' ? 'demo-project' : null }
-      return provider === 'gcp'
-        ? { provider, state: 'needsCli', detail: 'gcloud is not installed on this machine.' }
-        : { provider, state: 'needsKey', detail: null }
-    })
+    return GPU_PROVIDERS.map((provider) => ({
+      provider,
+      state: this.ready.has(provider) ? 'ready' : 'needsKey',
+      detail: null,
+    }))
   }
 
-  async setKey(provider: GpuKeyProvider, key: string) {
+  async setKey(provider: GpuProvider, key: string) {
     this.calls.push(`key ${provider} ${key.trim() ? 'set' : 'cleared'}`)
     if (key.trim()) this.ready.add(provider)
     else this.ready.delete(provider)

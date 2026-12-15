@@ -91,16 +91,14 @@ as it does through the relay, with its own IndexedDB cache per computer, so it k
 sends what you did when the computer answers again. The browser's key and pins live in IndexedDB and go when
 you sign out. A browser trusts the site that serves the web app; the native apps do not have to.
 
-**Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda, Google Cloud or
-Glows.AI and turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
+**Cloud GPUs.** The _GPU compute_ screen (`/gpu`, desktop app) rents a GPU machine from Lambda or Glows.AI and
+turns it into a runner node, with no change to the protocol: a rented machine is an SSH host.
 
 - **Rent.** `crates/astra-gpu` lists what each provider rents (GPU, memory, regions with capacity, price an hour
   where the provider gives one) and launches a machine with your SSH public key on it (`~/.ssh/id_ed25519.pub`,
-  then `id_ecdsa.pub`, `id_rsa.pub`). Lambda and Glows.AI are their REST APIs. Google Cloud is your own `gcloud`
-  command with its sign-in and project: Astra makes a Deep Learning VM from a short table of one-GPU shapes and
-  labels it `astra=gpu`; the list shows only machines with that label and Astra deletes no other.
+  then `id_ecdsa.pub`, `id_rsa.pub`), through each provider's REST API.
 - **Choose in detail.** The catalogue can be searched, filtered by region, accelerator count and capacity, and
-  sorted by price, count or memory. Lambda and Google Cloud rent fixed virtual machines. Glows.AI also lets you
+  sorted by price, count or memory. Lambda rents fixed virtual machines. Glows.AI also lets you
   pick the machine kind (GPU, vGPU, NPU or CPU only), the image it boots (one Glows.AI provides, one you add by
   its registry link, or a snapshot of an earlier machine), how many units of a class, extra CPU, memory or disk,
   container or virtual machine, and a start command, environment variables and HTTP ports to expose. Prices are
@@ -133,7 +131,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 - **Keys.** A Lambda API key and a Glows.AI SDK token are typed once and kept in this machine's keychain. The
   webview can save or forget one and learn whether one is saved; no command returns a key, a key is sent only to
   its provider's fixed HTTPS address with redirects off, and nothing about GPUs is an op, so none of it reaches
-  the relay or another device. There is no Google credential in Astra at all. Glows.AI also sets a password on
+  the relay or another device. Glows.AI also sets a password on
   each machine; Astra never reads it, and instead asks for port 22 with your SSH public key on it (keys on your
   Glows.AI account work too).
 
@@ -190,7 +188,7 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts as runner nodes: starts `astrad` over the system `ssh` and keeps it connected (desktop app).        |
-| `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda, Glows.AI, Google Cloud through `gcloud` (desktop app).    |
+| `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda and Glows.AI (desktop app).                                |
 | `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
 | `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
 | `fixtures/`             | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |

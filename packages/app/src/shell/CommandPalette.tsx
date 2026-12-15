@@ -240,7 +240,7 @@ export function CommandPalette() {
         id: 'gpu',
         group: 'Go to',
         label: 'GPU compute',
-        keywords: 'rent cloud machine lambda google gcp glows train attach instance',
+        keywords: 'rent cloud machine lambda glows train attach instance',
         run: go('/gpu'),
       },
       {

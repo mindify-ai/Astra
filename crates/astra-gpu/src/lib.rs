@@ -1,10 +1,9 @@
-//! Cloud GPU machines as runner nodes: rent one from Lambda, Glows.AI or Google Cloud, and once it is running
+//! Cloud GPU machines as runner nodes: rent one from Lambda or Glows.AI, and once it is running
 //! the desktop app connects to it over SSH like any other remote host (`astra-remote`).
 //!
 //! - [`Lambda`] and [`Glows`] talk to the provider's REST API with a key the caller passes in. This crate
 //!   never reads a keychain, and a key only ever goes into the `Authorization` header: never into a log line
 //!   or an error. Requests go to the provider's own address, and a redirect is never followed.
-//! - [`Gcloud`] runs your own `gcloud` command with its sign-in, so Astra holds no Google credential.
 //!
 //! The types here serialize to the JSON the webview reads (`packages/client/src/gpu.ts`): camelCase keys,
 //! and a value the provider does not give is `null`, never left out.
@@ -13,12 +12,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-mod gcloud;
 mod glows;
 mod http;
 mod lambda;
 
-pub use gcloud::{Cli, Gcloud, SystemGcloud};
 pub use glows::Glows;
 pub use lambda::Lambda;
 
@@ -26,9 +23,6 @@ pub use lambda::Lambda;
 pub enum GpuError {
     #[error("{} needs a key before Astra can use it.", .0.name())]
     NeedsKey(Provider),
-    /// The provider's command line tool is missing or not signed in; the text says what to run.
-    #[error("{0}")]
-    NeedsCli(String),
     #[error("{0}")]
     Invalid(String),
     /// The provider's own message, for people.
@@ -48,7 +42,6 @@ pub type Result<T, E = GpuError> = std::result::Result<T, E>;
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Lambda,
-    Gcp,
     Glows,
 }
 
@@ -57,7 +50,6 @@ impl Provider {
     pub fn name(self) -> &'static str {
         match self {
             Provider::Lambda => "Lambda",
-            Provider::Gcp => "Google Cloud",
             Provider::Glows => "Glows.AI",
         }
     }
@@ -69,8 +61,6 @@ pub enum ProviderState {
     Ready,
     /// No key is saved.
     NeedsKey,
-    /// The command line tool is missing or not signed in (Google Cloud).
-    NeedsCli,
 }
 
 /// Whether Astra can use a provider now (`GpuProviderStatus`).
@@ -102,7 +92,7 @@ impl ProviderStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Region {
-    /// What a launch is given: a region code, or a zone on Google Cloud.
+    /// What a launch is given: a region code.
     pub id: String,
     /// How it reads; the id when the provider gives no description.
     pub name: String,
@@ -139,7 +129,7 @@ pub enum MachineKind {
     Cpu,
 }
 
-/// How a machine runs (`GpuRuntime`): Lambda and Google Cloud rent virtual machines, Glows.AI both.
+/// How a machine runs (`GpuRuntime`): Lambda rents virtual machines, Glows.AI both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Runtime {
@@ -284,7 +274,7 @@ impl Launch {
         }
     }
 
-    /// Whether it asks for anything a fixed-size virtual machine cannot do (Lambda, Google Cloud).
+    /// Whether it asks for anything a fixed-size virtual machine cannot do (Lambda).
     fn has_options(&self) -> bool {
         self.source.is_some()
             || self.units > 1
@@ -460,7 +450,7 @@ pub fn create_key(home: &Path) -> Result<(PathBuf, String)> {
 }
 
 /// The key type and base64 body of an OpenSSH public key line, without its trailing comment. Neither part can
-/// hold a space, a comma or a line break, so they are safe to put in a request or a `gcloud` argument.
+/// hold a space, a comma or a line break, so they are safe to put in a request.
 pub(crate) fn key_parts(public_key: &str) -> Result<(&str, &str)> {
     let bad = || GpuError::Invalid("That is not an SSH public key.".into());
     let key = public_key.trim();
@@ -597,11 +587,6 @@ pub(crate) fn destination(user: &str, host: &str, port: Option<u16>) -> Option<S
     })
 }
 
-/// The last `/` segment: Google Cloud names zones and machine types by URL.
-pub(crate) fn last_segment(s: &str) -> &str {
-    s.trim_end_matches('/').rsplit('/').next().unwrap_or(s)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,17 +620,17 @@ mod tests {
     #[test]
     fn an_offer_is_the_json_the_client_reads() {
         let offer = Offer {
-            provider: Provider::Gcp,
-            id: "g2-standard-8".into(),
+            provider: Provider::Lambda,
+            id: "gpu_1x_a10".into(),
             kind: MachineKind::Gpu,
-            gpu: "NVIDIA L4".into(),
+            gpu: "A10 (24 GB PCIe)".into(),
             gpu_count: 1,
-            vcpus: 8,
-            memory_gib: 32,
+            vcpus: 30,
+            memory_gib: 200,
             storage_gib: None,
             price_cents_per_hour: None,
             image: None,
-            regions: vec![Region::named("us-central1-a", "us-central1-a")],
+            regions: vec![Region::named("us-west-1", "California, USA")],
             runtimes: vec![Runtime::Vm],
             max_units: 1,
             extras: Vec::new(),
@@ -653,19 +638,19 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&offer).unwrap(),
             json!({
-                "provider": "gcp",
-                "id": "g2-standard-8",
+                "provider": "lambda",
+                "id": "gpu_1x_a10",
                 "kind": "gpu",
-                "gpu": "NVIDIA L4",
+                "gpu": "A10 (24 GB PCIe)",
                 "gpuCount": 1,
-                "vcpus": 8,
-                "memoryGib": 32,
+                "vcpus": 30,
+                "memoryGib": 200,
                 "storageGib": null,
                 "priceCentsPerHour": null,
                 "image": null,
                 "regions": [{
-                    "id": "us-central1-a",
-                    "name": "us-central1-a",
+                    "id": "us-west-1",
+                    "name": "California, USA",
                     "priceCentsPerHour": null,
                     "availableUnits": null,
                 }],
@@ -739,17 +724,11 @@ mod tests {
             serde_json::to_value([
                 ProviderStatus::keyed(Provider::Lambda, true),
                 ProviderStatus::keyed(Provider::Glows, false),
-                ProviderStatus {
-                    provider: Provider::Gcp,
-                    state: ProviderState::NeedsCli,
-                    detail: Some("gcloud is not installed on this machine.".into()),
-                },
             ])
             .unwrap(),
             json!([
                 { "provider": "lambda", "state": "ready", "detail": null },
                 { "provider": "glows", "state": "needsKey", "detail": null },
-                { "provider": "gcp", "state": "needsCli", "detail": "gcloud is not installed on this machine." },
             ])
         );
     }

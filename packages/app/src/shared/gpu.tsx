@@ -7,7 +7,6 @@ import {
   type GpuImage,
   type GpuInstance,
   type GpuInstanceState,
-  type GpuKeyProvider,
   type GpuLaunch,
   type GpuOffer,
   type GpuOfferQuery,
@@ -40,7 +39,6 @@ export const gpuStateLabel: Record<GpuInstanceState, { tone: Tone; label: string
 export const gpuProviderStateLabel: Record<GpuProviderState, { tone: Tone; label: string }> = {
   ready: { tone: 'success', label: 'Ready' },
   needsKey: { tone: 'idle', label: 'No key' },
-  needsCli: { tone: 'needsYou', label: 'Needs gcloud' },
 }
 
 export type Load<T> =
@@ -71,7 +69,7 @@ export interface GpuApi {
   /** Deletes an image you added. Rejects with the provider's message. */
   removeImage: (provider: GpuProvider, id: string) => Promise<void>
   /** Saves (or, with an empty key, forgets) a provider's key, then reloads. Rejects with the shell's message. */
-  setKey: (provider: GpuKeyProvider, key: string) => Promise<void>
+  setKey: (provider: GpuProvider, key: string) => Promise<void>
   /** Rents a machine and adds it to the list. Rejects with the provider's message. */
   launch: (request: GpuLaunch) => Promise<GpuInstance>
   /** Terminates a machine. Rejects with the provider's message. */
