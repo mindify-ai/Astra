@@ -85,6 +85,15 @@ codespace stop`. A codespace needs an SSH server (GitHub's default image has one
 `ghcr.io/devcontainers/features/sshd:1` feature), and `gh` needs the `codespace` scope (`gh auth refresh -h
 github.com -s codespace`); the screen says which is missing.
 
+**Missions on a host.** While the code editor and the terminal work on a connected host or codespace
+(_WORKING ON_), a mission started from Home or _New mission_ runs there too, under _RUNS ON_: in the folder the
+editor has open on the host, so the agents read and change the files you see there, never this computer's
+copy. The app adds that folder as a repository of its own (`hostRepository` in `@astra/client`: its `path` is on
+the host and its id is stable for the host and folder, so later missions reuse it) and names the host's runner
+node as the mission's `nodeId`, so `startMission` and everything after it go to that node. The agents keep
+their setup; their commands must be installed on the host, and a missing one stops the mission with a message
+in its thread. Working on this computer again sends new missions back to the agents' own node.
+
 **Forwarded ports.** A connected host or codespace lists its ports under its row (`crates/astra-remote/src/ports.rs`),
 so a dev server running there opens in this machine's browser, like an editor's remote mode. The host's file
 session reads what listens there (`ss`, else `/proc/net/tcp*`, else `lsof`) every few seconds while the list is on

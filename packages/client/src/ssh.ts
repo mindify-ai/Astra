@@ -15,6 +15,7 @@
  */
 import { toBase64 } from './base64'
 import { type FileEntry, type FilesHost, memoryFiles } from './files'
+import type { Repository } from './types'
 
 /** A host you can connect to. */
 export interface SshHostEntry {
@@ -238,13 +239,36 @@ export function validDestination(destination: string): boolean {
 
 /** The node id a host gets: stable for the same alias in the same workspace (mirrors the Rust shell). */
 export function sshNodeId(alias: string, workspaceId: string): string {
-  // FNV-1a, 64 bit, over `alias\0workspace`; short and stable, not a security boundary.
+  // Over `alias\0workspace`.
+  return `n-ssh-${shortHash(`${alias}\u0000${workspaceId}`)}`
+}
+
+/** FNV-1a, 64 bit, as 12 hex digits: short and stable, not a security boundary. */
+function shortHash(text: string): string {
   let h = 0xcbf29ce484222325n
-  for (const byte of new TextEncoder().encode(`${alias}\u0000${workspaceId}`)) {
+  for (const byte of new TextEncoder().encode(text)) {
     h ^= BigInt(byte)
     h = (h * 0x100000001b3n) & 0xffffffffffffffffn
   }
-  return `n-ssh-${h.toString(16).padStart(16, '0').slice(0, 12)}`
+  return h.toString(16).padStart(16, '0').slice(0, 12)
+}
+
+/**
+ * A folder on a connected host (an SSH host or a codespace) as a repository, so a mission can run there: its
+ * `path` is the folder on the host, which only that host's runner node can open. The id is stable for the same
+ * host and folder, so another mission there reuses it.
+ */
+export function hostRepository(alias: string, path: string, defaultBranch: string): Repository {
+  const folder = path.replace(/\/+$/, '').split('/').pop() || '/'
+  return {
+    kind: 'repository',
+    id: `r-host-${shortHash(`${alias}\u0000${path}`)}`,
+    name: `${folder} on ${codespaceName(alias) ?? alias}`,
+    source: 'local',
+    defaultBranch,
+    path,
+    remoteUrl: null,
+  }
 }
 
 /** The desktop app's SSH hosts, through the Rust shell. */

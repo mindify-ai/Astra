@@ -4,6 +4,7 @@ import {
   astradInstallCommand,
   codespaceAlias,
   codespaceName,
+  hostRepository,
   MockSshHost,
   parsePort,
   type SshStatus,
@@ -21,6 +22,30 @@ describe('validDestination', () => {
 
   it.each(['-oProxyCommand=x', 'a b', 'host:0', 'host:70000', '$(x)', '', '   '])('rejects %j', (d) => {
     expect(validDestination(d)).toBe(false)
+  })
+})
+
+describe('hostRepository', () => {
+  it('describes a folder on a host, with an id stable for the host and folder', () => {
+    const repo = hostRepository('build-box', '/home/dev/app/', 'main')
+    expect(repo).toMatchObject({
+      kind: 'repository',
+      name: 'app on build-box',
+      source: 'local',
+      defaultBranch: 'main',
+      path: '/home/dev/app/',
+      remoteUrl: null,
+    })
+    expect(repo.id).toMatch(/^r-host-[0-9a-f]{12}$/)
+    expect(hostRepository('build-box', '/home/dev/app/', 'develop').id).toBe(repo.id)
+    expect(hostRepository('gpu-01', '/home/dev/app/', 'main').id).not.toBe(repo.id)
+    expect(hostRepository('build-box', '/home/dev/other', 'main').id).not.toBe(repo.id)
+  })
+
+  it('names a codespace’s folder by the codespace', () => {
+    expect(hostRepository(codespaceAlias('fuzzy-train'), '/workspaces/astra', 'main').name).toBe(
+      'astra on fuzzy-train',
+    )
   })
 })
 

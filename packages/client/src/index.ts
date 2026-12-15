@@ -53,6 +53,7 @@ export {
   codespaceAlias,
   codespaceName,
   type ForwardedPort,
+  hostRepository,
   type ListeningPort,
   MockSshHost,
   parsePort,

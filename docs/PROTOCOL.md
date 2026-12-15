@@ -95,7 +95,8 @@ causal arrival order of `fixtures/ops-conformance.json`.
 
 A client creates a mission by issuing `put` ops for the mission, its missionAgents and its memberships, then a
 `startMission` command. A mission runs on one runner node (`mission.nodeId`): by default, the node its first
-enabled agent runs on.
+enabled agent runs on. A client may name another one, as the desktop app does while it works on an SSH host or
+a codespace: that host's node, with a repository whose `path` is a folder on that host.
 
 **Attaching an agent to a runner node.** `agent.nodeId` says which runner node runs an agent, and every command
 about the agent (`connectAgent`, `testAgent`, `disconnectAgent`) is addressed to that node. To move an agent to another node (say

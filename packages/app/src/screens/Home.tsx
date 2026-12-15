@@ -13,6 +13,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
+import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
 import { GettingStartedCard } from './Guide'
@@ -97,6 +98,9 @@ export function Home() {
   const [branch, setBranch] = useState('')
   const repo = s.repositories[ui.repoId]
   const me = s.people[s.me]
+  // While the editor works on a connected host, the mission runs there too.
+  const onHost = useMissionHost()
+  const [placeError, setPlaceError] = useState<string | null>(null)
   const needs = useNeedsYou()
   const missions = orderedMissions(s, ui.repoId).slice(0, 3)
   const agents = connectedAgents(s)
@@ -117,13 +121,23 @@ export function Home() {
       return
     }
     const chosen = who === 'all' ? team : team.filter((t) => t.role === who)
+    let place: MissionPlace
+    try {
+      place = await placeMission(client, onHost, repo)
+    } catch (e) {
+      setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
+      return
+    }
+    setPlaceError(null)
     const id = await createMission(client, {
       goal: goal.trim(),
       mode,
-      repoId: repo.id,
+      repoId: place.repoId,
       baseBranch: branch || repo.defaultBranch,
       agents: chosen.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
+      nodeId: place.nodeId,
     })
+    if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
     ui.setLastMissionId(id)
     void navigate({ to: '/missions/$missionId', params: { missionId: id } })
   }
@@ -243,6 +257,7 @@ export function Home() {
               Start mission →
             </Button>
           </div>
+          {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
           {team.length === 0 ? <NoAgent /> : null}
         </form>
         {firstVisit ? (
