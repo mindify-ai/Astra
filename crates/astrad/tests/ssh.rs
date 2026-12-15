@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use astra_node::{Node, NodeConfig};
 use astra_remote::{
-    HostRef, RemoteError, Remotes, RemotesConfig, Source, SshState, SshStatus, Transport, Tunnel,
-    Upstream, ssh_node_id,
+    Gh, HostRef, RemoteError, Remotes, RemotesConfig, Source, SshState, SshStatus, Transport,
+    Tunnel, Upstream, ssh_node_id,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Notify;
@@ -35,9 +35,13 @@ struct LocalHost {
     live: Arc<AtomicUsize>,
 }
 
+/// The codespace each script was run on (`None` for a plain SSH host), across every test in this file.
+static RAN_ON: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
+
 #[async_trait::async_trait]
 impl Transport for LocalHost {
-    async fn run(&self, _host: &HostRef, script: &str) -> Result<String, RemoteError> {
+    async fn run(&self, host: &HostRef, script: &str) -> Result<String, RemoteError> {
+        RAN_ON.lock().expect("lock").push(host.codespace.clone());
         let mut child = tokio::process::Command::new("sh")
             .arg("-s")
             .env("HOME", &self.home)
@@ -503,5 +507,135 @@ async fn a_failed_install_says_why_and_keeps_the_manual_hint() {
             && detail.contains("could not compile astrad"),
         "{detail}"
     );
+    desk.shutdown();
+}
+
+/// `gh` for tests: one codespace, whose state the test sets; records every call.
+#[derive(Default)]
+struct FakeGh {
+    state: Mutex<String>,
+    calls: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait::async_trait]
+impl Gh for FakeGh {
+    async fn run(&self, args: &[String]) -> Result<String, RemoteError> {
+        self.calls.lock().expect("lock").push(args.to_vec());
+        let state = self.state.lock().expect("lock").clone();
+        match args.get(1).map(String::as_str) {
+            Some("list") => Ok(format!(
+                r#"[{{"name":"fuzzy-train-1234","displayName":"fuzzy train","repository":"me/astra","state":"{state}","gitStatus":{{"ref":"main"}},"machineName":"basicLinux32gb"}}]"#
+            )),
+            Some("view") => Ok(format!(r#"{{"state":"{state}"}}"#)),
+            Some("stop") => {
+                *self.state.lock().expect("lock") = "Shutdown".into();
+                Ok(String::new())
+            }
+            _ => Err(RemoteError::Ssh(format!("unexpected gh call: {args:?}"))),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_codespace_connects_through_gh_and_is_not_restarted_once_github_stops_it() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let home = host_with_astrad(tmp.path());
+    let mut desk_config = NodeConfig::new(tmp.path().join("desk"), "n-desk", "ws-local", "p-me");
+    desk_config.runtime = false;
+    let desk = Node::open(desk_config).await.expect("desk");
+    let cut = Arc::new(Notify::new());
+    let gh = Arc::new(FakeGh::default());
+    *gh.state.lock().expect("lock") = "Available".into();
+    let mut config =
+        RemotesConfig::new(tmp.path().join("state"), "ws-local", "p-me", Upstream::Peer);
+    config.ssh_config = None;
+    config.online_timeout = Duration::from_secs(30);
+    let remotes = Remotes::with_parts(
+        config,
+        desk.clone(),
+        Arc::new(LocalHost {
+            home: home.clone(),
+            cut: cut.clone(),
+            live: Arc::default(),
+        }),
+        gh.clone(),
+        |_: &SshStatus| {},
+    );
+
+    // Your codespaces come from gh; each connects under its alias and gets its own runner node.
+    let list = remotes.codespaces().await.expect("list");
+    assert_eq!(list.len(), 1);
+    let alias = list[0].alias.clone();
+    assert_eq!(alias, "codespace:fuzzy-train-1234");
+    assert_eq!(list[0].node_id, ssh_node_id(&alias, "ws-local"));
+    assert!(remotes.hosts().is_empty(), "codespaces are not saved hosts");
+    assert_eq!(remotes.add(&alias).expect("add").source, Source::Codespace);
+    assert!(matches!(
+        remotes.connect("codespace:bad name"),
+        Err(RemoteError::Invalid(_))
+    ));
+    let data = home.join(".astra/ssh").join(&list[0].node_id);
+    let _stop = StopOnDrop(data.clone());
+
+    remotes.connect(&alias).expect("connect");
+    eventually("connected", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.alias == alias && s.state == SshState::Connected)
+    })
+    .await;
+    // Other tests run scripts on plain hosts at the same time; this one's went through the codespace.
+    assert!(
+        RAN_ON
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|c| c.as_deref() == Some("fuzzy-train-1234")),
+        "the scripts ran through the codespace"
+    );
+    eventually("the codespace's runner node reaches the desktop", || {
+        desk.with_state(|s| s.nodes.contains_key(&list[0].node_id))
+    })
+    .await;
+
+    // GitHub stops the codespace (its idle timeout): the link drops, and Astra does not start it again.
+    *gh.state.lock().expect("lock") = "Shutdown".into();
+    cut.notify_waiters();
+    eventually("stopped, not reconnecting", || {
+        remotes.statuses().iter().any(|s| {
+            s.alias == alias
+                && s.state == SshState::Error
+                && s.detail
+                    .as_deref()
+                    .is_some_and(|d| d.contains("stopped on GitHub"))
+        })
+    })
+    .await;
+    assert!(
+        gh.calls
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|c| c[..3] == ["codespace", "view", "-c"])
+    );
+
+    // Connecting again is your call, and starts it; stopping it stops it on GitHub after disconnecting.
+    *gh.state.lock().expect("lock") = "Available".into();
+    remotes.connect(&alias).expect("connect");
+    eventually("connected again", || {
+        remotes
+            .statuses()
+            .iter()
+            .any(|s| s.alias == alias && s.state == SshState::Connected)
+    })
+    .await;
+    remotes
+        .stop_codespace("fuzzy-train-1234")
+        .await
+        .expect("stop");
+    assert!(remotes.statuses().is_empty());
+    assert_eq!(gh.state.lock().expect("lock").as_str(), "Shutdown");
+    assert!(remotes.stop_codespace("-c").await.is_err());
     desk.shutdown();
 }

@@ -1,4 +1,4 @@
-import type { SshStatus } from '@astra/client'
+import { codespaceName, type SshStatus } from '@astra/client'
 import { SpecStatus } from '@astra/ui'
 import { useUi } from '../context'
 import { sshStateLabel, useSsh } from '../shared/ssh'
@@ -20,19 +20,21 @@ export function RemoteIndicator() {
   const lead = active[0]
   if (!lead) return null
   const { tone, label } = sshStateLabel[lead.state]
-  const who = active.length === 1 ? lead.alias : `${active.length} hosts`
+  const space = active.length === 1 ? codespaceName(lead.alias) : null
+  const kind = space ? 'CODESPACE' : 'SSH'
+  const who = active.length === 1 ? (space ?? lead.alias) : `${active.length} hosts`
   return (
     <button
       type="button"
       aria-haspopup="dialog"
-      aria-label={`SSH ${who}: ${label}. Remote commands`}
+      aria-label={`${kind} ${who}: ${label}. Remote commands`}
       title={active.map((s) => `${s.alias}: ${sshStateLabel[s.state].label}`).join('\n')}
       onClick={() => ui.openPalette('ssh ')}
       className="flex h-8 max-w-[280px] items-center rounded-sm border border-line px-2 hover:border-line-strong"
     >
       <span className="min-w-0 truncate">
         <SpecStatus tone={tone}>
-          SSH · {who} · {label}
+          {kind} · {who} · {label}
         </SpecStatus>
       </span>
     </button>
