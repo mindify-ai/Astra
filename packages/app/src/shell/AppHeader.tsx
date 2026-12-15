@@ -10,6 +10,7 @@ import { BrowserButton } from './MiniBrowser'
 import { RemoteIndicator } from './RemoteIndicator'
 import { SyncPaused } from './SyncPaused'
 import { TerminalButton } from './Terminal'
+import { UsageMeter } from './UsageMeter'
 
 export type View = 'thread' | 'map' | 'board' | 'git'
 
@@ -305,6 +306,7 @@ export function AppHeader({ repoSelect, nav, step, byline, people, actions, bord
       {byline ? <Spec>{byline}</Spec> : null}
       {people && people.length > 0 ? <AvatarStack people={people} /> : null}
       <div className="flex items-center gap-2">
+        <UsageMeter />
         <RemoteIndicator />
         <PaletteButton />
         {repos.length > 0 && layout === 'desktop' ? <BrowserButton /> : null}

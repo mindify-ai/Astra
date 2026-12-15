@@ -466,7 +466,17 @@ function Demo() {
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
   // Demo credit: some of the grant spent, so the meter has something to show.
   const credit = useMemo<HostCredit>(() => {
-    const mock = new MockCredit()
+    // Mark is a Pro member: this month's allowance, partly spent, on top of what is left of the grant.
+    const now = new Date()
+    const mock = new MockCredit({
+      balanceMicros: 4_120_000 + 11_800_000,
+      member: {
+        period: now.toISOString().slice(0, 7),
+        grantedMicros: 15_000_000,
+        usedMicros: 3_200_000,
+        resetsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
+      },
+    })
     return { balance: () => mock.balance(), offer: async () => DEMO_OFFER }
   }, [])
   if (!signedIn)
