@@ -1165,14 +1165,22 @@ pub async fn offer(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-/// `GET /v1/credit`: the signed-in person's balance.
+/// `GET /v1/credit`: the signed-in person's balance. Served where the credit pays for anything: the Claude
+/// gateway, or only the hosted Viorant agent (then with no models).
 pub async fn credit(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(claims) = crate::auth::bearer_claims(&state, &headers) else {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     };
-    if !state.config.llm.ready() {
+    let cfg = &state.config.llm;
+    if !cfg.ready() && !cfg.viorant_ready() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     }
+    let claude = cfg.ready();
+    let hosted = if cfg.viorant_ready() {
+        json!(["viorant"])
+    } else {
+        json!([])
+    };
     let now = Utc::now();
     let read = async {
         let membership = crate::billing::membership(&state, &claims.sub).await?;
@@ -1204,7 +1212,8 @@ pub async fn credit(State(state): State<AppState>, headers: HeaderMap) -> Respon
         "member": member,
         // The grant can't be spent today, and there is no allowance to spend instead.
         "paused": spent && account.member_left(period) == 0 && account.grant_left() > 0,
-        "models": models_json(),
+        "models": if claude { models_json() } else { json!([]) },
+        "hosted": hosted,
     }))
     .into_response()
 }

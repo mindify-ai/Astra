@@ -247,7 +247,10 @@ Glows.AI and turns it into a runner node, with no change to the protocol: a rent
   - **Built-in loop**: the catalog's _Astra local_ (`a-astra`). `astra-llm`'s tool loop runs inside the runner,
     on Claude online and a local model offline (see "Astra local models" below).
 - **Connecting and disconnecting.** An agent is connected on the Agents screen (`connectAgent`: the node checks
-  it can reach it). _Disconnect_ on the same screen, after a confirm that says how many missions it is working
+  it for real, `crates/astra-runtime/src/probe.rs`: an ACP agent is started and must answer the protocol
+  handshake, a LangGraph server must be healthy and know the graph, an endpoint must answer, and passing network
+  failures are tried again). _Test_ runs the same check; a connected agent that fails it is marked offline rather
+  than disconnected. _Disconnect_ on the same screen, after a confirm that says how many missions it is working
   in, sends `disconnectAgent`: the agent is marked not connected, its running sessions stop, its pending
   approvals are denied, and each role it held says in its thread why it stopped. Its setup and its missions stay;
   a role is switched to another agent, or the agent connected again, to carry on. Nothing starts a disconnected

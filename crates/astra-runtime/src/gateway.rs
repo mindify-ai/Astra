@@ -67,7 +67,16 @@ pub trait LlmGateway: Send + Sync {
     async fn access(&self) -> Result<GatewayAccess, String>;
     /// Whether an agent could start on Astra credit right now (signed in, offered, balance left).
     async fn check(&self) -> Result<(), String>;
+    /// Whether the relay's hosted Viorant agent could run on Astra credit right now: signed in, hosted by this
+    /// relay, balance left. A gateway that cannot tell answers as `check` does.
+    async fn check_hosted_viorant(&self) -> Result<(), String> {
+        self.check().await
+    }
 }
+
+/// The relay does not host the Viorant agent.
+pub const VIORANT_NOT_HOSTED: &str = "This sync server does not host the Astra agent on Viorant. Add a Viorant \
+                                      run key in Connect to run your own.";
 
 /// The relay session of this node right now: its HTTP base (no trailing slash) and the session token, or
 /// `None` when nobody is signed in. Asked every time, so signing in or out needs no restart.
@@ -157,8 +166,35 @@ impl LlmGateway for RelayGateway {
             .send()
             .await;
         let body = answer(sent).await?;
-        if body["enabled"].as_bool() != Some(true) {
+        // A relay that hosts only the Viorant agent sends its balance with no models: no Claude credit there.
+        let claude = body["models"].as_array().is_none_or(|m| !m.is_empty());
+        if body["enabled"].as_bool() != Some(true) || !claude {
             return Err(NOT_OFFERED.into());
+        }
+        if body["balanceMicros"].as_i64().unwrap_or(0) <= 0 {
+            return Err(USED_UP.into());
+        }
+        Ok(())
+    }
+
+    async fn check_hosted_viorant(&self) -> Result<(), String> {
+        let (base, session, http) = self.parts()?;
+        let sent = http
+            .get(format!("{base}/v1/credit"))
+            .bearer_auth(session)
+            .send()
+            .await;
+        let body = match answer(sent).await {
+            Ok(body) => body,
+            // A relay with no credit at all hosts nothing either.
+            Err(e) if e == NOT_OFFERED => return Err(VIORANT_NOT_HOSTED.into()),
+            Err(e) => return Err(e),
+        };
+        let hosted = body["hosted"]
+            .as_array()
+            .is_some_and(|h| h.iter().any(|a| a == "viorant"));
+        if !hosted {
+            return Err(VIORANT_NOT_HOSTED.into());
         }
         if body["balanceMicros"].as_i64().unwrap_or(0) <= 0 {
             return Err(USED_UP.into());
@@ -320,6 +356,42 @@ mod tests {
         assert_eq!(
             credit(json!({"enabled": true, "balanceMicros": -3})).await,
             Err(USED_UP.to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_viorant_only_relay_offers_no_claude_but_hosts_the_agent() {
+        let credit = |body: Value| async move {
+            let server = relay(
+                "GET",
+                "/v1/credit",
+                ResponseTemplate::new(200).set_body_json(body),
+            )
+            .await;
+            let g = gateway(&server.uri());
+            (g.check().await, g.check_hosted_viorant().await)
+        };
+        let viorant_only = json!({"enabled": true, "balanceMicros": 4_200_000, "models": [], "hosted": ["viorant"]});
+        assert_eq!(
+            credit(viorant_only).await,
+            (Err(NOT_OFFERED.to_string()), Ok(()))
+        );
+        let claude_only = json!({
+            "enabled": true, "balanceMicros": 4_200_000,
+            "models": [{"id": "m", "name": "M", "default": true}], "hosted": [],
+        });
+        assert_eq!(
+            credit(claude_only).await,
+            (Ok(()), Err(VIORANT_NOT_HOSTED.to_string()))
+        );
+        let spent =
+            json!({"enabled": true, "balanceMicros": 0, "models": [], "hosted": ["viorant"]});
+        assert_eq!(credit(spent).await.1, Err(USED_UP.to_string()));
+        // A relay with no credit at all hosts nothing.
+        let server = relay("GET", "/v1/credit", ResponseTemplate::new(503)).await;
+        assert_eq!(
+            gateway(&server.uri()).check_hosted_viorant().await,
+            Err(VIORANT_NOT_HOSTED.to_string())
         );
     }
 

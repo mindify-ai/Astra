@@ -476,7 +476,8 @@ async fn connect_and_test_agents() {
     let s = host.state();
     assert_eq!(s.agents["a-sh"].status, AgentStatus::Connected);
     assert_eq!(s.agents["a-sh"].node_id.as_deref(), Some(NODE));
-    assert_eq!(s.agents["a-missing"].status, AgentStatus::NotConnected);
+    // A failed TEST on an agent that was set up keeps it, marked offline, rather than disconnecting it.
+    assert_eq!(s.agents["a-missing"].status, AgentStatus::Offline);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

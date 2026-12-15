@@ -24,7 +24,7 @@ import {
 import { AccountSignIn, GithubSignIn } from './screens/AccountSignIn'
 import { Board } from './screens/Board'
 import { CodeReview } from './screens/CodeReview'
-import { Connect } from './screens/Connect'
+import { type AgentsTab, agentsTab, Connect } from './screens/Connect'
 import { Editor } from './screens/Editor'
 import { Git } from './screens/Git'
 import { Gpu } from './screens/Gpu'
@@ -134,10 +134,18 @@ const repoRoute = createRoute({
       : {},
   component: Repo,
 })
+const tabSearch = (search: Record<string, unknown>): { tab?: AgentsTab } => {
+  const tab = agentsTab(search.tab)
+  return tab ? { tab } : {}
+}
 const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup/agents',
-  component: Connect,
+  validateSearch: tabSearch,
+  component: function ConnectRoute() {
+    const { tab } = connectRoute.useSearch()
+    return <Connect key={tab ?? 'agents'} tab={tab} />
+  },
 })
 const launchRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -203,7 +211,11 @@ const codeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/code', 
 const agentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/agents',
-  component: () => <Adaptive desktop={<Connect />} mobile={<MobileAgents />} />,
+  validateSearch: tabSearch,
+  component: function AgentsRoute() {
+    const { tab } = agentsRoute.useSearch()
+    return <Adaptive desktop={<Connect key={tab ?? 'agents'} tab={tab} />} mobile={<MobileAgents />} />
+  },
 })
 const peopleRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -31,7 +31,7 @@ describe('the Astra agent on Viorant', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Astra' }))
-    expect(screen.getByText('VIORANT · HARNESS')).toBeTruthy()
+    expect(screen.getByText('FRAMEWORK · VIORANT')).toBeTruthy()
     expect(screen.getByLabelText('Endpoint')).toHaveProperty('value', ENDPOINT)
     const key = screen.getByLabelText('Run key')
     expect(key).toHaveProperty('type', 'password')

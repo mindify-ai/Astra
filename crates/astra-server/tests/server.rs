@@ -2787,6 +2787,7 @@ async fn credit_scenario(config: ServerConfig, anthropic: &wiremock::MockServer)
                 {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "default": false},
                 {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "default": false},
             ],
+            "hosted": [],
         })
     );
 
@@ -3424,11 +3425,9 @@ async fn the_hosted_viorant_agent_runs_on_credit() {
     assert_eq!(r.status(), 502);
     assert!(!r.text().await.expect("text").contains("vrk_astra"));
     let (_, credit) = credit_of(&s, session["token"].as_str().expect("token")).await;
-    assert_eq!(
-        credit["balanceMicros"],
-        Value::Null,
-        "no Anthropic key: /v1/credit is off"
-    );
+    // No Anthropic key: the balance is still there for the hosted agent, with no Claude models on offer.
+    assert_eq!(credit["models"], json!([]));
+    assert_eq!(credit["hosted"], json!(["viorant"]));
     let account = s
         .state
         .credit

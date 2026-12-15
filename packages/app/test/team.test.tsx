@@ -73,7 +73,7 @@ describe("a mission's agents", () => {
   })
 
   it('creates and deletes a custom agent type on the agents screen', async () => {
-    const { client, user } = mount('/agents')
+    const { client, user } = mount('/agents?tab=types')
     await user.click(await screen.findByRole('button', { name: '+ New agent type' }))
     const form = screen.getByRole('form', { name: 'New agent type' })
     await user.type(within(form).getByLabelText('Name'), 'Migration planner')

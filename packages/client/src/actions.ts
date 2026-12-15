@@ -30,10 +30,17 @@ export function nodeForMission(state: State, missionId: Id): Id {
 const command = (node: Id, cmd: Command): OpBody => ({ type: 'command', node, command: cmd })
 
 /** The outcome of the command op among `ops` (null if the node did not answer in time). */
-async function outcomeOf(client: AstraClient, ops: Op[]): Promise<CommandOutcome | null> {
+async function outcomeOf(client: AstraClient, ops: Op[], timeoutMs?: number): Promise<CommandOutcome | null> {
   const cmd = ops.find((o) => o.body.type === 'command')
-  return cmd ? client.commandResult(cmd.id) : null
+  return cmd ? client.commandResult(cmd.id, timeoutMs) : null
 }
+
+/**
+ * How long CONNECT and TEST wait for the runner node's answer. Its check starts an ACP agent and waits up to
+ * two minutes for the handshake (a bridge npx downloads on first use), and retries network checks; this is
+ * longer, so the app does not report "did not answer" while the node is still checking.
+ */
+export const AGENT_CHECK_TIMEOUT_MS = 150_000
 
 export function slugify(text: string, max = 32): string {
   const slug = text
@@ -366,7 +373,7 @@ export async function connectAgent(
     { type: 'put', entity: agent },
     command(nodeId, { type: 'connectAgent', agentId }),
   ])
-  return outcomeOf(client, ops)
+  return outcomeOf(client, ops, AGENT_CHECK_TIMEOUT_MS)
 }
 
 /** Missions under way that have an enabled agent on `agentId`; `busy` keeps only roles not finished yet. */
@@ -498,7 +505,11 @@ export const isMember = (state: State, personId: Id = state.me): boolean =>
 export async function testAgent(client: AstraClient, agentId: Id): Promise<CommandOutcome | null> {
   const state = client.getState()
   const nodeId = nodeForAgent(state, state.agents[agentId], client.nodeId)
-  return outcomeOf(client, await client.submit([command(nodeId, { type: 'testAgent', agentId })]))
+  return outcomeOf(
+    client,
+    await client.submit([command(nodeId, { type: 'testAgent', agentId })]),
+    AGENT_CHECK_TIMEOUT_MS,
+  )
 }
 
 /** Adds a repository to the workspace (a local folder, or a clone of a GitHub repository). */

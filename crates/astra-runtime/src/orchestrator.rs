@@ -1160,30 +1160,36 @@ impl Orchestrator {
 
     // ---------------------------------------------------------------------------------------- agents
 
+    /// The check behind CONNECT and TEST (`crate::probe`): real work against the agent, short of a session or
+    /// a run. CONNECT marks the agent `connected` here or `notConnected`. A TEST that fails on an agent that was
+    /// connected marks it `offline` instead: it keeps its setup and its place in missions, and the next check
+    /// that passes brings it back, so one dropped connection does not take it out of use.
     async fn check_agent(&self, agent_id: &str, connect: bool) -> CmdResult {
         let agent = read(self.host(), |s| s.agents.get(agent_id).cloned())
             .ok_or_else(|| format!("unknown agent {agent_id}"))?;
         let check: Result<(), String> = match &agent.adapter {
             None => Err("no adapter configured".into()),
-            Some(Adapter::Acp { command, args }) | Some(Adapter::Command { command, args }) => {
-                crate::process::resolve_program(command, args).map(|_| ())
-            }
-            Some(Adapter::Langgraph { endpoint, .. }) => {
-                let url = format!("{}/ok", endpoint.trim_end_matches('/'));
-                match reqwest::Client::builder()
-                    .timeout(Duration::from_secs(3))
-                    .redirect(reqwest::redirect::Policy::none())
-                    .build()
-                {
-                    Ok(http) => http
-                        .get(url)
-                        .send()
-                        .await
-                        .map(|_| ())
-                        .map_err(|_| format!("{endpoint} is not reachable")),
-                    Err(e) => Err(e.to_string()),
+            Some(Adapter::Acp { command, args }) => {
+                match crate::process::resolve_program(command, args) {
+                    Err(e) => Err(e),
+                    Ok((program, args)) => crate::probe::acp(
+                        &program,
+                        &args,
+                        command.trim(),
+                        crate::probe::ACP_TIMEOUT,
+                    )
+                    .await
+                    .map(|_| ()),
                 }
             }
+            Some(Adapter::Command { command, args }) => {
+                crate::process::resolve_program(command, args)
+                    .and_then(|(program, _)| crate::probe::executable(&program, command.trim()))
+            }
+            Some(Adapter::Langgraph { endpoint, graph }) => match crate::probe::http_client() {
+                Ok(http) => crate::probe::langgraph(&http, endpoint, graph).await,
+                Err(e) => Err(e),
+            },
             Some(Adapter::Viorant { endpoint }) => {
                 let has_key = self
                     .inner
@@ -1192,9 +1198,9 @@ impl Orchestrator {
                     .get(crate::secrets::names::VIORANT_RUN_KEY)
                     .is_some_and(|k| !k.trim().is_empty());
                 let hosted = match (&self.inner.config.llm_gateway, has_key) {
-                    // No run key, but signed in to Astra: the relay runs Astra's hosted agent on credit. Whether
-                    // it hosts this endpoint is the relay's to say at the first run.
-                    (Some(gateway), false) => Some(gateway.check().await),
+                    // No run key, but signed in to Astra: the relay runs Astra's hosted agent on credit, if it
+                    // hosts one. Whether it hosts this endpoint is the relay's to say at the first run.
+                    (Some(gateway), false) => Some(gateway.check_hosted_viorant().await),
                     _ => None,
                 };
                 if let Some(check) = hosted {
@@ -1209,25 +1215,18 @@ impl Orchestrator {
                     ))
                 } else {
                     // The same allowlist as a run: the endpoint is editable by any member, so never let it
-                    // point this node's requests elsewhere. Any HTTP answer from the endpoint's origin means it
-                    // is reachable. Never call `/run` here: that would start (and bill) a run.
+                    // point this node's requests elsewhere. Never call `/run` here: that would start (and bill)
+                    // a run.
                     let hosts = self.inner.config.viorant_hosts;
                     match adapters::viorant::check_endpoint(endpoint, hosts) {
                         Err(e) => Err(e),
-                        Ok(url) => {
-                            match adapters::viorant::http_client(
-                                hosts,
-                                Some(Duration::from_secs(3)),
-                            ) {
-                                Ok(http) => http
-                                    .get(url.as_str().trim_end_matches('/'))
-                                    .send()
-                                    .await
-                                    .map(|_| ())
-                                    .map_err(|_| format!("{endpoint} is not reachable")),
-                                Err(e) => Err(e.to_string()),
-                            }
-                        }
+                        Ok(url) => match adapters::viorant::http_client(
+                            hosts,
+                            Some(crate::probe::HTTP_TIMEOUT),
+                        ) {
+                            Ok(http) => crate::probe::viorant(&http, url.as_str(), endpoint).await,
+                            Err(e) => Err(e.to_string()),
+                        },
                     }
                 }
             }
@@ -1253,10 +1252,15 @@ impl Orchestrator {
                 .await
             }
         };
-        let status = if check.is_ok() {
-            "connected"
-        } else {
-            "notConnected"
+        // Re-read: a disconnect may have landed while the check ran, and must win.
+        let now = read(self.host(), |s| s.agents.get(agent_id).map(|a| a.status));
+        if !connect && now == Some(AgentStatus::NotConnected) {
+            return check;
+        }
+        let status = match (&check, connect, agent.status) {
+            (Ok(()), _, _) => "connected",
+            (Err(_), false, AgentStatus::Connected | AgentStatus::Offline) => "offline",
+            (Err(_), _, _) => "notConnected",
         };
         let mut fields = vec![("status", json!(status))];
         if connect && check.is_ok() {

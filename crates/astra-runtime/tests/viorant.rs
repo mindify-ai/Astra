@@ -281,7 +281,7 @@ async fn agent_check_needs_the_key_and_never_calls_run() {
     let ((ok, err), status) = check(None).await;
     assert!(!ok);
     assert!(err.expect("err").contains("No Viorant run key"));
-    assert_eq!(status, AgentStatus::NotConnected);
+    assert_eq!(status, AgentStatus::Offline);
 
     let ((ok, err), status) = check(Some(KEY)).await;
     assert!(ok, "{err:?}");
@@ -404,7 +404,7 @@ async fn agent_check_refuses_endpoints_outside_viorant() {
     assert!(err.expect("err").contains("Viorant endpoint refused"));
     assert_eq!(
         host.state().agents["a-astra-viorant"].status,
-        AgentStatus::NotConnected
+        AgentStatus::Offline
     );
 }
 

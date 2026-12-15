@@ -31,7 +31,7 @@ import {
   UnderlineTabs,
 } from '@astra/ui'
 import { useRouter } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { CreditMeter, offerWords, useCredit } from '../credit'
 import { useMissionPresence } from '../screens/common'
@@ -476,6 +476,12 @@ export function MobileAgents() {
   const render = useLinkRenderer()
   const skillList = skills(s)
   const serverList = mcpServers(s)
+  // Yours first; the agents still to connect are set up on the desktop or the web, so only their number shows.
+  // One you disconnect here stays in the list until you leave, saying so.
+  const seen = useRef(new Set<string>())
+  for (const a of Object.values(s.agents)) if (a.status !== 'notConnected') seen.current.add(a.id)
+  const mine = Object.values(s.agents).filter((a) => seen.current.has(a.id))
+  const more = Object.values(s.agents).length - mine.length
   return (
     <MobileFrame
       top={<BrandBar />}
@@ -483,15 +489,28 @@ export function MobileAgents() {
       className="flex flex-col gap-4 px-4 pt-2 pb-6"
     >
       <h1 className="m-0 text-display-sm uppercase">Agents</h1>
-      <ul className="m-0 list-none border-t border-line p-0">
-        {Object.values(s.agents).map((a) => (
-          <MobileAgentRow key={a.id} agent={a} />
-        ))}
-      </ul>
+      <section aria-labelledby="m-agents" className="flex flex-col gap-1">
+        <Eyebrow as="h2" id="m-agents">
+          Your agents · {mine.filter((a) => a.status === 'connected').length} connected
+        </Eyebrow>
+        {mine.length > 0 ? (
+          <ul className="m-0 list-none border-t border-line p-0">
+            {mine.map((a) => (
+              <MobileAgentRow key={a.id} agent={a} />
+            ))}
+          </ul>
+        ) : (
+          <p className="m-0 border-t border-line pt-3 text-ink-muted">No agent is connected yet.</p>
+        )}
+      </section>
       {balance && Object.values(s.agents).some((a) => a.id === BUILTIN_AGENT_ID) ? (
         <CreditMeter balance={balance} />
       ) : null}
-      <p className="m-0 text-ink-muted">Connect new agents from the desktop app, where they run.</p>
+      <p className="m-0 text-ink-muted">
+        {more > 0
+          ? `${more} more ${more === 1 ? 'agent' : 'agents'}, the Astra agent among them, can be connected from the desktop or web app, where they run.`
+          : 'Connect new agents from the desktop or web app, where they run.'}
+      </p>
       {skillList.length > 0 ? (
         <section aria-labelledby="m-skills" className="flex flex-col gap-1">
           <Eyebrow as="h2" id="m-skills">
