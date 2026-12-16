@@ -55,6 +55,8 @@ export interface DiffStats {
 }
 
 export type MissionMode = 'split' | 'race'
+/** What a mission agent may do: build (edit and run), or read-only plan only or chat only. */
+export type WorkMode = 'build' | 'plan' | 'chat'
 export type MissionStatus = 'draft' | 'working' | 'needsYou' | 'done' | 'merged'
 export interface Mission {
   kind: 'mission'
@@ -99,6 +101,8 @@ export interface MissionAgent {
   latest: LogLine[]
   /** The custom agent type it was added as, if any. */
   agentTypeId: Id | null
+  /** Build, plan only or chat only. Missing in ops made before it existed: read it with `workModeOf`. */
+  workMode: WorkMode
 }
 
 export type TaskColumn = 'queued' | 'working' | 'needsYou' | 'done'
@@ -340,6 +344,7 @@ export type Command =
   | { type: 'testAgent'; agentId: Id }
   | { type: 'disconnectAgent'; agentId: Id }
   | { type: 'switchAgent'; missionAgentId: Id; agentId: Id }
+  | { type: 'setWorkMode'; missionAgentId: Id; workMode: WorkMode }
   | { type: 'addAgent'; missionAgentId: Id }
   | { type: 'removeAgent'; missionAgentId: Id }
   | { type: 'archiveMission'; missionId: Id; archived: boolean }

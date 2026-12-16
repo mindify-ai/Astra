@@ -1,4 +1,4 @@
-import { createMission, type MissionMode } from '@astra/client'
+import { createMission, type MissionMode, type WorkMode, workModeInfo } from '@astra/client'
 import {
   Button,
   buttonClass,
@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
+import { workModes } from '../shared/workMode'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
 import { GettingStartedCard } from './Guide'
@@ -94,6 +95,7 @@ export function Home() {
   const navigate = useNavigate()
   const [goal, setGoal] = useState('')
   const [mode, setMode] = useState<MissionMode>('split')
+  const [workMode, setWorkMode] = useState<WorkMode>('build')
   const [who, setWho] = useState('all')
   const [branch, setBranch] = useState('')
   const repo = s.repositories[ui.repoId]
@@ -132,6 +134,7 @@ export function Home() {
     const id = await createMission(client, {
       goal: goal.trim(),
       mode,
+      workMode,
       repoId: place.repoId,
       baseBranch: branch || repo.defaultBranch,
       agents: chosen.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
@@ -224,6 +227,18 @@ export function Home() {
             >
               <option value="split">Split the work</option>
               <option value="race">Race</option>
+            </select>
+            <select
+              aria-label="What the agents may do"
+              value={workMode}
+              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+              className={selectCls}
+            >
+              {workModes.map((w) => (
+                <option key={w} value={w}>
+                  {workModeInfo[w].label}
+                </option>
+              ))}
             </select>
             <select
               aria-label="Which agents"

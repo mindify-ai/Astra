@@ -1,3 +1,4 @@
+import { missionWorkMode, workModeOf } from '@astra/client'
 import {
   Button,
   buttonClass,
@@ -33,6 +34,7 @@ import { agentMentions, commandsFor, missionHarnesses } from '../shared/harness'
 import { ArchivedBanner, MissionActions } from '../shared/missionActions'
 import { SideChat, sendFromComposer } from '../shared/sideChat'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
+import { useWorkMode, WorkModeToggles, workModeTag } from '../shared/workMode'
 import { AppHeader, NewMissionButton, Page, ShareButton } from '../shell/AppHeader'
 import { MissionNotFound, useMissionPresence } from './common'
 
@@ -78,6 +80,7 @@ export function Thread({ missionId }: { missionId: string }) {
   const [showOutput, setShowOutput] = useState(() => readOutputPref())
   const listEnd = useRef<HTMLDivElement>(null)
   const messages = messagesOf(s, missionId)
+  const work = useWorkMode(missionId, to === 'all' ? null : to)
   useMissionPresence(missionId, 'Watching the thread')
 
   const known = Boolean(mission)
@@ -95,6 +98,8 @@ export function Thread({ missionId }: { missionId: string }) {
   const people = members(s, missionId)
   const latest = latestPerAgent(messages)
   const mayWrite = canSteer(s, s.me, missionId)
+  const settled = mission.status === 'merged' || mission.archivedAt !== null
+  const shared = missionWorkMode(s, missionId)
 
   const target = to === 'all' ? null : to
   const send = async () => {
@@ -185,7 +190,10 @@ export function Thread({ missionId }: { missionId: string }) {
                   <li key={ma.id} className="flex items-center gap-3 px-3 py-2">
                     <span className="flex min-w-0 grow flex-col">
                       <span>{roleName[ma.role]}</span>
-                      <Spec>{agentOf(s, ma)?.name}</Spec>
+                      <Spec>
+                        {agentOf(s, ma)?.name}
+                        {workModeTag(workModeOf(ma)) ? ` · ${workModeTag(workModeOf(ma))}` : null}
+                      </Spec>
                       {detail ? (
                         <Data
                           title={detail}
@@ -219,6 +227,7 @@ export function Thread({ missionId }: { missionId: string }) {
               <h1 className="m-0 text-title">{mission.title}</h1>
               <Data className="text-ink-muted">
                 {mission.branch} · {agents.length} agents · {people.length} people
+                {shared && shared !== 'build' ? ` · ${workModeTag(shared)?.toLowerCase()}` : null}
               </Data>
             </div>
             <div className="flex items-center gap-4">
@@ -280,6 +289,12 @@ export function Thread({ missionId }: { missionId: string }) {
                 </option>
               ))}
             </Select>
+            <WorkModeToggles
+              label={to === 'all' ? 'Work mode for all agents' : 'Work mode for this agent'}
+              value={work.value}
+              onChange={(m) => void work.set(m)}
+              disabled={!mayWrite || settled || work.busy}
+            />
             <Composer
               label="Message"
               value={draft}
@@ -288,7 +303,9 @@ export function Thread({ missionId }: { missionId: string }) {
               disabled={!mayWrite}
               placeholder={
                 mayWrite
-                  ? 'Message the agents, / for commands, @ for files and agents'
+                  ? work.value && work.value !== 'build'
+                    ? `${workModeTag(work.value)?.toLowerCase()}: ask the agents, /build to let them change things`
+                    : 'Message the agents, / for commands, @ for files and agents'
                   : 'You can watch this mission'
               }
               commands={commandsFor(missionHarnesses(s, missionId, target))}
@@ -300,9 +317,9 @@ export function Thread({ missionId }: { missionId: string }) {
             <Button type="submit" disabled={!mayWrite}>
               Send
             </Button>
-            {sendError ? (
+            {sendError || work.error ? (
               <div role="alert" className="basis-full text-[13px]">
-                <Status tone="danger">{sendError}</Status>
+                <Status tone="danger">{sendError ?? work.error}</Status>
               </div>
             ) : null}
           </form>

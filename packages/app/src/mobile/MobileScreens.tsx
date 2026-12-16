@@ -8,8 +8,9 @@ import {
   missionsUsingAgent,
   replyText,
   runnerNodes,
-  sendMessage,
   splitSimulations,
+  type WorkMode,
+  workModeInfo,
 } from '@astra/client'
 import {
   ArrowUpIcon,
@@ -57,8 +58,10 @@ import {
 } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { PlanCards } from '../shared/plans'
+import { sendFromComposer } from '../shared/sideChat'
 import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
+import { useWorkMode, workModeShort, workModes } from '../shared/workMode'
 import { defaultTeam } from '../team'
 import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } from './MobileShell'
 
@@ -117,6 +120,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const render = useLinkRenderer()
   const [goal, setGoal] = useState(initialGoal)
   const [mode, setMode] = useState<MissionMode>('split')
+  const [workMode, setWorkMode] = useState<WorkMode>('build')
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const me = s.people[s.me]
@@ -134,6 +138,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
     const id = await createMission(client, {
       goal: goal.trim(),
       mode,
+      workMode,
       repoId: repo.id,
       baseBranch: repo.defaultBranch,
       agents: team.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
@@ -190,6 +195,18 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
             <option value="split">Split the work</option>
             <option value="race">Race</option>
           </select>
+          <select
+            aria-label="What the agents may do"
+            value={workMode}
+            onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+            className="h-11 min-w-0 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink"
+          >
+            {workModes.map((w) => (
+              <option key={w} value={w}>
+                {workModeInfo[w].label}
+              </option>
+            ))}
+          </select>
           <div className="grow" />
           <Button type="submit" size="touchSm" disabled={team.length === 0}>
             Start →
@@ -231,13 +248,20 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   )
 }
 
+const workOptions: { value: WorkMode | 'mixed'; label: string }[] = workModes.map((m) => ({
+  value: m,
+  label: workModeShort[m],
+}))
+
 export function MobileThread({ missionId }: { missionId: string }) {
   const s = useAstraState()
   const client = useClient()
   const ui = useUi()
   const { mobileVariant } = usePlatform()
   const [draft, setDraft] = useState('')
+  const [sendError, setSendError] = useState<string | null>(null)
   const mission = s.missions[missionId]
+  const work = useWorkMode(missionId, null)
   useMissionPresence(missionId, 'Watching the thread')
   useEffect(() => {
     if (mission) ui.setLastMissionId(missionId)
@@ -249,6 +273,8 @@ export function MobileThread({ missionId }: { missionId: string }) {
   const st = missionStatus[mission.status]
   const mayWrite = canSteer(s, s.me, missionId)
   const ios = mobileVariant === 'ios'
+  // `mixed` (the agents differ) matches no option, so none is shown as chosen.
+  const pickWork = (m: WorkMode | 'mixed') => (m === 'mixed' ? undefined : void work.set(m))
 
   return (
     <MobileFrame
@@ -261,7 +287,17 @@ export function MobileThread({ missionId }: { missionId: string }) {
           )}
           onSubmit={(e) => {
             e.preventDefault()
-            void sendMessage(client, missionId, null, draft).then(() => setDraft(''))
+            const text = draft.trim()
+            if (!text) return
+            setDraft('')
+            setSendError(null)
+            // The same `/plan`, `/chat`, `/build` and `/btw` as the desktop thread.
+            void sendFromComposer(client, ui, missionId, null, text).then((err) => {
+              if (err) {
+                setDraft(text)
+                setSendError(err)
+              }
+            })
           }}
         >
           <input
@@ -269,7 +305,7 @@ export function MobileThread({ missionId }: { missionId: string }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={!mayWrite}
-            placeholder={mayWrite ? 'Message the agents' : 'You can watch this mission'}
+            placeholder={mayWrite ? 'Message, or /plan /chat /build' : 'You can watch this mission'}
             className="box-border h-12 min-w-0 grow rounded-sm border border-line-strong bg-surface-raised px-3 text-[16px] text-ink"
           />
           <button
@@ -289,6 +325,21 @@ export function MobileThread({ missionId }: { missionId: string }) {
           <Status tone={st.tone}>{st.label}</Status>
           <Data className="text-ink-muted">{mission.branch}</Data>
         </div>
+        {mayWrite && mission.status !== 'merged' && mission.archivedAt === null ? (
+          <div className="flex flex-col gap-1 pt-2">
+            <Eyebrow as="h2">Agents may</Eyebrow>
+            {ios ? (
+              <Segmented options={workOptions} value={work.value ?? 'mixed'} onChange={pickWork} />
+            ) : (
+              <UnderlineTabs options={workOptions} value={work.value ?? 'mixed'} onChange={pickWork} />
+            )}
+          </div>
+        ) : null}
+        {sendError || work.error ? (
+          <div role="alert" className="text-[13px]">
+            <Status tone="danger">{sendError ?? work.error}</Status>
+          </div>
+        ) : null}
       </div>
       <ol aria-label="Thread" className="m-0 list-none px-4 py-0">
         {messages.map((m, i) => (

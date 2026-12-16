@@ -88,7 +88,19 @@ impl Workspace {
 pub trait CommandApprover: Send + Sync {
     /// Return true to run `command` in `cwd`.
     async fn approve(&self, command: &str, cwd: &Path) -> bool;
+
+    /// False while the session is read-only (an agent kept to planning or chat): every tool that writes to the
+    /// workspace refuses. Asked at each call, so it can change during a session.
+    fn may_write(&self) -> bool {
+        true
+    }
 }
+
+/// Tools that change the workspace (`run_command` is gated by `CommandApprover::approve` instead).
+const WRITING_TOOLS: [&str; 4] = ["write_file", "edit_file", "simulate", "simulate_thermal"];
+
+/// What a writing tool answers in a read-only session.
+pub const READ_ONLY_REFUSAL: &str = "refused: this session is read-only (plan or chat only), so nothing in the workspace may change";
 
 /// Approves everything (tests).
 pub struct AllowAllCommands;
@@ -243,6 +255,9 @@ impl Toolset {
     /// Execute a validated tool call.
     pub async fn execute(&self, name: &str, input: &Value) -> ToolOutcome {
         let str_arg = |k: &str| input.get(k).and_then(Value::as_str);
+        if WRITING_TOOLS.contains(&name) && !self.approver.may_write() {
+            return ToolOutcome::err(READ_ONLY_REFUSAL);
+        }
         match name {
             "read_file" => {
                 let Some(path) = str_arg("path") else {
@@ -511,6 +526,52 @@ fn search(ws: &Workspace, dir: &Path, re: &regex::Regex) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reads, never writes: what a mission agent kept to planning or chat gets.
+    struct ReadOnly;
+
+    #[async_trait::async_trait]
+    impl CommandApprover for ReadOnly {
+        async fn approve(&self, _command: &str, _cwd: &Path) -> bool {
+            false
+        }
+        fn may_write(&self) -> bool {
+            false
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_only_session_reads_but_changes_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.txt"), "hello").expect("write");
+        let tools = Toolset::new(Workspace::new(dir.path()).expect("ws"), Arc::new(ReadOnly));
+        let r = tools.execute("read_file", &json!({"path": "a.txt"})).await;
+        assert_eq!(r.content, "hello");
+        for (name, input) in [
+            ("write_file", json!({"path": "b.txt", "content": "x"})),
+            (
+                "edit_file",
+                json!({"path": "a.txt", "old_string": "hello", "new_string": "bye"}),
+            ),
+            ("simulate", json!({"model": "m.sim.json"})),
+            ("simulate_thermal", json!({"path": "c.thermal.json"})),
+        ] {
+            let out = tools.execute(name, &input).await;
+            assert!(
+                out.is_error && out.content == READ_ONLY_REFUSAL,
+                "{name}: {out:?}"
+            );
+        }
+        let c = tools
+            .execute("run_command", &json!({"command": "touch x"}))
+            .await;
+        assert!(c.is_error);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).expect("read"),
+            "hello"
+        );
+        assert!(!dir.path().join("b.txt").exists() && !dir.path().join("x").exists());
+    }
 
     #[tokio::test]
     async fn confines_paths_and_edits() {
