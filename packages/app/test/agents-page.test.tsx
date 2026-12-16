@@ -73,6 +73,27 @@ describe('the Agents page', () => {
     expect(form.getByText(/Your keys stay on the machine the agent runs on/)).toBeTruthy()
   })
 
+  it('offers the ACP server when a command would open a terminal app', async () => {
+    mount()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Codex' }))
+    const form = within(screen.getByRole('complementary', { name: 'Set up Codex' }))
+    const command = form.getByLabelText('Command')
+    expect(form.queryByRole('button', { name: /^USE / })).toBeNull()
+
+    await user.clear(command)
+    await user.type(command, 'codex')
+    expect(form.getByText(/opens Codex's terminal app, which can't run without a terminal/)).toBeTruthy()
+    await user.click(form.getByRole('button', { name: 'USE codex-acp' }))
+    expect(command).toHaveProperty('value', 'codex-acp')
+    expect(form.queryByRole('button', { name: /^USE / })).toBeNull()
+
+    // A one-shot mode is left as it is.
+    await user.clear(command)
+    await user.type(command, 'codex exec')
+    expect(form.queryByRole('button', { name: /^USE / })).toBeNull()
+  })
+
   it('opens the other tabs from the address, and switches between them', async () => {
     mount('/setup/agents?tab=mcp')
     const user = userEvent.setup()

@@ -657,11 +657,14 @@ fn with_stderr(error: String, logs: &crate::process::LogRing) -> String {
         .filter(|l| !l.is_empty())
         .collect();
     let tail = &tail[tail.len().saturating_sub(6)..];
-    if tail.is_empty() {
-        error
-    } else {
-        format!("{error}\n\n{}", tail.join("\n"))
+    let mut out = error;
+    if !tail.is_empty() {
+        out = format!("{out}\n\n{}", tail.join("\n"));
     }
+    if let Some(hint) = crate::process::terminal_hint(tail) {
+        out = format!("{out}\n\n{hint}");
+    }
+    out
 }
 
 async fn drive(

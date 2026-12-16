@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCommandLine, parseCommandLine, speaksAcp } from '../src/commandLine'
+import { acpServerFor, formatCommandLine, parseCommandLine, speaksAcp } from '../src/commandLine'
 
 describe('agent command lines', () => {
   it('never makes an empty argument out of stray spaces', () => {
@@ -22,5 +22,23 @@ describe('agent command lines', () => {
     expect(speaksAcp('codex-acp', [])).toBe(true)
     expect(speaksAcp('opencode', ['run'])).toBe(false)
     expect(speaksAcp('python', ['agent.py', 'acp'])).toBe(false)
+  })
+
+  it('runs the ACP server of a terminal app started bare', () => {
+    expect(acpServerFor('codex', [])).toEqual({ app: 'Codex', command: 'codex-acp', args: [] })
+    expect(acpServerFor('/opt/homebrew/bin/codex', [' '])).toEqual({
+      app: 'Codex',
+      command: 'codex-acp',
+      args: [],
+    })
+    expect(acpServerFor('C:\\Tools\\Claude.exe', [])?.command).toBe('claude-agent-acp')
+    expect(acpServerFor('/usr/local/bin/gemini', [])).toEqual({
+      app: 'Gemini CLI',
+      command: '/usr/local/bin/gemini',
+      args: ['--experimental-acp'],
+    })
+    expect(acpServerFor('codex', ['exec'])).toBeNull()
+    expect(acpServerFor('codex-acp', [])).toBeNull()
+    expect(acpServerFor('constructor', [])).toBeNull()
   })
 })
