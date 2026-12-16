@@ -192,6 +192,10 @@ async fn mission_over_relay_with_remote_approval_and_merge() {
             stats: None,
             created_at: now_rfc3339(),
             archived_at: None,
+            topology: None,
+            decision: None,
+            spec: None,
+            work_mode: WorkMode::Build,
         }),
         OpBody::put(MissionAgent {
             id: "ma-1".into(),

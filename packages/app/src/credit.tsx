@@ -26,6 +26,8 @@ export interface CreditState {
   members: MemberOffer | null
   /** The sync server offers Astra Agent on Astra Cloud, even where it gives no Claude credit. */
   astraAgent: boolean
+  /** The sync server asks a decision model how to organise a mission's agents (Astra Members). */
+  decisions: boolean
   /** Reads the balance again. */
   refresh: () => void
 }
@@ -36,6 +38,7 @@ const none: CreditState = {
   offer: null,
   members: null,
   astraAgent: false,
+  decisions: false,
   refresh: () => {},
 }
 const CreditContext = createContext<CreditState>(none)
@@ -55,6 +58,7 @@ export function CreditProvider({
   const [offer, setOffer] = useState<CreditOffer | null>(null)
   const [members, setMembers] = useState<MemberOffer | null>(null)
   const [astraAgent, setAstraAgent] = useState(false)
+  const [decisions, setDecisions] = useState(false)
   const readBalance = credit?.balance
   const readOffer = credit?.offer
   const readMembers = credit?.members
@@ -95,6 +99,7 @@ export function CreditProvider({
     if (!readOffer) {
       setOffer(null)
       setAstraAgent(false)
+      setDecisions(false)
       return
     }
     let live = true
@@ -103,6 +108,7 @@ export function CreditProvider({
         if (!live) return
         setOffer(o.enabled ? o : null)
         setAstraAgent(o.astraAgent === true)
+        setDecisions(o.decisions === true)
       },
       () => {},
     )
@@ -127,8 +133,8 @@ export function CreditProvider({
   }, [readMembers])
 
   const value = useMemo<CreditState>(
-    () => ({ balance, error, offer, members, astraAgent, refresh }),
-    [balance, error, offer, members, astraAgent, refresh],
+    () => ({ balance, error, offer, members, astraAgent, decisions, refresh }),
+    [balance, error, offer, members, astraAgent, decisions, refresh],
   )
   return <CreditContext.Provider value={value}>{children}</CreditContext.Provider>
 }

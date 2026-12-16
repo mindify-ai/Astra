@@ -268,6 +268,30 @@ variable "agent_daily_runs" {
   }
 }
 
+variable "openrouter_api_key" {
+  description = "Astra's own OpenRouter API key: turns on topology decisions on Astra Cloud, where the relay asks the decision model how to organise a mission's agents, for Astra Members and their free trial. The address is fixed in the relay, and the key can only ask that one question. Empty: runner nodes decide by their own rules. Kept in Secret Manager."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "decisions_daily" {
+  description = "The most topology decisions all people together may ask for in one UTC day. Unset: no cap. Needs openrouter_api_key."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.decisions_daily == null ? true : var.decisions_daily >= 0 && floor(var.decisions_daily) == var.decisions_daily
+    error_message = "A decision cap is a whole number, and can't be negative."
+  }
+}
+
+variable "decisions_model" {
+  description = "The decision model the relay asks, as OpenRouter names it. Unset: the one pinned in the relay's code."
+  type        = string
+  default     = null
+}
+
 variable "credit_grant_usd" {
   description = "Astra credit each new account gets once, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
   type        = number

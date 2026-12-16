@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entities::{Entity, EntityKind, WorkMode};
+use crate::entities::{Entity, EntityKind, Topology, WorkMode};
 use crate::hlc::Hlc;
 
 /// A side effect addressed to a runner node (tagged by `type`).
@@ -70,6 +70,11 @@ pub enum Command {
         mission_agent_id: String,
         work_mode: WorkMode,
     },
+    /// Choose the topology of a mission whose decision is in `review`. The node then builds the team and starts.
+    SetTopology {
+        mission_id: String,
+        topology: Topology,
+    },
     /// Start a mission agent the client just put on a mission that is already under way.
     AddAgent {
         mission_agent_id: String,
@@ -97,6 +102,9 @@ pub enum Command {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+// Most ops are puts, and an op is handled one at a time and dropped: boxing the entity would cost an
+// allocation for every one of them to save space in the few that are not.
+#[allow(clippy::large_enum_variant)]
 pub enum OpBody {
     /// Create or replace an entity (LWW per field).
     Put { entity: Entity },

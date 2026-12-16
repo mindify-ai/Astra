@@ -30,6 +30,7 @@ import {
   roleName,
 } from '../select'
 import { Composer } from '../shared/composer'
+import { DecisionBanner } from '../shared/decision'
 import { agentMentions, commandsFor, missionHarnesses } from '../shared/harness'
 import { ArchivedBanner, MissionActions } from '../shared/missionActions'
 import { SideChat, sendFromComposer } from '../shared/sideChat'
@@ -221,6 +222,7 @@ export function Thread({ missionId }: { missionId: string }) {
           className={cx('flex min-w-0 flex-[999_1_560px] flex-col', ui.sideOpen && 'min-h-0 overflow-y-auto')}
         >
           <ArchivedBanner missionId={missionId} />
+          <DecisionBanner missionId={missionId} />
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line px-8 py-6">
             <div className="flex flex-col gap-2">
               <Eyebrow>Mission {missionNo(mission)}</Eyebrow>

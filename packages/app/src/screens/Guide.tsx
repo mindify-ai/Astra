@@ -122,8 +122,15 @@ function useShortcuts() {
 
 const CONCEPTS = [
   { k: 'Mission', v: 'One goal for your agents, on one repository and branch.' },
-  { k: 'Split the work', v: 'Agents take roles (plan, build, test, review) and share the goal.' },
-  { k: 'Race', v: 'Each agent attempts the whole goal; you pick the best result.' },
+  {
+    k: 'Auto',
+    v: 'Astra reads the goal, picks one of five shapes for the agents and builds the team. It asks you when it is not sure.',
+  },
+  { k: 'Solo', v: 'One agent does the whole thing.' },
+  { k: 'Pipeline', v: 'Agents take roles (plan, build, test, review) and work one after another.' },
+  { k: 'Swarm', v: 'A planner slices the work; builders take a slice each, in parallel.' },
+  { k: 'Race', v: 'Each builder attempts the whole goal; you pick the best result.' },
+  { k: 'Review loop', v: 'A builder and a reviewer go rounds until the work passes.' },
   { k: 'Needs you', v: 'Approvals and choices waiting on you, on every device.' },
   {
     k: 'Runner node',

@@ -58,6 +58,39 @@ export type MissionMode = 'split' | 'race'
 /** What a mission agent may do: build (edit and run), or read-only plan only or chat only. */
 export type WorkMode = 'build' | 'plan' | 'chat'
 export type MissionStatus = 'draft' | 'working' | 'needsYou' | 'done' | 'merged'
+/**
+ * The shape a mission's agents work in: one builder (`solo`); planner, builder, tester and reviewer in turn
+ * (`pipeline`); a planner's slices built in parallel and merged (`swarm`); builders racing on the whole goal
+ * (`race`); a builder and a reviewer going rounds (`loop`).
+ */
+export type Topology = 'solo' | 'pipeline' | 'swarm' | 'race' | 'loop'
+export type DecisionState = 'pending' | 'review' | 'decided'
+/** Who decided: the decision model (TypeSafe's Jev, through the relay), the runner node's rules, or a person. */
+export type DecisionSource = 'jev' | 'rules' | 'person'
+/** How likely one topology is, in whole percent. */
+export interface TopologyOdds {
+  topology: Topology
+  p: number
+}
+/** The typed decision about a mission's topology. Every number is whole percent (0 to 100). */
+export interface Decision {
+  state: DecisionState
+  source: DecisionSource
+  topology: Topology | null
+  confidence: number | null
+  probabilities: TopologyOdds[]
+  size: number | null
+  risk: number | null
+  needsTests: number | null
+  model: string | null
+  decidedBy: Id | null
+  decidedAt: Timestamp | null
+}
+/** The checks and constraints read from a mission's prompt. */
+export interface MissionSpec {
+  doneWhen: string[]
+  constraints: string[]
+}
 export interface Mission {
   kind: 'mission'
   id: Id
@@ -77,6 +110,14 @@ export interface Mission {
   createdAt: Timestamp
   /** When the owner archived it; null when active. */
   archivedAt: Timestamp | null
+  /** The shape its agents work in. Null (or missing, in older ops) before topologies and until decided: read it with `topologyOf`. */
+  topology: Topology | null
+  /** How the topology was decided; null when a person set the team by hand. */
+  decision: Decision | null
+  /** The checks and constraints read from the prompt. */
+  spec: MissionSpec | null
+  /** What the agents the node seats may do (missing in older ops: build). */
+  workMode: WorkMode
 }
 
 export type Role = 'planner' | 'builder' | 'tester' | 'reviewer' | 'writer'
@@ -345,6 +386,7 @@ export type Command =
   | { type: 'disconnectAgent'; agentId: Id }
   | { type: 'switchAgent'; missionAgentId: Id; agentId: Id }
   | { type: 'setWorkMode'; missionAgentId: Id; workMode: WorkMode }
+  | { type: 'setTopology'; missionId: Id; topology: Topology }
   | { type: 'addAgent'; missionAgentId: Id }
   | { type: 'removeAgent'; missionAgentId: Id }
   | { type: 'archiveMission'; missionId: Id; archived: boolean }

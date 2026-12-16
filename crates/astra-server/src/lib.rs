@@ -12,6 +12,7 @@
 //! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ANTHROPIC_API_KEY`, `ASTRA_CREDIT_GRANT_USD`,
 //! `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_DAILY_BUDGET_USD`, `ASTRA_ANTHROPIC_API_BASE` (Astra credit);
 //! `ASTRA_VIORANT_RUN_KEY`, `ASTRA_AGENT_DAILY_RUNS` (Astra Agent on Astra Cloud);
+//! `ASTRA_OPENROUTER_API_KEY`, `ASTRA_DECISIONS_MODEL`, `ASTRA_DECISIONS_DAILY` (topology decisions);
 //! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
@@ -19,6 +20,7 @@ pub mod agent;
 pub mod auth;
 pub mod billing;
 pub mod clerk;
+pub mod decide;
 pub mod llm;
 pub mod pg;
 pub mod ratelimit;
@@ -69,6 +71,8 @@ pub struct ServerConfig {
     pub llm: llm::LlmConfig,
     /// Astra Agent on Astra Cloud (`/v1/agent/*`).
     pub agent: agent::AgentConfig,
+    /// Topology decisions by a decision model (`/v1/decisions`).
+    pub decide: decide::DecideConfig,
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
@@ -100,6 +104,7 @@ impl Default for ServerConfig {
             stripe: billing::StripeConfig::default(),
             llm: llm::LlmConfig::default(),
             agent: agent::AgentConfig::default(),
+            decide: decide::DecideConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
             proxy_hops: 1,
@@ -207,6 +212,8 @@ pub struct AppState {
     pub llm: Arc<llm::Gateway>,
     /// Astra Agent runs that are going, and the limits on them.
     pub agent: Arc<agent::AgentRuns>,
+    /// The decision model's client, and the limits on asking it.
+    pub decisions: Arc<decide::Decisions>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -282,6 +289,14 @@ pub async fn build_state(
             "Astra Agent on Astra Cloud is on"
         );
     }
+    let decisions = decide::Decisions::new().map_err(StartupError::Http)?;
+    if config.decide.ready() {
+        tracing::info!(
+            model = %config.decide.model,
+            daily = ?config.decide.daily,
+            "topology decisions by a decision model are on"
+        );
+    }
     Ok(AppState {
         config: Arc::new(config),
         hub,
@@ -301,6 +316,7 @@ pub async fn build_state(
         credit: Arc::new(credit),
         llm: Arc::new(gateway),
         agent: Arc::new(agent_runs),
+        decisions: Arc::new(decisions),
     })
 }
 
@@ -383,6 +399,12 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/agent/run",
             post(agent::run).layer(DefaultBodyLimit::max(agent::MAX_TASK_BYTES + 16 * 1024)),
+        )
+        .route(
+            "/v1/decisions",
+            get(decide::offered)
+                .post(decide::decide)
+                .layer(DefaultBodyLimit::max(decide::MAX_GOAL_BYTES + 32 * 1024)),
         )
         .route("/v1/remote/hosts", get(remote::hosts))
         .route("/v1/remote/listen", get(remote::listen))

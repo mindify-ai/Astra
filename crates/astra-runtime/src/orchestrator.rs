@@ -135,6 +135,11 @@ const HALTED: &str = "the mission was archived or deleted";
 const DISCONNECTED: &str = "its agent was disconnected";
 /// What a mission agent shows after its agent was disconnected.
 const DISCONNECTED_DETAIL: &str = "stopped: agent disconnected";
+/// Why a mission whose team the node seats can't start.
+const NO_ROSTER: &str =
+    "no agent is connected on this computer. Connect one in Agents, then start the mission again";
+/// How many times a review loop's builder is sent back before a person looks.
+pub const LOOP_ROUNDS: usize = 3;
 
 struct LiveAgent {
     mission_id: String,
@@ -341,7 +346,11 @@ impl Orchestrator {
         let actor = op.actor.clone();
         tracing::info!(op = %op.id, ?command, %actor, "executing command");
         let result = match command {
-            Command::StartMission { mission_id } => self.start_mission(&mission_id),
+            Command::StartMission { mission_id } => self.start_mission(&mission_id).await,
+            Command::SetTopology {
+                mission_id,
+                topology,
+            } => self.set_topology(&mission_id, topology, &actor).await,
             Command::Approve { approval_id } => self.decide(&approval_id, &actor, true),
             Command::Deny { approval_id } => self.decide(&approval_id, &actor, false),
             Command::SendMessage {
@@ -952,26 +961,27 @@ impl Orchestrator {
     }
 
     /// The directory a mission agent works in, made again when it is not on disk: the mission stopped before
-    /// creating it, or it was deleted since. A split mission has one worktree on the mission branch; a race has
-    /// one per builder on that builder's branch, and a plain directory for everyone else (the reviewer). A new
+    /// creating it, or it was deleted since. A solo, pipeline or loop mission has one worktree on the mission
+    /// branch. A race has one per builder on that builder's branch, and a plain directory for everyone else (the
+    /// reviewer). A swarm has one per builder too, and the mission branch's worktree for everyone else. A new
     /// worktree is checked out on the same branch, so it has everything committed there so far.
     async fn ensure_worktree(
         &self,
         ma: &MissionAgent,
         mission: &Mission,
     ) -> Result<PathBuf, String> {
-        let (name, branch) = match (mission.mode, ma.role) {
-            (MissionMode::Split, _) => ("main".to_string(), mission.branch.clone()),
-            (MissionMode::Race, Role::Builder) => {
-                let label = self.race_label(ma, mission)?;
-                let branch = format!("{}-{}", mission.branch, label.to_lowercase());
-                (label, branch)
-            }
-            (MissionMode::Race, _) => {
-                let dir = self.worktree_dir(&mission.id, "review");
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                return Ok(dir);
-            }
+        // Only whether builders have branches of their own matters here, not how many agents there are.
+        let shape = mission.shape(2);
+        let (name, branch) = if shape.parallel_builders() && ma.role == Role::Builder {
+            let label = self.race_label(ma, mission)?;
+            let branch = format!("{}-{}", mission.branch, label.to_lowercase());
+            (label, branch)
+        } else if shape == Topology::Race {
+            let dir = self.worktree_dir(&mission.id, "review");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            return Ok(dir);
+        } else {
+            ("main".to_string(), mission.branch.clone())
         };
         let dir = self.worktree_dir(&mission.id, &name);
         // Still there. The agent may have moved it to another branch; it is the agent's worktree all the same.
@@ -1037,8 +1047,8 @@ impl Orchestrator {
         }
     }
 
-    /// A race builder's label (`A`, `B`, ...): the one its branch ends with, or, before it has a branch, the
-    /// one `run_race` gives it.
+    /// A race or swarm builder's label (`A`, `B`, ...): the one its branch ends with, or, before it has a branch,
+    /// the one `run_race` or `run_swarm` gives it.
     fn race_label(&self, ma: &MissionAgent, mission: &Mission) -> Result<String, String> {
         let started = ma
             .branch
@@ -1061,7 +1071,7 @@ impl Orchestrator {
             .iter()
             .position(|id| *id == ma.id)
             .map(label_for)
-            .ok_or_else(|| "it is no longer a builder in this race".to_string())
+            .ok_or_else(|| "it is no longer a builder in this mission".to_string())
     }
 
     fn deliver(&self, ma_id: &str, body: &str) -> bool {
@@ -1671,6 +1681,18 @@ impl Orchestrator {
         worktree: &std::path::Path,
         task_id: Option<&str>,
     ) -> Result<String, String> {
+        self.run_turn_as(ma, prompt, worktree, task_id, None).await
+    }
+
+    /// `run_turn`, with what the agent's status says while the turn runs (`round 2 of 3`, `slice B`).
+    async fn run_turn_as(
+        &self,
+        ma: &MissionAgent,
+        prompt: &str,
+        worktree: &std::path::Path,
+        task_id: Option<&str>,
+        detail: Option<&str>,
+    ) -> Result<String, String> {
         if let Some(t) = task_id {
             if let Ok(mut m) = self.inner.task_of.lock() {
                 m.insert(ma.id.clone(), t.to_string());
@@ -1681,7 +1703,10 @@ impl Orchestrator {
                 [("column", json!("working"))],
             )]);
         }
-        let mut fields = vec![("status", json!("working")), ("statusDetail", Value::Null)];
+        let mut fields = vec![
+            ("status", json!("working")),
+            ("statusDetail", json!(detail)),
+        ];
         if ma.started_at.is_none() {
             fields.push(("startedAt", json!(now_rfc3339())));
         }
@@ -2230,8 +2255,12 @@ impl Orchestrator {
         if mission.status == MissionStatus::Draft {
             return Ok(());
         }
-        if mission.mode == MissionMode::Race {
-            return Err("a race's entrants are fixed once it starts".into());
+        match mission.shape(2) {
+            Topology::Race => return Err("a race's entrants are fixed once it starts".into()),
+            Topology::Swarm if ma.role == Role::Builder => {
+                return Err("a swarm's slices are fixed once it starts".into());
+            }
+            _ => {}
         }
         let worktree = self
             .ensure_worktree(&ma, &mission)
@@ -2354,8 +2383,13 @@ impl Orchestrator {
             .join(sanitize(name))
     }
 
-    fn start_mission(&self, mission_id: &str) -> CmdResult {
-        let (mission, repo, agents, path) = self.mission_context(mission_id)?;
+    /// Starts a mission. One that asks for a decision (`decision.state: pending`) is decided first: by the
+    /// decision model through the relay when it asked for one and the relay offers it, else by the rules. An
+    /// answer the model is not sure of stops here and waits for a person (`setTopology`). A decided mission with
+    /// no agents gets its team seated on this node's connected agents; one that came with agents runs as given.
+    async fn start_mission(&self, mission_id: &str) -> CmdResult {
+        let mission = read(self.host(), |s| s.missions.get(mission_id).cloned())
+            .ok_or_else(|| format!("unknown mission {mission_id}"))?;
         if mission.archived_at.is_some() {
             return Err("the mission is archived".into());
         }
@@ -2365,8 +2399,206 @@ impl Orchestrator {
         ) {
             return Err(format!("mission {mission_id} is {:?}", mission.status));
         }
-        if mission.mode == MissionMode::Race && !agents.iter().any(|a| a.role == Role::Builder) {
-            return Err("a race needs at least one builder".into());
+        match mission.decision.as_ref().map(|d| (d.state, d.source)) {
+            Some((DecisionState::Review, _)) => {
+                return Err("choose how to run this mission first".into());
+            }
+            Some((DecisionState::Pending, source)) => {
+                let roster = self.roster();
+                if roster.is_empty() && !self.has_team(mission_id) {
+                    return Err(NO_ROSTER.into());
+                }
+                let decision = self.decide_topology(&mission, source, roster.len()).await;
+                if decision.state == DecisionState::Review {
+                    self.ask_topology(&mission, &decision);
+                    return Ok(());
+                }
+                self.assemble(&mission, &decision, &roster)?;
+            }
+            Some((DecisionState::Decided, _)) if !self.has_team(mission_id) => {
+                let roster = self.roster();
+                let decision = mission.decision.clone().unwrap_or_else(|| {
+                    // Unreachable: this arm matched a decision.
+                    Decision::pending(DecisionSource::Rules)
+                });
+                self.assemble(&mission, &decision, &roster)?;
+            }
+            _ => {}
+        }
+        self.launch(mission_id)
+    }
+
+    /// This node's connected agents that can take a role, in id order.
+    fn roster(&self) -> Vec<RosterAgent> {
+        let node = self.host().node_id();
+        let mut roster = read(self.host(), |s| {
+            s.agents
+                .values()
+                .filter(|a| {
+                    a.adapter.is_some()
+                        && a.status == AgentStatus::Connected
+                        && a.node_id.as_deref().is_none_or(|n| n == node)
+                })
+                .map(|a| RosterAgent {
+                    id: a.id.clone(),
+                    name: a.name.clone(),
+                })
+                .collect::<Vec<_>>()
+        });
+        roster.sort_by(|a, b| a.id.cmp(&b.id));
+        roster
+    }
+
+    fn has_team(&self, mission_id: &str) -> bool {
+        read(self.host(), |s| {
+            s.mission_agents
+                .values()
+                .any(|ma| ma.mission_id == mission_id && ma.enabled)
+        })
+    }
+
+    /// Asks the decision model when the mission asked for it, and falls back to the rules on any failure: a
+    /// mission never waits on the relay. The model's name is logged, never the goal.
+    async fn decide_topology(
+        &self,
+        mission: &Mission,
+        source: DecisionSource,
+        agents: usize,
+    ) -> Decision {
+        let input = DecisionInput::new(&mission.goal, mission.spec.as_ref(), agents);
+        if source == DecisionSource::Jev
+            && let Some(gateway) = self.inner.config.llm_gateway.as_deref()
+        {
+            match gateway.decide(&input).await {
+                Ok(answer) => {
+                    tracing::info!(
+                        mission = %mission.id,
+                        topology = answer.topology.as_str(),
+                        confidence = answer.confidence,
+                        "topology decided by the decision model"
+                    );
+                    return decision_from(&answer, DecisionSource::Jev, &now_rfc3339());
+                }
+                Err(e) => {
+                    tracing::info!(mission = %mission.id, error = %e, "decision model not used: deciding by rules");
+                }
+            }
+        }
+        decision_from(
+            &decide_by_rules(&input),
+            DecisionSource::Rules,
+            &now_rfc3339(),
+        )
+    }
+
+    /// Records a decision the model is not sure of and waits for a person to choose.
+    fn ask_topology(&self, mission: &Mission, decision: &Decision) {
+        self.emit(vec![
+            OpBody::patch(
+                EntityKind::Mission,
+                &mission.id,
+                [
+                    ("decision", json!(decision)),
+                    ("status", json!("needsYou")),
+                    ("nodeId", json!(self.host().node_id())),
+                ],
+            ),
+            OpBody::put(Task {
+                id: topology_task_id(&mission.id),
+                mission_id: mission.id.clone(),
+                title: "Choose how to run this".into(),
+                role: Role::Planner,
+                mission_agent_id: None,
+                column: TaskColumn::NeedsYou,
+                note: None,
+                merged_by: None,
+                approval_id: None,
+                order: 0,
+            }),
+        ]);
+    }
+
+    /// Writes a decided decision to the mission and, when it has no agents yet, seats its team.
+    fn assemble(
+        &self,
+        mission: &Mission,
+        decision: &Decision,
+        roster: &[RosterAgent],
+    ) -> CmdResult {
+        let topology = decision
+            .topology
+            .ok_or_else(|| "the decision names no topology".to_string())?;
+        let mut ops = Vec::new();
+        if !self.has_team(&mission.id) {
+            let seats = team_for(decision, roster);
+            if seats.is_empty() {
+                return Err(NO_ROSTER.into());
+            }
+            for (i, seat) in seats.iter().enumerate() {
+                ops.push(OpBody::put(MissionAgent {
+                    id: format!("{}-ma-{i}", mission.id),
+                    mission_id: mission.id.clone(),
+                    agent_id: seat.agent_id.clone(),
+                    role: seat.role,
+                    enabled: true,
+                    status: MissionAgentStatus::Queued,
+                    status_detail: None,
+                    steered_by: None,
+                    task: None,
+                    started_at: None,
+                    branch: None,
+                    latest: vec![],
+                    agent_type_id: None,
+                    work_mode: mission.work_mode,
+                }));
+            }
+        }
+        ops.push(OpBody::patch(
+            EntityKind::Mission,
+            &mission.id,
+            [
+                ("decision", json!(decision)),
+                ("topology", json!(topology)),
+                ("mode", json!(topology.mode())),
+            ],
+        ));
+        self.emit(ops);
+        Ok(())
+    }
+
+    /// A person names the topology of a mission whose decision waits for them. The team is seated and the
+    /// mission starts.
+    async fn set_topology(&self, mission_id: &str, topology: Topology, actor: &str) -> CmdResult {
+        let mission = self.editable_mission(mission_id, actor)?;
+        let before = mission
+            .decision
+            .as_ref()
+            .filter(|d| d.state == DecisionState::Review)
+            .ok_or_else(|| "this mission is not waiting for a topology".to_string())?;
+        let roster = self.roster();
+        if roster.is_empty() && !self.has_team(mission_id) {
+            return Err(NO_ROSTER.into());
+        }
+        let input = DecisionInput::new(&mission.goal, mission.spec.as_ref(), roster.len());
+        let decision = decision_by_person(topology, Some(before), &input, actor, &now_rfc3339());
+        self.assemble(&mission, &decision, &roster)?;
+        self.emit(vec![OpBody::patch(
+            EntityKind::Task,
+            topology_task_id(mission_id),
+            [
+                ("column", json!("done")),
+                ("note", json!(topology.as_str())),
+            ],
+        )]);
+        self.launch(mission_id)
+    }
+
+    /// Runs a mission whose team is in place, in the engine of its shape.
+    fn launch(&self, mission_id: &str) -> CmdResult {
+        let (mission, repo, agents, path) = self.mission_context(mission_id)?;
+        let shape = mission.shape(agents.len());
+        if shape.parallel_builders() && !agents.iter().any(|a| a.role == Role::Builder) {
+            return Err(format!("a {} needs at least one builder", shape.as_str()));
         }
         self.emit(vec![OpBody::patch(
             EntityKind::Mission,
@@ -2378,9 +2610,13 @@ impl Orchestrator {
         )]);
         let o = self.clone();
         tokio::spawn(async move {
-            let r = match mission.mode {
-                MissionMode::Split => o.run_split(&mission, &repo, &agents, &path).await,
-                MissionMode::Race => o.run_race(&mission, &repo, &agents, &path).await,
+            let r = match shape {
+                Topology::Solo | Topology::Pipeline => {
+                    o.run_split(&mission, &repo, &agents, &path).await
+                }
+                Topology::Race => o.run_race(&mission, &repo, &agents, &path).await,
+                Topology::Loop => o.run_loop(&mission, &agents, &path).await,
+                Topology::Swarm => o.run_swarm(&mission, &agents, &path).await,
             };
             if let Err(e) = r {
                 if e == HALTED {
@@ -2458,29 +2694,7 @@ impl Orchestrator {
         agents: &[MissionAgent],
         path: &std::path::Path,
     ) -> CmdResult {
-        let wt_dir = self.worktree_dir(&mission.id, "main");
-        let (p, base, branch, d) = (
-            path.to_path_buf(),
-            mission.base_branch.clone(),
-            mission.branch.clone(),
-            wt_dir.clone(),
-        );
-        let worktree = blocking(move || {
-            git::create_worktree(&p, &base, &branch, &d).map_err(|e| e.to_string())
-        })
-        .await?;
-        self.emit(
-            agents
-                .iter()
-                .map(|a| {
-                    OpBody::patch(
-                        EntityKind::MissionAgent,
-                        &a.id,
-                        [("branch", json!(mission.branch))],
-                    )
-                })
-                .collect(),
-        );
+        let worktree = self.mission_worktree(mission, agents.iter(), path).await?;
 
         let mut plan_text = String::new();
         let mut order = 1;
@@ -2539,7 +2753,53 @@ impl Orchestrator {
             .await?;
         }
 
-        let (wt, msg) = (worktree.clone(), format!("astra: {}", mission.title));
+        self.finish_single(mission, path, &worktree, result_agent, order, None)
+            .await
+    }
+
+    /// The mission's own worktree, on the mission branch, and that branch written to the agents who work in it.
+    async fn mission_worktree<'a>(
+        &self,
+        mission: &Mission,
+        agents: impl Iterator<Item = &'a MissionAgent>,
+        path: &std::path::Path,
+    ) -> Result<PathBuf, String> {
+        let (p, base, branch, d) = (
+            path.to_path_buf(),
+            mission.base_branch.clone(),
+            mission.branch.clone(),
+            self.worktree_dir(&mission.id, "main"),
+        );
+        let worktree = blocking(move || {
+            git::create_worktree(&p, &base, &branch, &d).map_err(|e| e.to_string())
+        })
+        .await?;
+        self.emit(
+            agents
+                .map(|a| {
+                    OpBody::patch(
+                        EntityKind::MissionAgent,
+                        &a.id,
+                        [("branch", json!(mission.branch))],
+                    )
+                })
+                .collect(),
+        );
+        Ok(worktree)
+    }
+
+    /// Ends a mission that has one result: commits what is in its worktree, writes the result and asks a person
+    /// to review and merge. `note` is what that person should know first.
+    async fn finish_single(
+        &self,
+        mission: &Mission,
+        path: &std::path::Path,
+        worktree: &std::path::Path,
+        result_agent: String,
+        order: i64,
+        note: Option<String>,
+    ) -> CmdResult {
+        let (wt, msg) = (worktree.to_path_buf(), format!("astra: {}", mission.title));
         blocking(move || git::commit_all(&wt, &msg).map_err(|e| e.to_string())).await?;
         let (p, base, branch) = (
             path.to_path_buf(),
@@ -2567,7 +2827,7 @@ impl Orchestrator {
                 [("stats", json!(stats)), ("status", json!("needsYou"))],
             ),
         ]);
-        self.new_task(
+        let task = self.new_task(
             mission,
             None,
             Role::Reviewer,
@@ -2575,7 +2835,284 @@ impl Orchestrator {
             TaskColumn::NeedsYou,
             order,
         );
+        if let Some(note) = note {
+            self.emit(vec![OpBody::patch(
+                EntityKind::Task,
+                &task,
+                [("note", json!(note))],
+            )]);
+        }
         Ok(())
+    }
+
+    /// A review loop: the builder makes the change, the reviewer answers `Verdict: pass` or `Verdict: changes`,
+    /// and on `changes` the builder gets the review and goes again, at most `LOOP_ROUNDS` times. A review with
+    /// no verdict ends the loop, so a person looks rather than the agents going round. Without a reviewer the
+    /// builder runs once.
+    async fn run_loop(
+        &self,
+        mission: &Mission,
+        agents: &[MissionAgent],
+        path: &std::path::Path,
+    ) -> CmdResult {
+        let worktree = self.mission_worktree(mission, agents.iter(), path).await?;
+        let builder = agents
+            .iter()
+            .find(|a| a.role == Role::Builder)
+            .or_else(|| agents.first())
+            .ok_or_else(|| "the mission has no enabled agents".to_string())?;
+        let reviewer = agents
+            .iter()
+            .find(|a| a.role == Role::Reviewer && a.id != builder.id);
+        let mut order = 1;
+        let mut notes = String::new();
+        let mut open = false;
+        for round in 1..=LOOP_ROUNDS {
+            let detail = format!("round {round} of {LOOP_ROUNDS}");
+            let (title, prompt) = if round == 1 {
+                (
+                    builder
+                        .task
+                        .clone()
+                        .unwrap_or_else(|| mission.title.clone()),
+                    prompt_for(Role::Builder, mission, ""),
+                )
+            } else {
+                (
+                    format!("Round {round}: address the review"),
+                    rework_prompt(mission, &notes),
+                )
+            };
+            let task = self.new_task(
+                mission,
+                Some(builder),
+                Role::Builder,
+                title,
+                TaskColumn::Queued,
+                order,
+            );
+            order += 1;
+            self.run_turn_as(builder, &prompt, &worktree, Some(&task), Some(&detail))
+                .await?;
+            let Some(reviewer) = reviewer else { break };
+            let (wt, msg) = (worktree.clone(), format!("astra: {}", mission.title));
+            blocking(move || git::commit_all(&wt, &msg).map_err(|e| e.to_string())).await?;
+            let title = if round == 1 {
+                reviewer
+                    .task
+                    .clone()
+                    .unwrap_or_else(|| format!("Review: {}", mission.title))
+            } else {
+                format!("Round {round}: review")
+            };
+            let task = self.new_task(
+                mission,
+                Some(reviewer),
+                Role::Reviewer,
+                title,
+                TaskColumn::Queued,
+                order,
+            );
+            order += 1;
+            let review = self
+                .run_turn_as(
+                    reviewer,
+                    &loop_review_prompt(mission, round),
+                    &worktree,
+                    Some(&task),
+                    Some(&detail),
+                )
+                .await?;
+            open = parse_verdict(&review) == Some(false);
+            if !open {
+                break;
+            }
+            notes = review;
+        }
+        let note =
+            open.then(|| format!("The reviewer still asks for changes after {LOOP_ROUNDS} rounds"));
+        self.finish_single(mission, path, &worktree, builder.id.clone(), order, note)
+            .await
+    }
+
+    /// A swarm: the planner cuts the work into one slice per builder, the builders work their slices at the
+    /// same time on branches of their own (`<branch>-a`, `-b`, ...), each branch is merged into the mission
+    /// branch, and the tester and reviewer then work on the merged tree. One result, on the mission branch. A
+    /// slice that fails or does not merge stops the mission for a person; its branch keeps the work.
+    async fn run_swarm(
+        &self,
+        mission: &Mission,
+        agents: &[MissionAgent],
+        path: &std::path::Path,
+    ) -> CmdResult {
+        let worktree = self
+            .mission_worktree(
+                mission,
+                agents.iter().filter(|a| a.role != Role::Builder),
+                path,
+            )
+            .await?;
+        let builders: Vec<&MissionAgent> =
+            agents.iter().filter(|a| a.role == Role::Builder).collect();
+        let labels: Vec<String> = (0..builders.len()).map(label_for).collect();
+
+        let mut order = 1;
+        let mut plan_text = String::new();
+        if let Some(planner) = agents.iter().find(|a| a.role == Role::Planner) {
+            let title = planner
+                .task
+                .clone()
+                .unwrap_or_else(|| format!("Slice: {}", mission.title));
+            let task = self.new_task(
+                mission,
+                Some(planner),
+                Role::Planner,
+                title,
+                TaskColumn::Queued,
+                order,
+            );
+            order += 1;
+            let text = self
+                .run_turn(
+                    planner,
+                    &swarm_plan_prompt(mission, &labels),
+                    &worktree,
+                    Some(&task),
+                )
+                .await?;
+            let (_, plan) = self.take_turn_text(&planner.id);
+            // The slices are read from what the planner wrote; a plan tool's steps come first when it used one.
+            plan_text = match render_plan(&plan, "") {
+                steps if steps.is_empty() => text.trim().to_string(),
+                steps => format!("{steps}\n\n{}", text.trim()),
+            };
+        }
+        let slices = parse_slices(&plan_text, &labels);
+
+        let mut runs = Vec::new();
+        let mut entries = Vec::new();
+        for (ma, label) in builders.iter().zip(&labels) {
+            let branch = format!("{}-{}", mission.branch, label.to_lowercase());
+            let (p, base, b, d) = (
+                path.to_path_buf(),
+                mission.base_branch.clone(),
+                branch.clone(),
+                self.worktree_dir(&mission.id, label),
+            );
+            let wt = blocking(move || {
+                git::create_worktree(&p, &base, &b, &d).map_err(|e| e.to_string())
+            })
+            .await?;
+            self.emit(vec![OpBody::patch(
+                EntityKind::MissionAgent,
+                &ma.id,
+                [("branch", json!(branch))],
+            )]);
+            let slice = slices.get(label).cloned();
+            let title = ma.task.clone().unwrap_or_else(|| match &slice {
+                Some(text) => format!("Slice {label}: {}", clip(text, 80)),
+                None => format!("Slice {label}: {}", mission.title),
+            });
+            let task = self.new_task(
+                mission,
+                Some(ma),
+                Role::Builder,
+                title,
+                TaskColumn::Queued,
+                order,
+            );
+            order += 1;
+            entries.push((label.clone(), branch, wt.clone()));
+            let o = self.clone();
+            let ma = (*ma).clone();
+            let prompt = slice_prompt(mission, &plan_text, label, slice.as_deref(), labels.len());
+            let detail = format!("slice {label}");
+            runs.push(async move {
+                o.run_turn_as(&ma, &prompt, &wt, Some(&task), Some(&detail))
+                    .await
+            });
+        }
+        let outcomes = futures::future::join_all(runs).await;
+        if self.is_halted(&mission.id) {
+            return Err(HALTED.into());
+        }
+        for ((label, _, _), outcome) in entries.iter().zip(&outcomes) {
+            match outcome {
+                Ok(_) => {}
+                Err(e) if e == HALTED || e == DISCONNECTED => return Err(e.clone()),
+                Err(e) => return Err(format!("slice {label} did not finish ({e})")),
+            }
+        }
+
+        // Whatever the planner left in the mission's worktree is committed first, so the merges start clean.
+        let (wt, msg) = (worktree.clone(), format!("astra: {}", mission.title));
+        blocking(move || git::commit_all(&wt, &msg).map_err(|e| e.to_string())).await?;
+        for (label, branch, wt) in &entries {
+            let (w, msg) = (
+                wt.clone(),
+                format!("astra: {} (slice {label})", mission.title),
+            );
+            blocking(move || git::commit_all(&w, &msg).map_err(|e| e.to_string())).await?;
+            // Merged in the mission's worktree, where the mission branch is checked out, so its files follow.
+            let (w, b, into, msg) = (
+                worktree.clone(),
+                branch.clone(),
+                mission.branch.clone(),
+                format!("astra: merge slice {label}"),
+            );
+            let merged = blocking(move || Ok(git::merge_branch(&w, &b, &into, &msg))).await?;
+            match merged {
+                Ok(_) => {}
+                Err(git::GitError::Conflict { .. }) => {
+                    return Err(format!(
+                        "slice {label} conflicts with the slices merged before it. Its work is on {branch}: \
+                         merge it into {} by hand, or start a mission to resolve the conflict",
+                        mission.branch
+                    ));
+                }
+                Err(e) => return Err(format!("slice {label} could not be merged ({e})")),
+            }
+        }
+
+        let mut result_agent = builders
+            .first()
+            .map(|a| a.id.clone())
+            .or_else(|| agents.first().map(|a| a.id.clone()))
+            .unwrap_or_default();
+        if builders.is_empty()
+            && let Some(first) = agents.iter().find(|a| a.role != Role::Planner)
+        {
+            result_agent = first.id.clone();
+        }
+        let after: Vec<&MissionAgent> = agents
+            .iter()
+            .filter(|a| !matches!(a.role, Role::Planner | Role::Builder))
+            .collect();
+        let mut queue = Vec::new();
+        for ma in after {
+            let title = ma
+                .task
+                .clone()
+                .unwrap_or_else(|| default_task_title(ma.role, &mission.title));
+            let task = self.new_task(mission, Some(ma), ma.role, title, TaskColumn::Queued, order);
+            order += 1;
+            queue.push((ma.clone(), task));
+        }
+        for (ma, task) in queue {
+            if ma.role == Role::Reviewer {
+                let (wt, msg) = (worktree.clone(), format!("astra: {}", mission.title));
+                blocking(move || git::commit_all(&wt, &msg).map_err(|e| e.to_string())).await?;
+            }
+            self.run_turn(
+                &ma,
+                &prompt_for(ma.role, mission, &plan_text),
+                &worktree,
+                Some(&task),
+            )
+            .await?;
+        }
+        self.finish_single(mission, path, &worktree, result_agent, order, None)
+            .await
     }
 
     async fn run_race(
@@ -3224,6 +3761,28 @@ fn render_plan(plan: &[PlanStep], text: &str) -> String {
         .join("\n")
 }
 
+/// The mission's spec as it is put in a brief: what must be true when the work is done, and what must hold
+/// throughout. Empty when the mission has none.
+fn spec_brief(mission: &Mission) -> String {
+    let Some(spec) = mission.spec.as_ref().filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for (heading, lines) in [
+        ("Done when", &spec.done_when),
+        ("Constraints", &spec.constraints),
+    ] {
+        if lines.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n\n{heading}:"));
+        for line in lines {
+            out.push_str(&format!("\n- {line}"));
+        }
+    }
+    out
+}
+
 /// The prompt for a role.
 pub fn prompt_for(role: Role, mission: &Mission, plan: &str) -> String {
     let plan = if plan.is_empty() {
@@ -3231,36 +3790,142 @@ pub fn prompt_for(role: Role, mission: &Mission, plan: &str) -> String {
     } else {
         format!("\n\nThe plan:\n{plan}")
     };
+    let goal = format!("Goal: {}{}", mission.goal, spec_brief(mission));
     match role {
         Role::Planner => format!(
-            "Goal: {}\n\nYou are the planner. Read the code and write a short, numbered plan that the builder, tester \
-             and reviewer will follow. Do not change files.",
-            mission.goal
+            "{goal}\n\nYou are the planner. Read the code and write a short, numbered plan that the builder, tester \
+             and reviewer will follow. Do not change files."
         ),
-        Role::Builder => format!(
-            "Goal: {}{plan}\n\nYou are the builder. Make the change in this worktree.",
-            mission.goal
-        ),
+        Role::Builder => {
+            format!("{goal}{plan}\n\nYou are the builder. Make the change in this worktree.")
+        }
         Role::Tester => format!(
-            "Goal: {}{plan}\n\nYou are the tester. Add or run tests for the change and fix what fails.",
-            mission.goal
+            "{goal}{plan}\n\nYou are the tester. Add or run tests for the change and fix what fails."
         ),
-        Role::Writer => format!(
-            "Goal: {}{plan}\n\nYou are the writer. Update the documentation for the change.",
-            mission.goal
-        ),
+        Role::Writer => {
+            format!("{goal}{plan}\n\nYou are the writer. Update the documentation for the change.")
+        }
         Role::Reviewer => format!(
-            "Goal: {}{plan}\n\nYou are the reviewer. Review the change on this branch and point out problems.",
-            mission.goal
+            "{goal}{plan}\n\nYou are the reviewer. Review the change on this branch and point out problems."
         ),
     }
 }
 
+/// The reviewer's brief in a review loop. Its last line is what `parse_verdict` reads.
+fn loop_review_prompt(mission: &Mission, round: usize) -> String {
+    format!(
+        "Goal: {}{}\n\nYou are the reviewer in a review loop (round {round} of {LOOP_ROUNDS}). Review the change \
+         committed on this branch against the goal, and against each \"Done when\" line and constraint if there are \
+         any. Do not change files. List what must change, most important first. End with one line: \
+         `Verdict: pass` when it can be merged as it is, or `Verdict: changes` when the builder must fix something.",
+        mission.goal,
+        spec_brief(mission)
+    )
+}
+
+/// The builder's brief for another round of a review loop.
+fn rework_prompt(mission: &Mission, review: &str) -> String {
+    format!(
+        "Goal: {}{}\n\nYou are the builder. The reviewer asked for changes:\n\n{}\n\nMake them in this worktree.",
+        mission.goal,
+        spec_brief(mission),
+        review.trim()
+    )
+}
+
+/// The reviewer's verdict in a review loop: `Some(true)` for pass, `Some(false)` for changes, `None` when it
+/// gave none. The last verdict in the text counts.
+pub fn parse_verdict(text: &str) -> Option<bool> {
+    let re = regex::Regex::new(
+        r"(?i)\bverdict\b[^A-Za-z]*(pass(?:ed|es)?|approved?|changes?|fail(?:ed|s)?|reject(?:ed)?)\b",
+    )
+    .ok()?;
+    re.captures_iter(text).last().and_then(|c| {
+        let word = c.get(1)?.as_str().to_ascii_lowercase();
+        Some(word.starts_with("pass") || word.starts_with("approve"))
+    })
+}
+
+/// The planner's brief in a swarm: one slice per builder, each on a line `parse_slices` reads.
+fn swarm_plan_prompt(mission: &Mission, labels: &[String]) -> String {
+    let lines = labels
+        .iter()
+        .map(|l| format!("Slice {l}: <what this builder does, and the files it owns>"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Goal: {}{}\n\nYou are the planner of a swarm. {} builders will work at the same time, each on a branch of \
+         its own, and their branches are merged afterwards. Read the code and cut the work into {} slices that \
+         can be built independently: no two slices may edit the same file. Do not change files. Answer with one \
+         line per slice, exactly in this form:\n{lines}",
+        mission.goal,
+        spec_brief(mission),
+        labels.len(),
+        labels.len()
+    )
+}
+
+/// The slices a swarm's planner wrote, by label (`Slice A: ...`). A label it did not write has no entry.
+pub fn parse_slices(text: &str, labels: &[String]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Ok(re) =
+        regex::Regex::new(r"(?im)^[\s>*#\-\d.)]*slice\s+([A-Za-z]{1,2})\b\**\s*[:.\-]\s*(.+)$")
+    else {
+        return out;
+    };
+    for c in re.captures_iter(text) {
+        let (Some(label), Some(body)) = (c.get(1), c.get(2)) else {
+            continue;
+        };
+        let label = label.as_str().to_uppercase();
+        let body = body.as_str().trim().trim_matches('*').trim();
+        if labels.contains(&label) && !body.is_empty() {
+            out.entry(label).or_insert_with(|| body.to_string());
+        }
+    }
+    out
+}
+
+/// A swarm builder's brief: its slice, and that others are building the rest.
+fn slice_prompt(
+    mission: &Mission,
+    plan: &str,
+    label: &str,
+    slice: Option<&str>,
+    builders: usize,
+) -> String {
+    let plan = if plan.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nThe plan:\n{plan}")
+    };
+    let yours = match slice {
+        Some(text) => format!("Your slice is {label}: {text}"),
+        None => format!(
+            "No slice was written for you: take part {label} of {builders} roughly equal parts of the goal, in the \
+             order the goal lists them."
+        ),
+    };
+    format!(
+        "Goal: {}{}{plan}\n\nYou are builder {label} of {builders} in a swarm. The others build the other slices \
+         at the same time on their own branches, and all branches are merged afterwards. {yours}\nMake only your \
+         slice's change in this worktree, and leave files of the other slices alone.",
+        mission.goal,
+        spec_brief(mission)
+    )
+}
+
+/// The id of the task that asks a person to choose a mission's topology. Fixed, so `setTopology` closes it.
+pub fn topology_task_id(mission_id: &str) -> String {
+    format!("t-{mission_id}-topology")
+}
+
 fn review_prompt(mission: &Mission, results: &[MissionResult]) -> String {
     let mut s = format!(
-        "Goal: {}\n\nSeveral agents raced on this goal. Compare their results and say which one to merge. \
+        "Goal: {}{}\n\nSeveral agents raced on this goal. Compare their results and say which one to merge. \
          Answer with a line `Pick: <label>` and a short reason.\n",
-        mission.goal
+        mission.goal,
+        spec_brief(mission)
     );
     for r in results {
         s.push_str(&format!(

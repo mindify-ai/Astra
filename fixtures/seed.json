@@ -371,7 +371,47 @@
         "deletions": 24
       },
       "createdAt": "2026-11-21T09:12:00Z",
-      "archivedAt": null
+      "archivedAt": null,
+      "topology": "pipeline",
+      "decision": {
+        "state": "decided",
+        "source": "jev",
+        "topology": "pipeline",
+        "confidence": 81,
+        "probabilities": [
+          {
+            "topology": "pipeline",
+            "p": 72
+          },
+          {
+            "topology": "loop",
+            "p": 14
+          },
+          {
+            "topology": "swarm",
+            "p": 8
+          },
+          {
+            "topology": "solo",
+            "p": 4
+          },
+          {
+            "topology": "race",
+            "p": 2
+          }
+        ],
+        "size": 45,
+        "risk": 65,
+        "needsTests": 78,
+        "model": "typesafe/jev-1.14-20261103",
+        "decidedBy": null,
+        "decidedAt": "2026-11-21T09:12:02Z"
+      },
+      "spec": {
+        "doneWhen": ["The gateway's tests pass", "An empty bucket answers 429 with Retry-After"],
+        "constraints": ["The public API stays unchanged"]
+      },
+      "workMode": "build"
     },
     {
       "kind": "mission",
@@ -390,7 +430,23 @@
       "nodeId": "n-mark-desktop",
       "stats": null,
       "createdAt": "2026-11-21T09:40:00Z",
-      "archivedAt": null
+      "archivedAt": null,
+      "topology": "race",
+      "decision": {
+        "state": "decided",
+        "source": "person",
+        "topology": "race",
+        "confidence": null,
+        "probabilities": [],
+        "size": 35,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null,
+        "decidedBy": "p-mark",
+        "decidedAt": "2026-11-21T09:40:00Z"
+      },
+      "spec": null,
+      "workMode": "build"
     },
     {
       "kind": "mission",
@@ -409,7 +465,44 @@
       "nodeId": "n-mark-desktop",
       "stats": null,
       "createdAt": "2026-11-20T15:00:00Z",
-      "archivedAt": null
+      "archivedAt": null,
+      "topology": "solo",
+      "decision": {
+        "state": "decided",
+        "source": "rules",
+        "topology": "solo",
+        "confidence": 61,
+        "probabilities": [
+          {
+            "topology": "solo",
+            "p": 61
+          },
+          {
+            "topology": "pipeline",
+            "p": 26
+          },
+          {
+            "topology": "loop",
+            "p": 5
+          },
+          {
+            "topology": "swarm",
+            "p": 4
+          },
+          {
+            "topology": "race",
+            "p": 4
+          }
+        ],
+        "size": 10,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null,
+        "decidedBy": null,
+        "decidedAt": "2026-11-20T15:00:01Z"
+      },
+      "spec": null,
+      "workMode": "build"
     },
     {
       "kind": "membership",

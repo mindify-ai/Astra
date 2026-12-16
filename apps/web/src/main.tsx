@@ -20,6 +20,9 @@ import {
   clearSession,
   creditOffer,
   DEFAULT_CREDIT_MODELS,
+  type DecisionAnswer,
+  type DecisionInput,
+  decideByRules,
   demoSeed,
   type Entity,
   explainWorkspaceError,
@@ -444,7 +447,12 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
 function Demo() {
   const [signedIn, setSignedIn] = useState(!params.has('signin'))
   const client = useMemo(
-    () => new MockClient({ seed: demoSeed, latency: params.has('instant') ? 0 : 600 }),
+    () =>
+      new MockClient({
+        seed: demoSeed,
+        latency: params.has('instant') ? 0 : 600,
+        decisionModel: demoDecisionModel,
+      }),
     [],
   )
   const auth = useMemo(() => new MockAuth(), [])
@@ -511,7 +519,19 @@ const DEMO_OFFER: CreditOffer = {
     max: { monthlyMicros: 90_000_000 },
   },
   astraAgent: true,
+  decisions: true,
   models: DEFAULT_CREDIT_MODELS,
+}
+
+/**
+ * The demo has no relay to ask, so the rules stand in for the decision model: sure when one shape leads
+ * clearly, unsure when two are close, so the demo shows both a decided mission and one that asks.
+ */
+function demoDecisionModel(input: DecisionInput): DecisionAnswer {
+  const answer = decideByRules(input)
+  const [first, second] = answer.probabilities
+  const lead = (first?.p ?? 0) - (second?.p ?? 0)
+  return { ...answer, confidence: Math.min(99, answer.confidence + lead), model: 'demo' }
 }
 
 /** The demo sync server sells all three memberships, with the no-card trial. */
@@ -564,6 +584,7 @@ function FirstRun() {
           ? { ...firstRunSeed, entities: [...firstRunSeed.entities, trialPlan(firstRunSeed.me)] }
           : firstRunSeed,
         latency: params.has('instant') ? 0 : 600,
+        decisionModel: demoDecisionModel,
       }),
     [],
   )

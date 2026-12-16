@@ -1,4 +1,4 @@
-import { createMission, type MissionMode, type WorkMode, workModeInfo } from '@astra/client'
+import { createMission, rosterOf, type WorkMode, workModeInfo } from '@astra/client'
 import {
   Button,
   buttonClass,
@@ -14,9 +14,17 @@ import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
+import {
+  aTopology,
+  type Shape,
+  SpecChips,
+  TopologyGlyph,
+  TopologySelect,
+  useDecider,
+  usePromptPreview,
+} from '../shared/topology'
 import { workModes } from '../shared/workMode'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
-import { defaultTeam } from '../team'
 import { GettingStartedCard } from './Guide'
 
 const rowLink = 'flex flex-col gap-0.5 border-b border-line-subtle py-3 text-ink no-underline'
@@ -94,10 +102,11 @@ export function Home() {
   const ui = useUi()
   const navigate = useNavigate()
   const [goal, setGoal] = useState('')
-  const [mode, setMode] = useState<MissionMode>('split')
+  const [shape, setShape] = useState<Shape>('auto')
   const [workMode, setWorkMode] = useState<WorkMode>('build')
-  const [who, setWho] = useState('all')
   const [branch, setBranch] = useState('')
+  const decider = useDecider()
+  const preview = usePromptPreview(s, goal, shape)
   const repo = s.repositories[ui.repoId]
   const me = s.people[s.me]
   // While the editor works on a connected host, the mission runs there too.
@@ -106,7 +115,8 @@ export function Home() {
   const needs = useNeedsYou()
   const missions = orderedMissions(s, ui.repoId).slice(0, 3)
   const agents = connectedAgents(s)
-  const team = defaultTeam(s, mode)
+  // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
+  const roster = rosterOf(s)
   const goalBox = useRef<HTMLTextAreaElement>(null)
   // A first visit (no mission in this repository yet) starts in the goal box: typing is all that is left.
   const firstVisit = missions.length === 0
@@ -116,13 +126,11 @@ export function Home() {
   }, [])
 
   const start = async () => {
-    // A mission with no agent would start and do nothing.
-    if (team.length === 0) return
+    if (roster.length === 0) return
     if (!goal.trim() || !repo) {
       goalBox.current?.focus()
       return
     }
-    const chosen = who === 'all' ? team : team.filter((t) => t.role === who)
     let place: MissionPlace
     try {
       place = await placeMission(client, onHost, repo)
@@ -133,11 +141,11 @@ export function Home() {
     setPlaceError(null)
     const id = await createMission(client, {
       goal: goal.trim(),
-      mode,
+      topology: shape,
+      decide: decider.decide,
       workMode,
       repoId: place.repoId,
       baseBranch: branch || repo.defaultBranch,
-      agents: chosen.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
       nodeId: place.nodeId,
     })
     if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
@@ -218,16 +226,22 @@ export function Home() {
             placeholder="Describe the goal. For example: add rate limiting to the gateway and keep the public API unchanged."
             className="box-border min-h-26 resize-y border-0 bg-transparent p-4 text-body text-ink -outline-offset-2"
           />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3">
+            <SpecChips prompt={goal} onChange={setGoal} focus={() => goalBox.current?.focus()} />
+            <div className="grow" />
+            {preview && roster.length > 0 ? (
+              <span className="flex items-center gap-2 text-ink-muted" aria-live="polite">
+                <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
+                <Spec>
+                  {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)} ·{' '}
+                  {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on {roster.length}{' '}
+                  {roster.length === 1 ? 'agent' : 'agents'}
+                </Spec>
+              </span>
+            ) : null}
+          </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line px-4 py-3">
-            <select
-              aria-label="How the agents work"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as MissionMode)}
-              className={selectCls}
-            >
-              <option value="split">Split the work</option>
-              <option value="race">Race</option>
-            </select>
+            <TopologySelect value={shape} onChange={setShape} className={selectCls} />
             <select
               aria-label="What the agents may do"
               value={workMode}
@@ -240,25 +254,6 @@ export function Home() {
                 </option>
               ))}
             </select>
-            <select
-              aria-label="Which agents"
-              value={who}
-              onChange={(e) => setWho(e.target.value)}
-              className={selectCls}
-            >
-              <option value="all">
-                {team.length === 0
-                  ? 'No agents'
-                  : team.length === 1
-                    ? team[0]?.agent.name
-                    : `All ${team.length} agents`}
-              </option>
-              {[...new Set(team.map((t) => t.role))].map((r) => (
-                <option key={r} value={r}>
-                  {roleName[r]}
-                </option>
-              ))}
-            </select>
             <Link to="/missions/new" search={{ goal: goal || undefined }} className={inlineLinkClass}>
               More options
             </Link>
@@ -266,14 +261,14 @@ export function Home() {
             <Button
               type="submit"
               className="px-6"
-              disabled={team.length === 0}
-              title={team.length === 0 ? 'Connect an agent first' : undefined}
+              disabled={roster.length === 0}
+              title={roster.length === 0 ? 'Connect an agent first' : undefined}
             >
               Start mission →
             </Button>
           </div>
           {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
-          {team.length === 0 ? <NoAgent /> : null}
+          {roster.length === 0 ? <NoAgent /> : null}
         </form>
         {firstVisit ? (
           <div className="mt-4 flex flex-col gap-2">

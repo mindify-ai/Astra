@@ -91,6 +91,10 @@ run "secure_defaults" {
     error_message = "No Viorant run key or Astra Agent settings unless they are given (no Astra Agent on Astra Cloud)."
   }
   assert {
+    condition     = length(google_secret_manager_secret.openrouter_api_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_OPENROUTER_") || startswith(e.name, "ASTRA_DECISIONS_")]) == 0
+    error_message = "No OpenRouter key or decision settings unless they are given (runner nodes decide by their rules)."
+  }
+  assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
     error_message = "The relay must know its public URL for the GitHub callback."
   }
@@ -332,6 +336,42 @@ run "astra_agent" {
     condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_AGENT_") } == { ASTRA_AGENT_DAILY_RUNS = "500" }
     error_message = "The relay gets the daily run cap as a plain value, and no agent address: that is fixed in its code."
   }
+}
+
+run "decisions" {
+  command = plan
+
+  variables {
+    openrouter_api_key = "or-test"
+    decisions_daily    = 2000
+  }
+
+  assert {
+    condition     = google_secret_manager_secret.openrouter_api_key[0].secret_id == "astra-openrouter-api-key"
+    error_message = "Astra's OpenRouter key is kept in Secret Manager."
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_OPENROUTER_API_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the OpenRouter key from Secret Manager, never from plain env values."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.relay_openrouter) == 1
+    error_message = "The relay's service account can read the OpenRouter key."
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_DECISIONS_") } == { ASTRA_DECISIONS_DAILY = "2000" }
+    error_message = "The relay gets the daily decision cap as a plain value, and no model or address unless one is set: both are fixed in its code."
+  }
+}
+
+run "decision_cap_needs_the_key" {
+  command = plan
+
+  variables {
+    decisions_daily = 100
+  }
+
+  expect_failures = [google_cloud_run_v2_service.relay]
 }
 
 run "astra_agent_cap_needs_the_key" {

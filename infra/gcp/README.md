@@ -108,6 +108,14 @@ hosted Astra Agent with it for Astra Members and their free trial. The agent's a
 Pass the key as `TF_VAR_viorant_run_key`, never in a file; it goes to Secret Manager. `agent_daily_runs` caps the
 runs all people together start in a UTC day.
 
+## Topology decisions on Astra Cloud
+
+Optional, and off by default. With `openrouter_api_key` set, the relay holds Astra's own OpenRouter key and asks the
+decision model how to organise a mission's agents, for Astra Members and their free trial. The address is fixed in
+the relay's code, and the relay writes the question itself, so the key can ask nothing else. Pass the key as
+`TF_VAR_openrouter_api_key`, never in a file; it goes to Secret Manager. `decisions_daily` caps the decisions all
+people together ask for in a UTC day. Without the key, every runner node decides by its own rules.
+
 ## Astra credit
 
 Optional, and off by default. With `anthropic_api_key` set, the relay holds Astra's own Anthropic API key and sends

@@ -115,6 +115,7 @@ endpoints and limits are in [PROTOCOL.md](PROTOCOL.md), "Astra Agent on Astra Cl
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ASTRA_VIORANT_RUN_KEY`  | Astra's own Viorant run key (`vio run-key <agent id>`). A secret: it stays on the relay (Terraform: `viorant_run_key`, kept in Secret Manager). Unset: no Astra Agent here. |
 | `ASTRA_AGENT_DAILY_RUNS` | The most Astra Agent runs all people together may start in one UTC day. Unset: no cap. Terraform: `agent_daily_runs`.                                                       |
+
 - The money set aside for running requests is kept in the relay process, so run one relay instance
   (`relay_max_instances = 1` in Terraform).
 
@@ -126,6 +127,22 @@ On a runner node, Astra local (Claude online) uses the person's own Anthropic ke
 
 A key saved in the keychain comes first, then `ASTRA_SECRET_ANTHROPIC_API_KEY`, then `ANTHROPIC_API_KEY` if the
 node's environment has one. The key never leaves the runner node.
+
+## Topology decisions on Astra Cloud
+
+The relay asks a decision model (TypeSafe's Jev, through OpenRouter) how to organise a mission's agents, for Astra
+Members, the free trial included, with Astra's own OpenRouter key. Optional and off by default: without it every
+runner node decides by its own rules, and missions start the same way. The endpoint and limits are in
+[PROTOCOL.md](PROTOCOL.md), "Decisions".
+
+| Variable (relay)           | Effect                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_OPENROUTER_API_KEY` | Astra's own OpenRouter API key. A secret: it stays on the relay (Terraform: `openrouter_api_key`, kept in Secret Manager). Unset: no decision model here. |
+| `ASTRA_DECISIONS_MODEL`    | The decision model to ask, as OpenRouter names it. Unset: the release pinned in the relay's code. Terraform: `decisions_model`.                           |
+| `ASTRA_DECISIONS_DAILY`    | The most decisions all people together may ask for in one UTC day. Unset: no cap. Terraform: `decisions_daily`.                                           |
+
+A device chooses who decides in the mission composer: **Jev on Astra Cloud** (the prompt is sent to the decision
+model) or **on this computer** (the rules; nothing leaves the machine). The choice is kept per device.
 
 ## Workspace invites
 
