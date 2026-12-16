@@ -517,5 +517,7 @@ advisories they do list are older and are not reported by OSV against the versio
 No independent review, penetration test or load test, and nothing was run against OpenRouter or the live
 deployment. The `cryptographic-security-guardian` gate reports **BLOCKED** for this change, as for the earlier
 ones: it needs an adoption record approved by an independent security owner, which this review is not and which
-its author may not give. `cargo audit` and `cargo deny` were not run (not installed; OSV covered the same
+its author may not give. Run against this change, the gate also asks for an observed TLS group and cipher and for
+post-quantum peer authentication, which a public WebPKI endpoint does not offer today; the relay's links to its
+other providers are in the same position. `cargo audit` and `cargo deny` were not run (not installed; OSV covered the same
 database). Provision the key only after that approval and after TD-01's account settings are in place.
