@@ -116,8 +116,18 @@ pub trait AgentAdapter: Send + Sync {
 
 /// The adapter a runner node uses for an agent's configured one. Workspaces made before Astra Agent moved to
 /// Astra Cloud still hold its earlier row, a Viorant adapter at Astra's own agent, which no runner has a key
-/// for: it runs as Astra Agent. Every other adapter is used as it is.
+/// for: it runs as Astra Agent. A vendor's terminal app set up as a bare command (`codex`, `claude`, `gemini`)
+/// can't run without a terminal: its ACP server runs instead (`codex-acp`). Every other adapter is used as it is.
 pub fn resolve(adapter: Adapter) -> Adapter {
+    let terminal_app = match &adapter {
+        Adapter::Acp { command, args } | Adapter::Command { command, args } => {
+            crate::process::acp_server_for(command, args)
+        }
+        _ => None,
+    };
+    if let Some((command, args)) = terminal_app {
+        return Adapter::Acp { command, args };
+    }
     match adapter {
         Adapter::Viorant { ref endpoint } if viorant::astra_hosted(endpoint) => Adapter::AstraAgent,
         other => other,
@@ -156,5 +166,38 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
             model: model.clone(),
             router_override: None,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_app_set_up_bare_runs_its_acp_server() {
+        for adapter in [
+            Adapter::Acp {
+                command: "codex".into(),
+                args: vec![],
+            },
+            Adapter::Command {
+                command: "codex".into(),
+                args: vec![" ".into()],
+            },
+        ] {
+            assert_eq!(
+                resolve(adapter),
+                Adapter::Acp {
+                    command: "codex-acp".into(),
+                    args: vec![],
+                }
+            );
+        }
+        // A one-shot mode is a plain command, and stays one.
+        let exec = Adapter::Command {
+            command: "codex".into(),
+            args: vec!["exec".into()],
+        };
+        assert_eq!(resolve(exec.clone()), exec);
     }
 }

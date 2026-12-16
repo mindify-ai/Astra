@@ -72,7 +72,18 @@ impl AgentAdapter for CommandAdapter {
                         let _ = ev_tx.send(AgentEvent::TurnDone);
                     }
                     Ok(s) => {
-                        let _ = ev_tx.send(AgentEvent::Error(format!("{command} exited with {s}")));
+                        let lines = ctx.logs.lines();
+                        let stderr: Vec<&str> = lines
+                            .iter()
+                            .rev()
+                            .filter_map(|l| l.strip_prefix("stderr: "))
+                            .take(6)
+                            .collect();
+                        let mut error = format!("{command} exited with {s}");
+                        if let Some(hint) = crate::process::terminal_hint(&stderr) {
+                            error = format!("{error}\n\n{hint}");
+                        }
+                        let _ = ev_tx.send(AgentEvent::Error(error));
                     }
                     Err(e) => {
                         let _ = ev_tx.send(AgentEvent::Error(e.to_string()));
