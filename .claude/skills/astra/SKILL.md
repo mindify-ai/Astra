@@ -185,6 +185,13 @@ rewritten), `NotebookView.tsx` draws and edits it with Jupyter's keys, and outpu
 through `docs/html.ts`). Keep `writeNotebook(openNotebook(text)).text === text`, and add cases to
 `packages/app/test/notebook.test.tsx`.
 
+**Extensions (themes, icon packs).** VS Code extensions install unchanged (`docs/EXTENSIONS.md`). Reading and
+converting lives in `packages/client/src/extensions/` (pure, tested against `fixtures/extensions/starter/`);
+applying lives in `packages/app/src/extensions.tsx`. A new contribution point gets a converter that turns the
+package into plain data at install (never runs or injects anything from it), a row in the spec's tables, and
+tests on both sides. Values written into the theme style sheet must pass `normalizeHex` or be fixed keywords.
+New syntax colours go through `SYNTAX_SLOTS` and the `--syntax-*` variables, never hex in the editor.
+
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface
 that has a mock.

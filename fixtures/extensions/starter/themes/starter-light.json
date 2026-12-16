@@ -1,0 +1,10 @@
+{
+  "name": "Starter Light",
+  "type": "light",
+  "include": "./starter-base.json",
+  "colors": {
+    "editor.background": "#FFFFFF",
+    "sideBar.background": "#F6F8FA"
+  },
+  "tokenColors": [{ "scope": "entity.name.function", "settings": { "foreground": "#6639BA" } }]
+}

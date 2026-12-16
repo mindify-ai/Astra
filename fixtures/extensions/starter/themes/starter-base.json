@@ -1,0 +1,11 @@
+{
+  "colors": {
+    "editor.foreground": "#1B1F24",
+    "descriptionForeground": "#57606A"
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#6E7781", "fontStyle": "italic" } },
+    { "scope": "keyword", "settings": { "foreground": "#8250DF" } },
+    { "scope": "string", "settings": { "foreground": "#0A3069" } }
+  ]
+}

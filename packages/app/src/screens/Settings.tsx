@@ -51,6 +51,7 @@ import {
   useUi,
 } from '../context'
 import { useCredit } from '../credit'
+import { useExtensions } from '../extensions'
 import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
 import {
   defaultPreferences,
@@ -58,9 +59,11 @@ import {
   importPreferences,
   type Side,
   type Theme,
+  type ThemeVariants,
 } from '../preferences'
 import { Check } from '../shared/check'
 import { PlanCards } from '../shared/plans'
+import { ThemePreview } from '../shared/themePreview'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { usageTone } from '../shell/UsageMeter'
 import { TOOLS, type ToolInfo } from '../tools'
@@ -618,7 +621,41 @@ function AppearanceSection() {
       </Fieldset>
       <VariantPicker theme="dark" legend="Dark theme" />
       <VariantPicker theme="light" legend="Light theme" />
+      <IconThemePicker />
+      <p className="m-0 text-ink-muted">
+        Color themes, file icons and syntax colours made for VS Code install from{' '}
+        <Link to="/extensions" className="text-ink">
+          Extensions
+        </Link>
+        .
+      </p>
     </Section>
+  )
+}
+
+/** Astra's own file icons, or an installed icon theme's. */
+function IconThemePicker() {
+  const ui = useUi()
+  const { iconThemes } = useExtensions()
+  if (!iconThemes.length) return null
+  return (
+    <Fieldset legend="File icons">
+      <div className="flex flex-wrap gap-x-6">
+        <Radio name="icon-theme" checked={ui.iconTheme === null} onChange={() => ui.setIconTheme(null)}>
+          Astra
+        </Radio>
+        {iconThemes.map((t) => (
+          <Radio
+            key={t.id}
+            name="icon-theme"
+            checked={ui.iconTheme === t.id}
+            onChange={() => ui.setIconTheme(t.id)}
+          >
+            {t.label}
+          </Radio>
+        ))}
+      </div>
+    </Fieldset>
   )
 }
 
@@ -626,7 +663,14 @@ function AppearanceSection() {
 function VariantPicker({ theme, legend }: { theme: 'dark' | 'light'; legend: string }) {
   const ui = useUi()
   const telemetry = useTelemetry()
-  const options = themeVariants.filter((v) => v.theme === theme)
+  const { colorThemes, installed } = useExtensions()
+  const nameOf = (id: string) => installed.find((e) => e.id === id)?.displayName ?? id
+  const options = [
+    ...themeVariants.filter((v) => v.theme === theme),
+    ...colorThemes
+      .filter((t) => t.theme === theme)
+      .map((t) => ({ id: t.id, name: t.label, description: `From ${nameOf(t.extensionId)}.` })),
+  ]
   const chosen = ui.themeVariants[theme]
   return (
     <Fieldset legend={legend}>
@@ -640,8 +684,12 @@ function VariantPicker({ theme, legend }: { theme: 'dark' | 'light'; legend: str
             description={v.description}
             checked={chosen === v.id}
             onChange={() => {
-              ui.setThemeVariants({ ...ui.themeVariants, [theme]: v.id })
-              telemetry.capture('setting_changed', { setting: `theme.${theme}`, value: v.id })
+              ui.setThemeVariants({ ...ui.themeVariants, [theme]: v.id } as ThemeVariants)
+              // Extension theme names stay on the device: only that one was chosen is reported.
+              telemetry.capture('setting_changed', {
+                setting: `theme.${theme}`,
+                value: v.id.startsWith('ext-') ? 'extension' : v.id,
+              })
             }}
           />
         ))}
@@ -694,36 +742,6 @@ function VariantCard({
         </span>
       </span>
     </label>
-  )
-}
-
-/**
- * A miniature window in a variant's own tokens: `data-theme` and `data-variant` on the element scope the
- * theme's variables to it, whatever the page is drawn in.
- */
-function ThemePreview({ theme, variant }: { theme: 'dark' | 'light'; variant: string }) {
-  return (
-    <span
-      aria-hidden
-      data-theme={theme}
-      data-variant={variant}
-      className="flex h-[84px] gap-2 border-b border-line bg-surface p-2 text-ink"
-    >
-      <span className="flex w-1/4 flex-col gap-1.5 bg-surface-alt p-1.5">
-        <span className="h-1 w-full bg-ink" />
-        <span className="h-1 w-3/4 bg-line-strong" />
-        <span className="h-1 w-3/4 bg-line-strong" />
-      </span>
-      <span className="flex flex-1 flex-col gap-1.5 border border-line bg-surface-raised p-2">
-        <span className="font-semibold text-[13px] leading-4">Aa</span>
-        <span className="h-1 w-3/4 bg-ink-muted" />
-        <span className="mt-auto flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-signal" />
-          <span className="h-1 w-6 bg-ink-muted" />
-          <span className="ml-auto h-2.5 w-6 bg-invert" />
-        </span>
-      </span>
-    </span>
   )
 }
 

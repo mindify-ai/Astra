@@ -1,0 +1,22 @@
+{
+  "iconDefinitions": {
+    "file": { "iconPath": "./file.svg" },
+    "folder": { "iconPath": "./folder.svg" },
+    "folder-open": { "iconPath": "./folder-open.svg" },
+    "folder-src": { "iconPath": "./folder-src.svg" },
+    "typescript": { "iconPath": "./typescript.svg" },
+    "test": { "iconPath": "./test.svg" },
+    "json": { "iconPath": "./json.svg" },
+    "json-light": { "iconPath": "./json-light.svg" },
+    "rust": { "iconPath": "./rust.svg" },
+    "seti-glyph": { "fontCharacter": "\\E001", "fontColor": "#519aba" }
+  },
+  "file": "file",
+  "folder": "folder",
+  "folderExpanded": "folder-open",
+  "folderNames": { "src": "folder-src" },
+  "fileExtensions": { "spec.ts": "test", "json": "json" },
+  "fileNames": { "Cargo.toml": "rust" },
+  "languageIds": { "typescript": "typescript", "rust": "rust" },
+  "light": { "fileExtensions": { "json": "json-light" } }
+}

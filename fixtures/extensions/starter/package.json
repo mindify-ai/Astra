@@ -1,0 +1,36 @@
+{
+  "name": "astra-starter",
+  "displayName": "Astra Starter",
+  "description": "A color theme, its light twin and a small file icon theme: the template for Astra and VS Code extensions.",
+  "publisher": "mindify",
+  "version": "1.0.0",
+  "license": "MIT",
+  "categories": [
+    "Themes"
+  ],
+  "engines": {
+    "vscode": "^1.60.0",
+    "astra": "^1"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "label": "Starter Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/starter-dark.json"
+      },
+      {
+        "label": "Starter Light",
+        "uiTheme": "vs",
+        "path": "./themes/starter-light.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "starter-icons",
+        "label": "Starter Icons",
+        "path": "./icons/starter-icons.json"
+      }
+    ]
+  }
+}

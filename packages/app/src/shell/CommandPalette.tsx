@@ -284,6 +284,13 @@ export function CommandPalette() {
         run: go('/settings'),
       },
       {
+        id: 'extensions',
+        group: 'Go to',
+        label: 'Extensions: themes and icon packs',
+        keywords: 'install vsix vscode open vsx color theme icon theme syntax highlighting marketplace',
+        run: go('/extensions'),
+      },
+      {
         id: 'guide',
         group: 'Go to',
         label: 'Getting started guide',

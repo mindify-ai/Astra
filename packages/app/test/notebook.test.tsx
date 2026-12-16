@@ -262,8 +262,12 @@ describe('notebook files', () => {
   it('highlights code in the kernel language', () => {
     const lines = highlightLines('def f(x):\n    return "a"  # note', 'py')
     expect(lines).toHaveLength(2)
-    expect(lines[0]?.find((t) => t.text === 'def')?.className).toBe('text-chart-3')
-    expect(lines[1]?.find((t) => t.text === '"a"')?.className).toBe('text-signal')
+    expect(lines[0]?.find((t) => t.text === 'def')?.className).toBe(
+      'text-[color:var(--syntax-keyword,var(--chart-3))]',
+    )
+    expect(lines[1]?.find((t) => t.text === '"a"')?.className).toBe(
+      'text-[color:var(--syntax-string,var(--signal))]',
+    )
     expect(lines[1]?.find((t) => t.text.includes('note'))?.className).toContain('italic')
     expect(highlightLines('x <- 1\ny', 'txt')).toEqual([
       [{ text: 'x <- 1', className: '' }],

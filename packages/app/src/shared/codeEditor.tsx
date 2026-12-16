@@ -1,3 +1,4 @@
+import type { SyntaxSlot } from '@astra/client'
 import { cx } from '@astra/ui'
 import {
   autocompletion,
@@ -146,38 +147,60 @@ export function languageFor(path: string): LanguageInfo {
 
 // ── Look ───────────────────────────────────────────────────────────────────
 
-/** Syntax colours from the design tokens, so they follow the light and dark themes. */
+/**
+ * One syntax slot's look: the design token by default, or the installed color theme's `--syntax-*` variables
+ * when one is chosen (docs/EXTENSIONS.md). Font style, weight and decoration fall back to the default look too.
+ */
+const slot = (
+  name: SyntaxSlot,
+  token: string,
+  look: { fontStyle?: string; fontWeight?: string; textDecoration?: string } = {},
+) => ({
+  color: `var(--syntax-${name}, var(--${token}))`,
+  fontStyle: `var(--syntax-${name}-style, ${look.fontStyle ?? 'inherit'})`,
+  fontWeight: `var(--syntax-${name}-weight, ${look.fontWeight ?? 'inherit'})`,
+  textDecoration: `var(--syntax-${name}-decoration, ${look.textDecoration ?? 'none'})`,
+})
+
+/** Syntax colours from the design tokens, so they follow the light and dark themes and extension themes. */
 export const astraHighlight = HighlightStyle.define([
   {
     tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword],
-    color: 'var(--chart-3)',
+    ...slot('keyword', 'chart-3'),
   },
-  { tag: [t.string, t.special(t.string), t.character, t.inserted], color: 'var(--signal)' },
-  { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: 'var(--warning)' },
-  { tag: [t.regexp, t.escape, t.deleted, t.invalid], color: 'var(--danger)' },
+  { tag: [t.string, t.special(t.string), t.character], ...slot('string', 'signal') },
+  { tag: t.inserted, ...slot('inserted', 'signal') },
+  { tag: [t.number, t.unit], ...slot('number', 'warning') },
+  { tag: [t.bool, t.null, t.atom], ...slot('constant', 'warning') },
+  { tag: t.regexp, ...slot('regexp', 'danger') },
+  { tag: t.escape, ...slot('escape', 'danger') },
+  { tag: t.deleted, ...slot('deleted', 'danger') },
+  { tag: t.invalid, ...slot('invalid', 'danger') },
   {
     tag: [t.comment, t.lineComment, t.blockComment, t.docComment],
-    color: 'var(--ink-muted)',
-    fontStyle: 'italic',
+    ...slot('comment', 'ink-muted', { fontStyle: 'italic' }),
   },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], color: 'var(--success)' },
+  { tag: [t.typeName, t.className, t.standard(t.typeName)], ...slot('type', 'success') },
+  { tag: t.namespace, ...slot('namespace', 'success') },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))],
-    color: 'var(--ink)',
-    fontWeight: '600',
+    ...slot('function', 'ink', { fontWeight: '600' }),
   },
-  { tag: [t.propertyName, t.attributeName], color: 'var(--marking-confidential)' },
-  { tag: [t.tagName, t.angleBracket], color: 'var(--chart-3)' },
+  { tag: t.propertyName, ...slot('property', 'marking-confidential') },
+  { tag: t.attributeName, ...slot('attribute', 'marking-confidential') },
+  { tag: [t.tagName, t.angleBracket], ...slot('tag', 'chart-3') },
+  { tag: [t.meta, t.annotation, t.processingInstruction], ...slot('meta', 'ink-muted') },
+  { tag: [t.punctuation, t.separator], ...slot('punctuation', 'ink-muted') },
   {
-    tag: [t.meta, t.annotation, t.processingInstruction, t.punctuation, t.separator],
-    color: 'var(--ink-muted)',
+    tag: [t.operator, t.derefOperator, t.arithmeticOperator, t.logicOperator],
+    ...slot('operator', 'ink-muted'),
   },
-  { tag: [t.operator, t.derefOperator, t.arithmeticOperator, t.logicOperator], color: 'var(--ink-muted)' },
-  { tag: [t.heading, t.strong], color: 'var(--ink)', fontWeight: '600' },
-  { tag: t.emphasis, fontStyle: 'italic' },
-  { tag: [t.link, t.url], color: 'var(--chart-3)', textDecoration: 'underline' },
-  { tag: t.monospace, color: 'var(--signal)' },
-  { tag: [t.variableName, t.labelName], color: 'var(--ink)' },
+  { tag: t.heading, ...slot('heading', 'ink', { fontWeight: '600' }) },
+  { tag: t.strong, ...slot('strong', 'ink', { fontWeight: '600' }) },
+  { tag: t.emphasis, fontStyle: 'var(--syntax-emphasis-style, italic)' },
+  { tag: [t.link, t.url], ...slot('link', 'chart-3', { textDecoration: 'underline' }) },
+  { tag: t.monospace, ...slot('string', 'signal') },
+  { tag: [t.variableName, t.labelName], ...slot('variable', 'ink') },
 ])
 
 const control = {

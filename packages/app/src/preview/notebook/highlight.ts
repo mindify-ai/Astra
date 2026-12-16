@@ -9,28 +9,50 @@ import { highlightCode, tags as t, tagHighlighter } from '@lezer/highlight'
 
 /**
  * Syntax colours for code that is shown rather than edited (a notebook's code cells), as token classes. The
- * same colours as the code editor's `astraHighlight`, so a cell looks the same before and after a click.
+ * same colours as the code editor's `astraHighlight`, so a cell looks the same before and after a click: an
+ * installed color theme's `--syntax-*` variable, else the design token. Written out in full so Tailwind finds
+ * them.
  */
 const highlighter = tagHighlighter([
   {
     tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword],
-    class: 'text-chart-3',
+    class: 'text-[color:var(--syntax-keyword,var(--chart-3))]',
   },
-  { tag: [t.string, t.special(t.string), t.character, t.inserted], class: 'text-signal' },
-  { tag: [t.number, t.bool, t.null, t.atom, t.unit], class: 'text-warning' },
-  { tag: [t.regexp, t.escape, t.deleted, t.invalid], class: 'text-danger' },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], class: 'text-ink-muted italic' },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], class: 'text-success' },
+  {
+    tag: [t.string, t.special(t.string), t.character],
+    class: 'text-[color:var(--syntax-string,var(--signal))]',
+  },
+  { tag: t.inserted, class: 'text-[color:var(--syntax-inserted,var(--signal))]' },
+  { tag: [t.number, t.unit], class: 'text-[color:var(--syntax-number,var(--warning))]' },
+  { tag: [t.bool, t.null, t.atom], class: 'text-[color:var(--syntax-constant,var(--warning))]' },
+  { tag: t.regexp, class: 'text-[color:var(--syntax-regexp,var(--danger))]' },
+  { tag: t.escape, class: 'text-[color:var(--syntax-escape,var(--danger))]' },
+  { tag: [t.deleted, t.invalid], class: 'text-[color:var(--syntax-deleted,var(--danger))]' },
+  {
+    tag: [t.comment, t.lineComment, t.blockComment, t.docComment],
+    class:
+      'text-[color:var(--syntax-comment,var(--ink-muted))] [font-style:var(--syntax-comment-style,italic)]',
+  },
+  {
+    tag: [t.typeName, t.className, t.standard(t.typeName)],
+    class: 'text-[color:var(--syntax-type,var(--success))]',
+  },
+  { tag: t.namespace, class: 'text-[color:var(--syntax-namespace,var(--success))]' },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))],
-    class: 'font-semibold text-ink',
+    class: 'text-[color:var(--syntax-function,var(--ink))] [font-weight:var(--syntax-function-weight,600)]',
   },
-  { tag: [t.propertyName, t.attributeName], class: 'text-marking-confidential' },
+  { tag: t.propertyName, class: 'text-[color:var(--syntax-property,var(--marking-confidential))]' },
+  { tag: t.attributeName, class: 'text-[color:var(--syntax-attribute,var(--marking-confidential))]' },
   {
-    tag: [t.meta, t.annotation, t.processingInstruction, t.punctuation, t.separator],
-    class: 'text-ink-muted',
+    tag: [t.meta, t.annotation, t.processingInstruction],
+    class: 'text-[color:var(--syntax-meta,var(--ink-muted))]',
   },
-  { tag: [t.operator, t.derefOperator, t.arithmeticOperator, t.logicOperator], class: 'text-ink-muted' },
+  { tag: [t.punctuation, t.separator], class: 'text-[color:var(--syntax-punctuation,var(--ink-muted))]' },
+  {
+    tag: [t.operator, t.derefOperator, t.arithmeticOperator, t.logicOperator],
+    class: 'text-[color:var(--syntax-operator,var(--ink-muted))]',
+  },
 ])
 
 let shellLanguage: Language | null = null

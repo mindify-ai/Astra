@@ -26,6 +26,7 @@ import { Board } from './screens/Board'
 import { CodeReview } from './screens/CodeReview'
 import { type AgentsTab, agentsTab, Connect } from './screens/Connect'
 import { Editor } from './screens/Editor'
+import { Extensions, MobileExtensions } from './screens/Extensions'
 import { Git } from './screens/Git'
 import { Gpu } from './screens/Gpu'
 import { GpuDesktop } from './screens/GpuDesktop'
@@ -280,6 +281,20 @@ const settingsRoute = createRoute({
   component: () => <Adaptive desktop={<Settings />} mobile={<MobileSettings />} />,
 })
 
+// `?install=publisher.name` fills in an install to confirm (docs/EXTENSIONS.md "Install links").
+const extensionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/extensions',
+  validateSearch: (search: Record<string, unknown>): { install?: string } =>
+    typeof search.install === 'string' && search.install.length <= 200 ? { install: search.install } : {},
+  component: () => {
+    const { install } = extensionsRoute.useSearch()
+    return (
+      <Adaptive desktop={<Extensions install={install} />} mobile={<MobileExtensions install={install} />} />
+    )
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   welcomeRoute,
@@ -305,6 +320,7 @@ const routeTree = rootRoute.addChildren([
   gpuDesktopRoute,
   thermalRoute,
   settingsRoute,
+  extensionsRoute,
   remoteSignInRoute,
 ])
 

@@ -1,5 +1,6 @@
 // Per-device preferences: kept in localStorage, exported and imported as JSON from Settings.
 
+import { isExtensionVariant } from '@astra/client'
 import { type DarkVariantId, type LightVariantId, themeVariants } from '@astra/tokens'
 import { defaultTools, parseTools, type ToolSet } from './tools'
 
@@ -23,10 +24,13 @@ export type Theme = 'dark' | 'light' | 'system'
 
 export type { DarkVariantId, LightVariantId }
 
+/** A color theme from an installed extension (docs/EXTENSIONS.md): `ext-` and a slug. */
+export type ExtensionVariantId = `ext-${string}`
+
 /** Which variant each theme draws in; `system` switches between the two. */
 export interface ThemeVariants {
-  dark: DarkVariantId
-  light: LightVariantId
+  dark: DarkVariantId | ExtensionVariantId
+  light: LightVariantId | ExtensionVariantId
 }
 
 const variantIds = (theme: 'dark' | 'light'): string[] =>
@@ -38,17 +42,25 @@ export const defaultThemeVariants: ThemeVariants = {
   light: variantIds('light')[0] as LightVariantId,
 }
 
-/** Variants from untrusted JSON; an unknown one takes the default. */
+/**
+ * Variants from untrusted JSON; an unknown one takes the default. An extension's variant is kept by its id even
+ * before the extension is installed on this device: until it is, the theme draws in its house look.
+ */
 export function parseThemeVariants(raw: unknown): ThemeVariants {
   const r = (raw && typeof raw === 'object' ? raw : {}) as { dark?: unknown; light?: unknown }
+  const ok = (v: unknown, theme: 'dark' | 'light') =>
+    typeof v === 'string' && (variantIds(theme).includes(v) || isExtensionVariant(v))
   return {
-    dark: (typeof r.dark === 'string' && variantIds('dark').includes(r.dark)
-      ? r.dark
-      : defaultThemeVariants.dark) as DarkVariantId,
-    light: (typeof r.light === 'string' && variantIds('light').includes(r.light)
-      ? r.light
-      : defaultThemeVariants.light) as LightVariantId,
+    dark: (ok(r.dark, 'dark') ? r.dark : defaultThemeVariants.dark) as ThemeVariants['dark'],
+    light: (ok(r.light, 'light') ? r.light : defaultThemeVariants.light) as ThemeVariants['light'],
   }
+}
+
+/** An installed icon theme's id (`publisher.name/theme`), or null for Astra's own icons. */
+export function parseIconTheme(raw: unknown): string | null {
+  return typeof raw === 'string' && /^[a-z0-9][a-z0-9-_]*\.[a-z0-9][a-z0-9-_]*\/[^\s/]{1,100}$/.test(raw)
+    ? raw
+    : null
 }
 
 /** What Settings exports: everything this device remembers about how the app looks and behaves. */
@@ -56,6 +68,8 @@ export interface Preferences {
   theme: Theme
   /** The variant of the dark and of the light theme. */
   themeVariants: ThemeVariants
+  /** The file icon theme from an installed extension, or null for Astra's own icons. */
+  iconTheme: string | null
   layout: WorkbenchLayout
   browserIsolated: boolean
   /** Which optional tools are on (Settings, "Features"). */
@@ -65,6 +79,7 @@ export interface Preferences {
 export const defaultPreferences: Preferences = {
   theme: 'dark',
   themeVariants: defaultThemeVariants,
+  iconTheme: null,
   layout: defaultLayout,
   browserIsolated: false,
   tools: defaultTools,
@@ -129,6 +144,10 @@ export function readThemeVariants(): ThemeVariants {
   }
 }
 
+export function readIconTheme(): string | null {
+  return parseIconTheme(readStored('astra.iconTheme'))
+}
+
 export function readTools(): ToolSet {
   try {
     return parseTools(JSON.parse(readStored('astra.tools') ?? 'null'))
@@ -145,6 +164,7 @@ export function exportPreferences(p: Preferences): string {
       version: PREFERENCES_VERSION,
       theme: p.theme,
       themeVariants: p.themeVariants,
+      iconTheme: p.iconTheme,
       layout: p.layout,
       browserIsolated: p.browserIsolated,
       tools: p.tools,
@@ -168,6 +188,7 @@ export function importPreferences(text: string): Preferences {
     version?: unknown
     theme?: unknown
     themeVariants?: unknown
+    iconTheme?: unknown
     layout?: unknown
     browserIsolated?: unknown
     tools?: unknown
@@ -178,6 +199,7 @@ export function importPreferences(text: string): Preferences {
     theme: parseTheme(r.theme),
     // Files exported before themes had variants have none: the house look.
     themeVariants: parseThemeVariants(r.themeVariants),
+    iconTheme: parseIconTheme(r.iconTheme),
     layout: parseLayout(r.layout),
     browserIsolated: r.browserIsolated === true,
     // Files exported before tools could be turned off have none: everything stays on.

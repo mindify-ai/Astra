@@ -158,6 +158,7 @@ describe('settings', () => {
     const file = exportPreferences({
       theme: 'light',
       themeVariants: { dark: 'midnight', light: 'mist' },
+      iconTheme: null,
       layout: {
         chat: { open: true, side: 'right' },
         browser: { open: false, side: 'left' },

@@ -36,8 +36,10 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { CreditProvider } from './credit'
+import { type ExtensionsConfig, ExtensionsProvider } from './extensions'
 import {
   type Preferences,
+  readIconTheme,
   readLayout,
   readStored,
   readTheme,
@@ -278,6 +280,9 @@ interface UiState {
   /** The variant each theme draws in (Settings, "Appearance"); kept per device. */
   themeVariants: ThemeVariants
   setThemeVariants: (variants: ThemeVariants) => void
+  /** The file icon theme from an installed extension, or null for Astra's own; kept per device. */
+  iconTheme: string | null
+  setIconTheme: (id: string | null) => void
   /** Which optional tools are on (Settings, "Features"); kept per device. */
   tools: ToolSet
   setTool: (id: ToolId, on: boolean) => void
@@ -295,6 +300,8 @@ export function useUi(): UiState {
 }
 
 const read = readStored
+
+const noExtensionsConfig: ExtensionsConfig = {}
 const write = writeStored
 
 // ── Telemetry ──────────────────────────────────────────────────────────────
@@ -337,6 +344,7 @@ export function AstraProvider({
   windowActions = {},
   host: rawHost = noHost,
   telemetry = noTelemetry,
+  extensions = noExtensionsConfig,
   children,
 }: {
   client: AstraClient
@@ -345,6 +353,8 @@ export function AstraProvider({
   host?: HostCapabilities
   /** Where usage events go; none by default (tests, previews). */
   telemetry?: Telemetry
+  /** Where installed extensions are kept and installed from (tests pass a memory store and a fake registry). */
+  extensions?: ExtensionsConfig
   children: ReactNode
 }) {
   // Submitted ops are reported as telemetry events (names and enums only) when the person allows it.
@@ -432,6 +442,11 @@ export function AstraProvider({
     write('astra.themeVariants', JSON.stringify(v))
   }, [])
   useDocumentTheme(theme, themeVariants)
+  const [iconTheme, setIconThemeState] = useState(readIconTheme)
+  const setIconTheme = useCallback((id: string | null) => {
+    setIconThemeState(id)
+    write('astra.iconTheme', id ?? '')
+  }, [])
   const [tools, setToolsState] = useState(readTools)
   const setTools = useCallback((next: ToolSet) => {
     setToolsState(next)
@@ -452,18 +467,19 @@ export function AstraProvider({
     if (!tools.miniBrowser) setMiniBrowserOpen(false)
   }, [tools.terminal, tools.miniBrowser])
   const preferences = useMemo<Preferences>(
-    () => ({ theme, themeVariants, layout, browserIsolated, tools }),
-    [theme, themeVariants, layout, browserIsolated, tools],
+    () => ({ theme, themeVariants, iconTheme, layout, browserIsolated, tools }),
+    [theme, themeVariants, iconTheme, layout, browserIsolated, tools],
   )
   const setPreferences = useCallback(
     (p: Preferences) => {
       setTheme(p.theme)
       setThemeVariants(p.themeVariants)
+      setIconTheme(p.iconTheme)
       setLayout(() => p.layout)
       setBrowserIsolated(p.browserIsolated)
       setTools(p.tools)
     },
-    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools],
+    [setTheme, setThemeVariants, setIconTheme, setLayout, setBrowserIsolated, setTools],
   )
   const ui = useMemo<UiState>(
     () => ({
@@ -501,6 +517,8 @@ export function AstraProvider({
       setTheme,
       themeVariants,
       setThemeVariants,
+      iconTheme,
+      setIconTheme,
       tools,
       setTool,
       preferences,
@@ -530,6 +548,8 @@ export function AstraProvider({
       setTheme,
       themeVariants,
       setThemeVariants,
+      iconTheme,
+      setIconTheme,
       tools,
       setTool,
       preferences,
@@ -543,11 +563,19 @@ export function AstraProvider({
         <HostContext.Provider value={host}>
           <TelemetryContext.Provider value={telemetry}>
             <UiContext.Provider value={ui}>
-              <CreditProvider credit={host.credit}>
-                <SshProvider ssh={host.ssh}>
-                  <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
-                </SshProvider>
-              </CreditProvider>
+              <ExtensionsProvider
+                config={extensions}
+                iconTheme={iconTheme}
+                setIconTheme={setIconTheme}
+                themeVariants={themeVariants}
+                setThemeVariants={setThemeVariants as (v: { dark: string; light: string }) => void}
+              >
+                <CreditProvider credit={host.credit}>
+                  <SshProvider ssh={host.ssh}>
+                    <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
+                  </SshProvider>
+                </CreditProvider>
+              </ExtensionsProvider>
             </UiContext.Provider>
           </TelemetryContext.Provider>
         </HostContext.Provider>

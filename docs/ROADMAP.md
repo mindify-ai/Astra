@@ -38,7 +38,11 @@
     stop a machine when its mission ends; meshes in the robot preview; live reward curves
     from a training run in the mission thread.
 11. **Localisation.** The type stack already falls back to Noto Sans TC / PingFang TC; strings move to catalogs.
-12. **Thermal design.** The fluid and heat solver (docs/THERMAL.md) is two-dimensional and lightens for
+12. **Extensions.** VS Code color themes, syntax colours and file icon themes install from Open VSX or a `.vsix`
+    (docs/EXTENSIONS.md). Next: TextMate grammars for new languages (Oniguruma as WebAssembly, loaded on demand),
+    font glyph icons, update checks, Open VSX signature verification after a cryptography review, the desktop
+    `astra://` install link, and per-repository recommendations.
+13. **Thermal design.** The fluid and heat solver (docs/THERMAL.md) is two-dimensional and lightens for
     temperature only. Next: a stiffness check so lightening can hold a structural limit too, buoyancy for
     natural convection, and a worker thread so long lightening runs do not share the UI thread.
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 import { cx } from './cx'
 
 /**
@@ -253,6 +253,14 @@ function specFor(name: string): IconSpec {
   return byExtension[ext] ?? glyph(draw.page, MUTED)
 }
 
+/**
+ * Icons from an installed icon theme (docs/EXTENSIONS.md): the image for a name, or null to draw Astra's own.
+ * The app provides it; images are `data:` URLs, drawn with `<img>` so an SVG can run nothing.
+ */
+export type FileIconSource = (name: string, opts: { folder: boolean; open: boolean }) => string | null
+
+export const FileIconSourceContext = createContext<FileIconSource | null>(null)
+
 /** An icon for a file (by name) or a folder (open or closed). Decorative: pair it with the name. */
 export function FileIcon({
   name,
@@ -267,6 +275,21 @@ export function FileIcon({
   size?: number
   className?: string
 }) {
+  const source = useContext(FileIconSourceContext)
+  const src = source?.(name, { folder: !!folder, open: !!open })
+  if (src)
+    return (
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        className={cx('shrink-0 object-contain', className)}
+      />
+    )
   const spec = folder
     ? glyph(open ? draw.folderOpen : draw.folder, name.startsWith('.') ? MUTED : 'text-ink-muted')
     : specFor(name)

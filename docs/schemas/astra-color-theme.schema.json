@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mindify-ai/astra/blob/main/docs/schemas/astra-color-theme.schema.json",
+  "title": "Astra section of a VS Code color theme",
+  "description": "The optional `astra` object in a VS Code color theme file (Astra Extension Protocol v1, docs/EXTENSIONS.md). VS Code ignores it.",
+  "type": "object",
+  "properties": {
+    "astra": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "object",
+          "description": "Astra design tokens set exactly; contrast rules still apply.",
+          "additionalProperties": false,
+          "properties": {
+            "surface": {
+              "$ref": "#/$defs/hex"
+            },
+            "surface-alt": {
+              "$ref": "#/$defs/hex"
+            },
+            "surface-raised": {
+              "$ref": "#/$defs/hex"
+            },
+            "surface-overlay": {
+              "$ref": "#/$defs/hex"
+            },
+            "surface-sunken": {
+              "$ref": "#/$defs/hex"
+            },
+            "line-subtle": {
+              "$ref": "#/$defs/hex"
+            },
+            "line": {
+              "$ref": "#/$defs/hex"
+            },
+            "line-strong": {
+              "$ref": "#/$defs/hex"
+            },
+            "ink": {
+              "$ref": "#/$defs/hex"
+            },
+            "ink-muted": {
+              "$ref": "#/$defs/hex"
+            },
+            "invert": {
+              "$ref": "#/$defs/hex"
+            },
+            "on-invert": {
+              "$ref": "#/$defs/hex"
+            },
+            "signal": {
+              "$ref": "#/$defs/hex"
+            },
+            "signal-soft": {
+              "$ref": "#/$defs/hex"
+            },
+            "focus": {
+              "$ref": "#/$defs/hex"
+            },
+            "success": {
+              "$ref": "#/$defs/hex"
+            },
+            "success-soft": {
+              "$ref": "#/$defs/hex"
+            },
+            "warning": {
+              "$ref": "#/$defs/hex"
+            },
+            "warning-soft": {
+              "$ref": "#/$defs/hex"
+            },
+            "danger": {
+              "$ref": "#/$defs/hex"
+            },
+            "danger-soft": {
+              "$ref": "#/$defs/hex"
+            },
+            "selection": {
+              "$ref": "#/$defs/hex"
+            },
+            "selection-inactive": {
+              "$ref": "#/$defs/hex"
+            },
+            "selection-match": {
+              "$ref": "#/$defs/hex"
+            },
+            "chart-1": {
+              "$ref": "#/$defs/hex"
+            },
+            "chart-2": {
+              "$ref": "#/$defs/hex"
+            },
+            "chart-3": {
+              "$ref": "#/$defs/hex"
+            },
+            "chart-4": {
+              "$ref": "#/$defs/hex"
+            }
+          }
+        },
+        "syntax": {
+          "type": "object",
+          "description": "Syntax slots set exactly, as in tokenColors settings.",
+          "additionalProperties": false,
+          "properties": {
+            "keyword": {
+              "$ref": "#/$defs/style"
+            },
+            "operator": {
+              "$ref": "#/$defs/style"
+            },
+            "string": {
+              "$ref": "#/$defs/style"
+            },
+            "number": {
+              "$ref": "#/$defs/style"
+            },
+            "constant": {
+              "$ref": "#/$defs/style"
+            },
+            "regexp": {
+              "$ref": "#/$defs/style"
+            },
+            "escape": {
+              "$ref": "#/$defs/style"
+            },
+            "comment": {
+              "$ref": "#/$defs/style"
+            },
+            "type": {
+              "$ref": "#/$defs/style"
+            },
+            "namespace": {
+              "$ref": "#/$defs/style"
+            },
+            "function": {
+              "$ref": "#/$defs/style"
+            },
+            "property": {
+              "$ref": "#/$defs/style"
+            },
+            "attribute": {
+              "$ref": "#/$defs/style"
+            },
+            "tag": {
+              "$ref": "#/$defs/style"
+            },
+            "variable": {
+              "$ref": "#/$defs/style"
+            },
+            "punctuation": {
+              "$ref": "#/$defs/style"
+            },
+            "meta": {
+              "$ref": "#/$defs/style"
+            },
+            "heading": {
+              "$ref": "#/$defs/style"
+            },
+            "link": {
+              "$ref": "#/$defs/style"
+            },
+            "emphasis": {
+              "$ref": "#/$defs/style"
+            },
+            "strong": {
+              "$ref": "#/$defs/style"
+            },
+            "inserted": {
+              "$ref": "#/$defs/style"
+            },
+            "deleted": {
+              "$ref": "#/$defs/style"
+            },
+            "invalid": {
+              "$ref": "#/$defs/style"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "foreground": {
+          "$ref": "#/$defs/hex"
+        },
+        "fontStyle": {
+          "type": "string",
+          "pattern": "^(|((italic|bold|underline|strikethrough)( (italic|bold|underline|strikethrough))*))$"
+        }
+      }
+    }
+  }
+}

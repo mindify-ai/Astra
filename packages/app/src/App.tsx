@@ -3,6 +3,7 @@ import type { WindowActions } from '@astra/ui'
 import { RouterProvider } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { AstraProvider, type HostCapabilities, type Platform } from './context'
+import type { ExtensionsConfig } from './extensions'
 import { createAstraRouter, type HistoryKind } from './router'
 
 export interface AstraAppProps {
@@ -13,6 +14,8 @@ export interface AstraAppProps {
   host?: HostCapabilities
   /** Usage events (PostHog); none when omitted. */
   telemetry?: Telemetry
+  /** Where extensions are kept and installed from; IndexedDB and open-vsx.org when omitted. */
+  extensions?: ExtensionsConfig
 }
 
 /** The whole Astra UI. Desktop (Tauri), phones (Tauri mobile) and the web SaaS all mount this. */
@@ -23,6 +26,7 @@ export function AstraApp({
   windowActions,
   host,
   telemetry,
+  extensions,
 }: AstraAppProps) {
   const router = useMemo(() => createAstraRouter(history), [history])
   return (
@@ -32,6 +36,7 @@ export function AstraApp({
       windowActions={windowActions}
       host={host}
       telemetry={telemetry}
+      extensions={extensions}
     >
       <RouterProvider router={router} />
     </AstraProvider>

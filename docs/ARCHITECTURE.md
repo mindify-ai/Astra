@@ -498,6 +498,22 @@ chunk.
 
 The web demo carries a sample paper and notes under `writing/` (`preview/prose/samples.ts`).
 
+## Extensions (themes and icon packs)
+
+Color themes, syntax colours and file icon themes install from VS Code extensions, unchanged: the Astra
+Extension Protocol (`docs/EXTENSIONS.md`) reads a `.vsix` from any Open VSX-compatible registry or a file, and
+converts its declarative contributions once, at install, into Astra's own form. An extension's code never runs.
+
+- **Reading and converting** (`packages/client/src/extensions/`): `vsix.ts` unpacks within limits, `colorTheme.ts`
+  maps workbench colours onto design tokens (keeping the token build's contrast rules) and `tokenColors` onto
+  syntax slots, `iconTheme.ts` turns icons into `data:` images and resolves names as VS Code does, `registry.ts`
+  speaks the Open VSX API, `store.ts` keeps records in IndexedDB.
+- **Applying** (`packages/app/src/extensions.tsx`): a color theme is one more theme variant
+  (`[data-theme][data-variant='ext-…']` in one generated style sheet); the code editor and notebooks read
+  `--syntax-*` variables that fall back to the tokens; `FileIcon` takes icons from `FileIconSourceContext`.
+- **Screen** (`/extensions`, desktop and phone): search, install from a file or a confirmed link, use, remove.
+  Extensions are per device, like the theme, and never go to the relay.
+
 ## Performance
 
 - UI reads come from a local in-memory replica. The reducer copies only touched collections, and long threads
