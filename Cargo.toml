@@ -6,6 +6,7 @@ members = [
   "crates/astra-sync",
   "crates/astra-biosim",
   "crates/astra-latex",
+  "crates/astra-kernel",
   "crates/astra-llm",
   "crates/astra-runtime",
   "crates/astra-node",
@@ -21,7 +22,7 @@ members = [
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/mindify-ai/Astra"

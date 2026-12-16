@@ -1,5 +1,5 @@
-import type { FilesHost } from '@astra/client'
-import { ArrowUpIcon, CloseIcon, cx, Data, Eyebrow, Select, Spec, SpecStatus } from '@astra/ui'
+import type { FilesHost, KernelHost } from '@astra/client'
+import { ArrowUpIcon, CloseIcon, cx, Data, Eyebrow, Select, Spec, SpecStatus, type Tone } from '@astra/ui'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language'
@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { astraHighlight, astraTheme, languageFor } from '../../shared/codeEditor'
 import { externalHref, sanitizeHtml } from '../docs/html'
@@ -25,6 +26,7 @@ import { markdownPictures } from '../prose/markdown'
 import { usePictures } from '../prose/project'
 import { parseAnsi } from './ansi'
 import { highlightLines } from './highlight'
+import { KERNEL_OFF, type KernelStatus, kernelFor, type NotebookKernel } from './kernel'
 import {
   type Cell,
   type CellType,
@@ -43,6 +45,7 @@ import {
   type Output,
   openNotebook,
   pasteCells,
+  setExecution,
   setSource,
   setType,
   viewOf,
@@ -60,6 +63,10 @@ type Written = ReturnType<typeof writeNotebook>
  * The file stays text: an edit writes back only the cells it touches (see `notebook.ts`), and CODE shows the
  * same JSON. Without `onChange` the notebook is read only. With `files`, Markdown cells show pictures from
  * the repository.
+ *
+ * With `kernel` (the desktop app) the cells run: on the project's own environment or another Jupyter kernel
+ * of this machine, started the first time a cell is run. What a run gives is written into the notebook like
+ * any other edit. The kernel carries on while another tab shows (see `kernel.ts`).
  */
 export default function NotebookView({
   path,
@@ -68,6 +75,7 @@ export default function NotebookView({
   files,
   root,
   epoch = 0,
+  kernel,
 }: {
   path: string
   text: string
@@ -75,9 +83,13 @@ export default function NotebookView({
   files?: FilesHost
   root?: string
   epoch?: number
+  /** Runs the cells (the desktop app). A notebook that can't be edited isn't run: its outputs have nowhere to go. */
+  kernel?: KernelHost
 }) {
-  // The notebook this view last wrote: when the text coming back is that text, it isn't read again.
-  const emitted = useRef<Written | null>(null)
+  const session = kernel && onChange && root !== undefined ? kernelFor(kernel, root, path) : null
+  // The notebook this view last wrote: when the text coming back is that text, it isn't read again. A
+  // notebook with a kernel keeps it there, so its cells are the same cells when its tab shows again.
+  const emitted = useRef<Written | null>((session?.written as Written | undefined) ?? null)
   const parsed = useMemo(() => {
     if (emitted.current?.text === text) return { notebook: emitted.current.notebook, error: null }
     try {
@@ -97,10 +109,11 @@ export default function NotebookView({
   const emit = onChange
     ? (written: Written) => {
         emitted.current = written
+        if (session) session.written = written
         onChange(written.text)
       }
     : undefined
-  const props = { path, notebook: parsed.notebook, onWrite: emit }
+  const props = { path, notebook: parsed.notebook, onWrite: emit, kernel: session }
   return files && root !== undefined ? (
     <WithRepositoryPictures {...props} files={files} root={root} epoch={epoch} />
   ) : (
@@ -135,15 +148,38 @@ interface EditorProps {
   path: string
   notebook: Notebook
   onWrite?: (written: Written) => void
+  /** The notebook's kernel, where cells can be run. */
+  kernel: NotebookKernel | null
 }
+
+const noSubscribe = () => () => {}
+const kernelOff = () => KERNEL_OFF
+
+/** The kernel's state as a dot and a word. */
+const KERNEL_STATUS: Record<KernelStatus, { tone: Tone; word: string }> = {
+  off: { tone: 'idle', word: 'KERNEL OFF' },
+  starting: { tone: 'working', word: 'KERNEL STARTING' },
+  idle: { tone: 'success', word: 'KERNEL IDLE' },
+  busy: { tone: 'working', word: 'KERNEL BUSY' },
+  restarting: { tone: 'working', word: 'KERNEL RESTARTING' },
+  dead: { tone: 'danger', word: 'KERNEL STOPPED' },
+}
+
+/** How long RESTART stays armed: a restart loses what the kernel has in memory, so it takes two presses. */
+const ARMED_MS = 3000
 
 /** Cells copied with C or X, kept while the app is open so they can be pasted into another notebook. */
 let clipboard: Cell['json'][] = []
 
 const HISTORY_LIMIT = 200
 
-function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { pictures: Pictures }) {
+function NotebookEditor({ notebook, onWrite, pictures, kernel }: EditorProps & { pictures: Pictures }) {
   const readOnly = !onWrite
+  const live = useSyncExternalStore(
+    kernel ? kernel.subscribe : noSubscribe,
+    kernel ? kernel.getSnapshot : kernelOff,
+  )
+  const [armed, setArmed] = useState(false)
   const [selected, setSelected] = useState(0)
   const [editing, setEditing] = useState(false)
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
@@ -160,6 +196,8 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
   }
   const editRecorded = useRef(false)
   const lastD = useRef(0)
+  const lastI = useRef(0)
+  const lastZero = useRef(0)
   const [, setHistoryTick] = useState(0)
 
   const count = notebook.cells.length
@@ -190,6 +228,60 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
     to.push(current.current)
     setEditing(false)
     commit(target, false)
+  }
+
+  // The kernel's results are edits like any other, written into the cells they belong to.
+  const commitLatest = useRef(commit)
+  commitLatest.current = commit
+  useEffect(
+    () =>
+      kernel?.attach((updates) => {
+        let next = current.current
+        for (const update of updates) {
+          // The cell by its key; by its id when the notebook was read again since the run began.
+          const cell =
+            next.cells.find((c) => c.key === update.key) ??
+            (update.id === null ? undefined : next.cells.find((c) => viewOf(c).id === update.id))
+          if (cell) next = setExecution(next, cell.key, update.executionCount, update.outputs)
+        }
+        commitLatest.current(next, false)
+      }),
+    [kernel],
+  )
+  const recordedName = notebook.kernel.name
+  const recordedLanguage = notebook.language.name
+  useEffect(() => {
+    kernel?.load({ name: recordedName, language: recordedLanguage })
+  }, [kernel, recordedName, recordedLanguage])
+  useEffect(() => {
+    if (!armed) return
+    const timer = setTimeout(() => setArmed(false), ARMED_MS)
+    return () => clearTimeout(timer)
+  }, [armed])
+
+  /** Runs the code cells at `indexes`, in order. A run is one step of undo: it brings the old outputs back. */
+  const runCells = (indexes: readonly number[]) => {
+    if (!kernel) return
+    const cells = indexes
+      .map((i) => current.current.cells[i])
+      .filter((c): c is Cell => !!c && viewOf(c).type === 'code' && !live.runs.has(c.key))
+    if (cells.length === 0) return
+    past.current.push(current.current)
+    if (past.current.length > HISTORY_LIMIT) past.current.shift()
+    future.current = []
+    commit(clearOutputs(current.current, new Set(cells.map((c) => c.key))), false)
+    setHistoryTick((n) => n + 1)
+    kernel.run(cells.map((c) => ({ key: c.key, id: viewOf(c).id, code: viewOf(c).source })))
+  }
+  const runAll = () => runCells(current.current.cells.map((_, i) => i))
+  const restart = () => {
+    if (!kernel) return
+    setArmed(false)
+    kernel.restart()
+  }
+  const restartAndRunAll = () => {
+    restart()
+    runAll()
   }
 
   const focusList = () => container.current?.focus({ preventScroll: true })
@@ -260,8 +352,10 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
     editRecorded.current = true
   }
 
-  const leave = (index: number, how: 'stay' | 'next') => {
-    if (how === 'stay') return stopEditing()
+  const leave = (index: number, how: LeaveHow) => {
+    if (how !== 'stay') runCells([index])
+    if (how === 'stay' || how === 'run') return stopEditing()
+    if (how === 'below') return insert(index + 1, 'code')
     // Shift+Enter: on to the next cell, as Jupyter does; past the last one, a new code cell to write in.
     if (index + 1 >= current.current.cells.length && !readOnly) {
       insert(index + 1, 'code')
@@ -290,6 +384,17 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
       if (readOnly) return
       handled()
       step(key.toLowerCase() === 'y' || e.shiftKey ? 'redo' : 'undo')
+      return
+    }
+    if (kernel && key === 'Enter' && (mod || e.altKey || e.shiftKey)) {
+      // Jupyter's three ways to run: and move on, in place, and with a new cell below.
+      handled()
+      runCells([at])
+      if (e.altKey) insert(at + 1, 'code')
+      else if (e.shiftKey) {
+        if (at + 1 >= count) insert(at + 1, 'code')
+        else select(at + 1)
+      }
       return
     }
     if (mod) return
@@ -334,6 +439,18 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
         return
     }
     if (readOnly) return
+    if (kernel && (key === 'i' || key === '0')) {
+      // Pressed twice, as in Jupyter: I I interrupts, 0 0 restarts.
+      handled()
+      const last = key === 'i' ? lastI : lastZero
+      const now = Date.now()
+      if (now - last.current < 800) {
+        last.current = 0
+        if (key === 'i') kernel.interrupt()
+        else restart()
+      } else last.current = now
+      return
+    }
     switch (key) {
       case 'a':
         handled()
@@ -404,6 +521,7 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
     move,
     remove,
     clear,
+    run: (index) => runCells([index]),
   }
   const stable = useMemo<CellActions>(
     () => ({
@@ -416,6 +534,7 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
       move: (i, b) => actions.current.move(i, b),
       remove: (i) => actions.current.remove(i),
       clear: (i) => actions.current.clear(i),
+      run: (i) => actions.current.run(i),
     }),
     [],
   )
@@ -434,12 +553,56 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
   }
 
   const language = notebook.language.name
+  const languageLabel = language.charAt(0).toUpperCase() + language.slice(1)
+  const selectedCell = notebook.cells[at]
+  const selectedType = selectedCell ? viewOf(selectedCell).type : null
+  const chosen = live.kernels?.find((k) => k.id === live.choice) ?? null
+  const unready = live.kernels?.find((k) => !k.available && k.hint) ?? null
   const toolbar = (
     <>
       {readOnly ? (
         <Spec>READ ONLY</Spec>
       ) : (
         <>
+          {kernel ? (
+            <>
+              <SpecStatus tone={KERNEL_STATUS[live.status].tone}>
+                {KERNEL_STATUS[live.status].word}
+              </SpecStatus>
+              <ToolButton
+                label="Run the selected cell (⇧ENTER)"
+                onClick={() => runCells([at])}
+                disabled={selectedType !== 'code'}
+              >
+                RUN
+              </ToolButton>
+              <ToolButton label="Run every cell" onClick={runAll} disabled={stats.code === 0}>
+                RUN ALL
+              </ToolButton>
+              <ToolButton
+                label="Interrupt the kernel (I I)"
+                onClick={kernel.interrupt}
+                disabled={live.status !== 'busy' && live.runs.size === 0}
+              >
+                INTERRUPT
+              </ToolButton>
+              {live.status === 'off' ? (
+                <ToolButton label="Start the kernel" onClick={restart} disabled={live.choice === null}>
+                  START
+                </ToolButton>
+              ) : (
+                <ToolButton
+                  label={
+                    armed ? 'Restart the kernel now: its variables are lost' : 'Restart the kernel (0 0)'
+                  }
+                  onClick={() => (armed || live.status === 'dead' ? restart() : setArmed(true))}
+                  disabled={live.status === 'starting' || live.status === 'restarting'}
+                >
+                  {armed ? 'CONFIRM RESTART' : 'RESTART'}
+                </ToolButton>
+              )}
+            </>
+          ) : null}
           <ToolButton label="Add a code cell below" onClick={() => insert(count === 0 ? 0 : at + 1, 'code')}>
             + CODE
           </ToolButton>
@@ -469,11 +632,88 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
 
   const aside = outline ? (
     <>
-      <section className="flex flex-col gap-1">
+      <section className="flex flex-col gap-2">
         <Eyebrow as="h4">Kernel</Eyebrow>
-        <Data>{notebook.kernel.displayName ?? notebook.kernel.name ?? 'Not recorded'}</Data>
+        {kernel ? (
+          <>
+            {live.kernels === null ? (
+              <p className="m-0 text-body-sm text-ink-muted">Looking for kernels…</p>
+            ) : live.kernels.length === 0 ? (
+              <p className="m-0 text-body-sm text-ink-muted">
+                No Jupyter kernel was found. Install ipykernel in the project's environment or in your Python
+                (pip install ipykernel), then look again.
+              </p>
+            ) : (
+              <Select
+                size="sm"
+                aria-label="Kernel"
+                value={live.choice ?? ''}
+                onChange={(e) => kernel.choose(e.target.value)}
+              >
+                {live.choice === null ? (
+                  <option value="" disabled>
+                    Choose a kernel
+                  </option>
+                ) : null}
+                {live.kernels.map((k) => (
+                  <option key={k.id} value={k.id} disabled={!k.available}>
+                    {k.label}
+                    {k.source === 'installed' ? ' · installed kernel' : ''}
+                    {k.available ? '' : ' · not ready'}
+                  </option>
+                ))}
+              </Select>
+            )}
+            <SpecStatus tone={KERNEL_STATUS[live.status].tone}>{KERNEL_STATUS[live.status].word}</SpecStatus>
+            {chosen ? (
+              <span className="break-all font-mono text-spec text-ink-muted" title="Where this kernel is">
+                {chosen.detail}
+              </span>
+            ) : null}
+            {live.info ? (
+              <span className="text-body-sm text-ink-muted">
+                Running {live.info.language.charAt(0).toUpperCase() + live.info.language.slice(1)}
+                {live.info.version ? ` ${live.info.version}` : ''}, in the notebook's folder.
+              </span>
+            ) : null}
+            {live.error ? (
+              <p role="alert" className="m-0 break-words text-body-sm text-danger">
+                {live.error}
+              </p>
+            ) : null}
+            {unready ? <p className="m-0 text-body-sm text-ink-muted">{unready.hint}</p> : null}
+            <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+              {live.status === 'off' ? (
+                <ToolButton label="Start the chosen kernel" onClick={restart} disabled={live.choice === null}>
+                  START
+                </ToolButton>
+              ) : (
+                <>
+                  <ToolButton label="Shut the kernel down" onClick={kernel.shutdown}>
+                    SHUT DOWN
+                  </ToolButton>
+                  <ToolButton
+                    label="Restart the kernel and run every cell"
+                    onClick={restartAndRunAll}
+                    disabled={live.status === 'starting' || live.status === 'restarting' || stats.code === 0}
+                  >
+                    RESTART AND RUN ALL
+                  </ToolButton>
+                </>
+              )}
+              <ToolButton label="Look for kernels again" onClick={kernel.refresh} disabled={live.looking}>
+                {live.looking ? 'LOOKING…' : 'REFRESH'}
+              </ToolButton>
+            </div>
+          </>
+        ) : (
+          <Data>{notebook.kernel.displayName ?? notebook.kernel.name ?? 'Not recorded'}</Data>
+        )}
         <span className="text-body-sm text-ink-muted">
-          {language.charAt(0).toUpperCase() + language.slice(1)}
+          {kernel
+            ? `Saved with ${notebook.kernel.displayName ?? notebook.kernel.name ?? 'no kernel recorded'} · `
+            : ''}
+          {languageLabel}
           {notebook.language.version ? ` ${notebook.language.version}` : ''} · nbformat {notebook.nbformat}.
           {notebook.minor}
         </span>
@@ -543,13 +783,16 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
         )}
       </nav>
       <p className="m-0 text-body-sm text-ink-muted">
-        Outputs show as the notebook was saved. Scripts and widgets in them never run here: run the notebook
-        in Jupyter to refresh them.
+        {kernel
+          ? "Cells run on this machine, as you. What they give is saved in the notebook; scripts and widgets in an output never run here, and input() isn't answered."
+          : 'Outputs show as the notebook was saved. Cells run in the desktop app, on the Jupyter kernels of that machine; scripts and widgets in an output never run.'}
       </p>
       <Spec className="leading-relaxed">
         {readOnly
           ? '↑ ↓ MOVE · O HIDES OUTPUT · C COPIES'
-          : 'ENTER EDITS · ESC LEAVES · ⇧ENTER NEXT · A B ADD · D D DELETES · M Y R TYPE · X C V CUT COPY PASTE · Z ⇧Z UNDO REDO · ⌥↑ ⌥↓ MOVE'}
+          : kernel
+            ? 'ENTER EDITS · ESC LEAVES · ⇧ENTER RUNS · ⌘ENTER RUNS IN PLACE · ⌥ENTER RUNS AND ADDS · I I INTERRUPTS · 0 0 RESTARTS · A B ADD · D D DELETES · M Y R TYPE · X C V CUT COPY PASTE · Z ⇧Z UNDO REDO · ⌥↑ ⌥↓ MOVE'
+            : 'ENTER EDITS · ESC LEAVES · ⇧ENTER NEXT · A B ADD · D D DELETES · M Y R TYPE · X C V CUT COPY PASTE · Z ⇧Z UNDO REDO · ⌥↑ ⌥↓ MOVE'}
       </Spec>
     </>
   ) : undefined
@@ -583,6 +826,8 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
                 readOnly={readOnly}
                 pictures={pictures}
                 actions={stable}
+                runnable={kernel !== null}
+                run={live.runs.get(cell.key) ?? null}
               />
             ))}
           </ol>
@@ -603,16 +848,20 @@ function NotebookEditor({ notebook, onWrite, pictures }: EditorProps & { picture
   )
 }
 
+/** How an edit ends: ESC; ⇧ENTER (run, on to the next cell); ⌘ENTER (run, stay); ⌥ENTER (run, new cell below). */
+type LeaveHow = 'stay' | 'next' | 'run' | 'below'
+
 interface CellActions {
   select(index: number): void
   edit(index: number): void
   change(key: string, source: string): void
-  leave(index: number, how: 'stay' | 'next'): void
+  leave(index: number, how: LeaveHow): void
   toggleOutput(key: string): void
   retype(index: number, type: CellType): void
   move(index: number, by: number): void
   remove(index: number): void
   clear(index: number): void
+  run(index: number): void
 }
 
 const TYPE_LABEL: Record<CellType, string> = { code: 'Code', markdown: 'Markdown', raw: 'Raw' }
@@ -627,6 +876,8 @@ const CellRow = memo(function CellRow({
   readOnly,
   pictures,
   actions,
+  runnable,
+  run,
 }: {
   cell: Cell
   index: number
@@ -637,6 +888,10 @@ const CellRow = memo(function CellRow({
   readOnly: boolean
   pictures: Pictures
   actions: CellActions
+  /** There is a kernel to run code cells on. */
+  runnable: boolean
+  /** The cell is waiting for the kernel, or running on it. */
+  run: 'queued' | 'running' | null
 }) {
   const view = viewOf(cell)
   const cellPictures = useMemo(() => {
@@ -646,7 +901,7 @@ const CellRow = memo(function CellRow({
     for (const name of names) out[`attachment:${name}`] = attachmentUrl(view.attachments[name] as MimeBundle)
     return out
   }, [pictures, view.attachments])
-  const prompt = view.type === 'code' ? `[${view.executionCount ?? ' '}]:` : ''
+  const prompt = view.type === 'code' ? (run ? '[*]:' : `[${view.executionCount ?? ' '}]:`) : ''
   const hasOutputs = view.type === 'code' && view.outputs.length > 0
 
   let input: ReactNode
@@ -690,7 +945,7 @@ const CellRow = memo(function CellRow({
     // biome-ignore lint/a11y/useKeyWithClickEvents: the list's own keys move and act on the selection
     <li
       data-cell={index}
-      aria-label={`Cell ${index + 1}, ${TYPE_LABEL[view.type]}${view.executionCount !== null ? `, run ${view.executionCount}` : ''}`}
+      aria-label={`Cell ${index + 1}, ${TYPE_LABEL[view.type]}${run ? `, ${run}` : view.executionCount !== null ? `, run ${view.executionCount}` : ''}`}
       aria-current={selected || undefined}
       onClick={() => actions.select(index)}
       className={cx(
@@ -714,6 +969,15 @@ const CellRow = memo(function CellRow({
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
+          {runnable && view.type === 'code' ? (
+            <ToolButton
+              label={`Run cell ${index + 1}`}
+              onClick={() => actions.run(index)}
+              disabled={run !== null}
+            >
+              {run === 'running' ? 'RUNNING' : run === 'queued' ? 'QUEUED' : 'RUN'}
+            </ToolButton>
+          ) : null}
           <Select
             size="sm"
             aria-label="Cell type"
@@ -883,7 +1147,7 @@ function CellEditor({
   wrap: boolean
   label: string
   onChange: (source: string) => void
-  onExit: (how: 'stay' | 'next') => void
+  onExit: (how: LeaveHow) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const callbacks = useRef({ onChange, onExit })
@@ -894,7 +1158,7 @@ function CellEditor({
     const parent = host.current
     if (!parent) return
     const name = `cell.${extension}`
-    const exit = (how: 'stay' | 'next') => {
+    const exit = (how: LeaveHow) => {
       callbacks.current.onExit(how)
       return true
     }
@@ -914,7 +1178,8 @@ function CellEditor({
           keymap.of([
             { key: 'Escape', run: () => exit('stay') },
             { key: 'Shift-Enter', run: () => exit('next') },
-            { key: 'Mod-Enter', run: () => exit('stay') },
+            { key: 'Mod-Enter', run: () => exit('run') },
+            { key: 'Alt-Enter', run: () => exit('below') },
             ...closeBracketsKeymap,
             ...defaultKeymap,
             ...historyKeymap,

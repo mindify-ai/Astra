@@ -26,6 +26,7 @@ export {
 } from './github'
 export * from './gpu'
 export * from './hlc'
+export type { KernelEvent, KernelHost, KernelSession, KernelSpec, KernelStartOptions } from './kernel'
 export type { LatexBuild, LatexDiagnostic, LatexEngine, LatexHost } from './latex'
 export * from './mcp'
 export { MockClient, type MockOptions } from './mock'
@@ -82,6 +83,7 @@ export {
   tauriCredit,
   tauriFiles,
   tauriGit,
+  tauriKernel,
   tauriLatex,
   tauriLoopback,
   tauriTerminal,

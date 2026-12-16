@@ -19,6 +19,7 @@ import {
   tauriGit,
   tauriGithub,
   tauriGpu,
+  tauriKernel,
   tauriLatex,
   tauriLoopback,
   tauriRemoteAccess,
@@ -169,6 +170,8 @@ function startNode() {
               terminal: desktop ? tauriTerminal : undefined,
               files: desktop ? tauriFiles : undefined,
               latex: desktop ? tauriLatex : undefined,
+              // Notebook kernels run on this machine, in the project's environment when it has one.
+              kernel: desktop ? tauriKernel : undefined,
               git: desktop ? tauriGit : undefined,
               // Agent keys (a Viorant run key) go to this machine's keychain; phones run no agents.
               agentSecrets: desktop ? tauriAgentSecrets : undefined,

@@ -1,4 +1,4 @@
-import type { FilesHost } from '@astra/client'
+import type { FilesHost, KernelHost } from '@astra/client'
 import { Component, lazy, type ReactNode, Suspense } from 'react'
 import { CircuitView } from './CircuitView'
 import { DrawingView } from './DrawingView'
@@ -43,6 +43,8 @@ export interface PreviewFiles {
   root: string
   /** Goes up after a save or a refresh, so files that weren't found are looked for again. */
   epoch: number
+  /** Runs a notebook's cells on this machine's Jupyter kernels (the desktop app, files on this machine). */
+  kernel?: KernelHost
 }
 
 /**
@@ -125,6 +127,7 @@ function view(
             files={repository?.files}
             root={repository?.root}
             epoch={repository?.epoch}
+            kernel={repository?.kernel}
           />
         </Suspense>
       )
