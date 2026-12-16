@@ -53,6 +53,27 @@ string_enum!(
     /// How a mission distributes work.
     MissionMode { Split, Race }
 );
+/// What a mission agent may do with its worktree. `build` is the default: it edits files and runs commands. `plan`
+/// and `chat` are read-only: the agent reads and answers, and its runner node refuses every edit and command
+/// (`plan` asks for a plan of the change, `chat` for a conversation).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkMode {
+    #[default]
+    Build,
+    Plan,
+    Chat,
+}
+
+impl WorkMode {
+    /// Plan and chat leave the worktree as it is.
+    pub fn read_only(self) -> bool {
+        self != WorkMode::Build
+    }
+}
+
 string_enum!(
     /// Mission lifecycle.
     MissionStatus {
@@ -339,6 +360,9 @@ pub struct MissionAgent {
     /// The custom agent type this agent was added as (its instructions join the role's brief).
     #[serde(default)]
     pub agent_type_id: Option<String>,
+    /// Build, plan only or chat only (missing in older ops: build).
+    #[serde(default)]
+    pub work_mode: WorkMode,
 }
 
 /// A custom agent type: a base role on a default agent (vendor or harness), with its own instructions

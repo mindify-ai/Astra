@@ -389,7 +389,8 @@
           "startedAt": null,
           "branch": null,
           "latest": [],
-          "agentTypeId": null
+          "agentTypeId": null,
+          "workMode": "build"
         }
       ],
       "ops": [
@@ -509,6 +510,80 @@
           "fields": {
             "archivedAt": "2026-11-24T10:00:00Z",
             "status": "needsYou"
+          }
+        }
+      ]
+    },
+    {
+      "name": "setWorkMode: the command changes nothing; the node's workMode patch does",
+      "initial": [
+        {
+          "kind": "missionAgent",
+          "id": "ma-1",
+          "missionId": "m-1",
+          "agentId": "a-claude",
+          "role": "builder",
+          "enabled": true,
+          "status": "working",
+          "statusDetail": null,
+          "steeredBy": null,
+          "task": null,
+          "startedAt": null,
+          "branch": null,
+          "latest": [],
+          "agentTypeId": null,
+          "workMode": "build"
+        }
+      ],
+      "ops": [
+        {
+          "id": "01J0000000000000000000WM01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "command",
+            "node": "n-1",
+            "command": {
+              "type": "setWorkMode",
+              "missionAgentId": "ma-1",
+              "workMode": "plan"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000WM02",
+          "hlc": "0001732180000200:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "patch",
+            "entityKind": "missionAgent",
+            "id": "ma-1",
+            "fields": {
+              "workMode": "plan"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000WM03",
+          "hlc": "0001732180000300:000000:n-1",
+          "actor": "n-1",
+          "body": {
+            "type": "patch",
+            "entityKind": "missionAgent",
+            "id": "ma-1",
+            "fields": {
+              "workMode": "chat"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "missionAgent",
+          "id": "ma-1",
+          "fields": {
+            "workMode": "chat",
+            "status": "working"
           }
         }
       ]
@@ -1025,7 +1100,8 @@
           "startedAt": null,
           "branch": null,
           "latest": [],
-          "agentTypeId": null
+          "agentTypeId": null,
+          "workMode": "build"
         },
         {
           "kind": "approval",

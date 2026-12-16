@@ -372,6 +372,10 @@ impl Orchestrator {
                 self.switch_agent(&mission_agent_id, &agent_id, &actor)
                     .await
             }
+            Command::SetWorkMode {
+                mission_agent_id,
+                work_mode,
+            } => self.set_work_mode(&mission_agent_id, work_mode, &actor),
             Command::AddAgent { mission_agent_id } => {
                 self.add_agent(&mission_agent_id, &actor).await
             }
@@ -1061,6 +1065,7 @@ impl Orchestrator {
     }
 
     fn deliver(&self, ma_id: &str, body: &str) -> bool {
+        let body = with_work_mode(self.work_mode(ma_id), body);
         let sent = self
             .inner
             .agents
@@ -1455,7 +1460,7 @@ impl Orchestrator {
         let ctx = AgentContext {
             mission_agent_id: ma.id.clone(),
             role: ma.role,
-            prompt: prompt.to_string(),
+            prompt: with_work_mode(self.work_mode(&ma.id), prompt),
             worktree: worktree.to_path_buf(),
             command_policy: policy,
             approver,
@@ -1951,6 +1956,32 @@ impl Orchestrator {
 
     /// Runs a mission agent's role on another agent (vendor or harness). A turn in progress is handed over in
     /// the same worktree; an agent that hasn't started yet simply starts on the new one.
+    /// Lets a mission agent build, or keeps it to planning or chat. Nothing restarts: the next turn is briefed in
+    /// the new mode, and from now on a read-only agent's edits and commands are refused (see `MissionApprover`).
+    fn set_work_mode(&self, ma_id: &str, work_mode: WorkMode, actor: &str) -> CmdResult {
+        let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
+            .ok_or_else(|| format!("unknown agent {ma_id}"))?;
+        self.editable_mission(&ma.mission_id, actor)?;
+        if ma.work_mode != work_mode {
+            self.emit(vec![OpBody::patch(
+                EntityKind::MissionAgent,
+                ma_id,
+                [("workMode", json!(work_mode))],
+            )]);
+        }
+        Ok(())
+    }
+
+    /// The mission agent's work mode, as this node last saw it (build when it is gone).
+    fn work_mode(&self, ma_id: &str) -> WorkMode {
+        read(self.host(), |s| {
+            s.mission_agents
+                .get(ma_id)
+                .map(|m| m.work_mode)
+                .unwrap_or_default()
+        })
+    }
+
     async fn switch_agent(&self, ma_id: &str, agent_id: &str, actor: &str) -> CmdResult {
         let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
             .ok_or_else(|| format!("unknown agent {ma_id}"))?;
@@ -2826,11 +2857,42 @@ struct MissionApprover {
 #[async_trait::async_trait]
 impl Approver for MissionApprover {
     async fn request(&self, req: PermissionRequest) -> bool {
+        // Kept to planning or chat: refused without asking anyone.
+        if self.read_only() {
+            self.orch
+                .logs_for(&self.ma_id)
+                .push(format!("refused (read-only): {}", req.prompt));
+            return false;
+        }
         self.orch
             .request_approval(&self.mission_id, &self.ma_id, req)
             .await
     }
+
+    fn read_only(&self) -> bool {
+        self.orch.work_mode(&self.ma_id).read_only()
+    }
 }
+
+/// A turn's text in the agent's work mode: as it is to build; with a note first that keeps it to planning or chat.
+/// The note is what keeps an agent Astra can't refuse tools to (a plain command) from changing things.
+fn with_work_mode(mode: WorkMode, text: &str) -> String {
+    match mode {
+        WorkMode::Build => text.to_string(),
+        WorkMode::Plan => format!("{PLAN_ONLY_NOTE}\n\n{text}"),
+        WorkMode::Chat => format!("{CHAT_ONLY_NOTE}\n\n{text}"),
+    }
+}
+
+/// Put before every turn of an agent kept to planning.
+const PLAN_ONLY_NOTE: &str = "[Astra: plan only] Do not change anything: no file edits, no commands that \
+modify the repository. Read the code you need, then answer with a concrete plan: the steps, the files each \
+touches, and the risks. Astra refuses every edit and command until people switch you back to build.";
+
+/// Put before every turn of an agent kept to chat.
+const CHAT_ONLY_NOTE: &str = "[Astra: chat only] Do not change anything: no file edits, no commands. Answer \
+in conversation, reading files only when you need them to answer. Astra refuses every edit and command until \
+people switch you back to build.";
 
 /// The approver of side sessions: refuses everything, and asks nobody.
 struct DenyAll;

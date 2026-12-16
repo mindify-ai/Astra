@@ -1,4 +1,12 @@
-import { type Access, createMission, type MissionMode, slugify, titleFromGoal } from '@astra/client'
+import {
+  type Access,
+  createMission,
+  type MissionMode,
+  slugify,
+  titleFromGoal,
+  type WorkMode,
+  workModeInfo,
+} from '@astra/client'
 import {
   Avatar,
   Button,
@@ -19,6 +27,7 @@ import { useAstraState, useClient, useUi } from '../context'
 import { connectedAgents, missionAgentName, orderedMissions } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
+import { workModes } from '../shared/workMode'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { defaultTeam } from '../team'
 
@@ -47,6 +56,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   const navigate = useNavigate()
   const [goal, setGoal] = useState(initialGoal)
   const [mode, setMode] = useState<MissionMode>('split')
+  const [workMode, setWorkMode] = useState<WorkMode>('build')
   const [branch, setBranch] = useState('')
   const [team, setTeamRows] = useState<TeamRow[]>(() => teamRows(s, 'split'))
   // Until you change the team, it follows the agents that connect meanwhile.
@@ -121,6 +131,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
     const id = await createMission(client, {
       goal: goal.trim(),
       mode,
+      workMode,
       repoId: place.repoId,
       nodeId: place.nodeId,
       baseBranch: repo.defaultBranch,
@@ -198,6 +209,22 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
               title="Race"
               description="Every agent attempts the same task. You compare and merge one."
             />
+          </div>
+        </fieldset>
+
+        <fieldset className="m-0 border-0 p-0">
+          <legend className="mb-3 p-0 text-kicker uppercase text-ink-muted">Agents may</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {workModes.map((w) => (
+              <RadioCard
+                key={w}
+                name="work"
+                checked={workMode === w}
+                onChange={() => setWorkMode(w)}
+                title={workModeInfo[w].label}
+                description={workModeInfo[w].description}
+              />
+            ))}
           </div>
         </fieldset>
 
@@ -348,7 +375,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
             Start mission →
           </Button>
           <span className="flex-[1_1_280px] text-ink-muted">
-            Agents work on the branch and ask before they run a command outside it.
+            {workMode === 'build'
+              ? 'Agents work on the branch and ask before they run a command outside it.'
+              : 'Agents only read the code and answer. Send /build in the thread to let them change it.'}
           </span>
         </div>
       </main>

@@ -7,6 +7,7 @@ import { Composer } from './composer'
 import { agentMentions, commandsFor, missionHarnesses } from './harness'
 import { SideChat, sendFromComposer } from './sideChat'
 import { latestPerAgent, MessageItem, messagesOf } from './thread'
+import { useWorkMode, WorkModeToggles } from './workMode'
 
 type Tab = 'thread' | 'side'
 
@@ -112,6 +113,7 @@ function CompactThread({ missionId, onSide }: { missionId: string; onSide: () =>
   const messages = messagesOf(s, missionId)
   const latest = latestPerAgent(messages)
   const mayWrite = canSteer(s, s.me, missionId)
+  const work = useWorkMode(missionId, to)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow the newest message
   useEffect(() => {
@@ -191,13 +193,19 @@ function CompactThread({ missionId, onSide }: { missionId: string; onSide: () =>
               ALL
             </button>
           ) : null}
+          <WorkModeToggles
+            label={target ? 'Work mode for this agent' : 'Work mode for all agents'}
+            value={work.value}
+            onChange={(m) => void work.set(m)}
+            disabled={!mayWrite || mission.status === 'merged' || mission.archivedAt !== null || work.busy}
+          />
           <Button type="submit" size="sm" disabled={!mayWrite || !draft.trim()}>
             Send
           </Button>
         </div>
-        {error ? (
+        {error || work.error ? (
           <div role="alert" className="text-[13px]">
-            <Status tone="danger">{error}</Status>
+            <Status tone="danger">{error ?? work.error}</Status>
           </div>
         ) : null}
       </form>

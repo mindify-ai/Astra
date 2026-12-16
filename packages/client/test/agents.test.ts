@@ -8,10 +8,12 @@ import {
   missionsUsingAgent,
   removeAgent,
   sendMessage,
+  setWorkMode,
   switchAgent,
 } from '../src/actions'
 import { MockClient } from '../src/mock'
 import type { SeedFile } from '../src/store'
+import { missionWorkMode, workModeOf } from '../src/workMode'
 
 const client = () => new MockClient({ seed: seed as SeedFile, latency: 0 })
 
@@ -35,6 +37,29 @@ describe("changing a mission's agents", () => {
       'decide its pending approval first',
     )
     expect(c.getState().missionAgents['ma-014-builder']?.agentId).toBe('a-codex')
+  })
+
+  it('keeps agents to planning or chat and back, for people who steer', async () => {
+    const c = client()
+    expect(missionWorkMode(c.getState(), 'm-014')).toBe('build')
+    const all = Object.values(c.getState().missionAgents)
+      .filter((ma) => ma.missionId === 'm-014' && ma.enabled)
+      .map((ma) => ma.id)
+    expect(await setWorkMode(c, all, 'plan')).toEqual({ ok: true, error: null })
+    expect(missionWorkMode(c.getState(), 'm-014')).toBe('plan')
+    // A newcomer works the way the others do.
+    const { missionAgentId } = await addAgent(c, 'm-014', 'writer', 'a-claude-code')
+    expect(workModeOf(c.getState().missionAgents[missionAgentId])).toBe('plan')
+    // Already in that mode: nothing is sent.
+    expect(await setWorkMode(c, ['ma-014-builder'], 'plan')).toBeNull()
+    expect(await setWorkMode(c, ['ma-014-builder'], 'build')).toEqual({ ok: true, error: null })
+    expect(missionWorkMode(c.getState(), 'm-014')).toBeNull()
+
+    const watcher = new MockClient({ seed: { ...(seed as SeedFile), me: 'p-jo' }, latency: 0 })
+    expect((await setWorkMode(watcher, ['ma-014-builder'], 'chat'))?.error).toBe(
+      'p-jo may not steer mission m-014',
+    )
+    expect(workModeOf(watcher.getState().missionAgents['ma-014-builder'])).toBe('build')
   })
 
   it('adds a second builder to a mission under way and starts it', async () => {

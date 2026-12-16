@@ -14,7 +14,9 @@ import type {
   RaceResult,
   State,
   Task,
+  WorkMode,
 } from './types'
+import { replyIn, workModeOf } from './workMode'
 
 export interface MockOptions {
   seed: SeedFile
@@ -220,7 +222,7 @@ export class MockClient extends Store {
             }
             if (!target.steeredBy) bodies.push(this.patch('missionAgent', target.id, { steeredBy: op.actor }))
           }
-          if (target) bodies.push(this.agentMessage(target, 'Got it. Adjusting the plan.'))
+          if (target) bodies.push(this.agentMessage(target, replyIn(workModeOf(target))))
           this.node(node, bodies)
           return this.ok(node, op)
         }
@@ -259,6 +261,8 @@ export class MockClient extends Store {
           return this.start(op, node, cmd.missionId)
         case 'switchAgent':
           return this.switchAgent(op, node, cmd.missionAgentId, cmd.agentId)
+        case 'setWorkMode':
+          return this.setWorkMode(op, node, cmd.missionAgentId, cmd.workMode)
         case 'addAgent':
           return this.addAgent(op, node, cmd.missionAgentId)
         case 'removeAgent':
@@ -410,6 +414,14 @@ export class MockClient extends Store {
     if (e.ma.status === 'working')
       bodies.push(this.agentMessage(e.ma, `Taking over from ${old}. Picking up where it stopped.`))
     this.node(node, bodies)
+    return this.ok(node, op)
+  }
+
+  /** What the runtime's `set_work_mode` writes: the mode, on an agent people may steer. */
+  private setWorkMode(op: Op, node: Id, maId: Id, workMode: WorkMode) {
+    const e = this.editable(op, maId)
+    if (typeof e === 'string') return this.ok(node, op, e)
+    if (workModeOf(e.ma) !== workMode) this.node(node, [this.patch('missionAgent', maId, { workMode })])
     return this.ok(node, op)
   }
 

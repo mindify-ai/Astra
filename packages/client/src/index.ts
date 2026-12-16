@@ -116,4 +116,5 @@ export {
   WebRemoteAccess,
   type WebRemoteAccessOptions,
 } from './webRemoteAccess'
+export * from './workMode'
 export * from './workspaces'

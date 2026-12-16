@@ -55,6 +55,9 @@ struct PolicyApprover {
 #[async_trait::async_trait]
 impl astra_llm::CommandApprover for PolicyApprover {
     async fn approve(&self, command: &str, cwd: &Path) -> bool {
+        if self.inner.read_only() {
+            return false;
+        }
         if !command_needs_approval(self.policy, Some(cwd), &self.worktree) {
             return true;
         }
@@ -65,6 +68,10 @@ impl astra_llm::CommandApprover for PolicyApprover {
                 cwd: Some(cwd.to_path_buf()),
             })
             .await
+    }
+
+    fn may_write(&self) -> bool {
+        !self.inner.read_only()
     }
 }
 

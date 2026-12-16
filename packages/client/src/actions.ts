@@ -18,7 +18,9 @@ import type {
   Role,
   Skill,
   State,
+  WorkMode,
 } from './types'
+import { missionWorkMode, workModeOf } from './workMode'
 
 export { DEFAULT_NODE, defaultRunner, nodeForAgent, runnerNodes } from './nodes'
 
@@ -72,7 +74,9 @@ export interface MissionDraft {
   repoId: Id
   baseBranch: string
   branch?: string
-  agents: { agentId: Id; role: Role; enabled: boolean; agentTypeId?: Id | null }[]
+  agents: { agentId: Id; role: Role; enabled: boolean; agentTypeId?: Id | null; workMode?: WorkMode }[]
+  /** Every agent's work mode, unless an agent names its own (default build). */
+  workMode?: WorkMode
   people?: { personId: Id; access: Access }[]
   nodeId?: Id
 }
@@ -131,6 +135,7 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
         branch: null,
         latest: [],
         agentTypeId: a.agentTypeId ?? null,
+        workMode: a.workMode ?? draft.workMode ?? 'build',
       }),
     ),
     { kind: 'membership', id: `${id}:${state.me}`, missionId: id, personId: state.me, access: 'owner' },
@@ -254,6 +259,30 @@ export async function switchAgent(
   return outcomeOf(client, ops)
 }
 
+/**
+ * Lets mission agents build, or keeps them to planning or chat (read-only); resolves with the node's answer for
+ * the last one that failed, else the last one. Agents already in that mode are skipped.
+ */
+export async function setWorkMode(
+  client: AstraClient,
+  missionAgentIds: Id[],
+  workMode: WorkMode,
+): Promise<CommandOutcome | null> {
+  const state = client.getState()
+  const ops: OpBody[] = []
+  for (const id of missionAgentIds) {
+    const ma = state.missionAgents[id]
+    if (!ma || workModeOf(ma) === workMode) continue
+    ops.push(
+      command(nodeForMission(state, ma.missionId), { type: 'setWorkMode', missionAgentId: id, workMode }),
+    )
+  }
+  if (ops.length === 0) return null
+  const sent = await client.submit(ops)
+  const outcomes = await Promise.all(sent.map((op) => outcomeOf(client, [op])))
+  return outcomes.find((o) => o && !o.ok) ?? outcomes[outcomes.length - 1] ?? null
+}
+
 /** Puts a new agent on a mission in `role`, then asks the node to start it if the mission is under way. */
 export async function addAgent(
   client: AstraClient,
@@ -279,6 +308,8 @@ export async function addAgent(
     branch: null,
     latest: [],
     agentTypeId,
+    // A newcomer works the way the mission's agents do, when they agree.
+    workMode: missionWorkMode(state, missionId) ?? 'build',
   }
   const ops = await client.submit([
     { type: 'put', entity },

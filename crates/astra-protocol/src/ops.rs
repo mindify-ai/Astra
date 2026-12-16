@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entities::{Entity, EntityKind};
+use crate::entities::{Entity, EntityKind, WorkMode};
 use crate::hlc::Hlc;
 
 /// A side effect addressed to a runner node (tagged by `type`).
@@ -63,6 +63,12 @@ pub enum Command {
     SwitchAgent {
         mission_agent_id: String,
         agent_id: String,
+    },
+    /// Let a mission agent build, or keep it to planning or chat (read-only). Takes effect on its next turn; a
+    /// turn under way is not interrupted, but its edits and commands are refused from then on.
+    SetWorkMode {
+        mission_agent_id: String,
+        work_mode: WorkMode,
     },
     /// Start a mission agent the client just put on a mission that is already under way.
     AddAgent {

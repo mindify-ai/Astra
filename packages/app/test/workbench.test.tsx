@@ -396,7 +396,7 @@ describe('helpers', () => {
     expect(harnessOf(s.agents['a-claude-code'])).toBe('claude')
     expect(harnessOf(s.agents['a-codex'])).toBe('codex')
     expect(harnessOf(s.agents['a-langgraph'])).toBeNull()
-    expect(commandsFor(new Set()).map((c) => c.name)).toEqual(['btw'])
+    expect(commandsFor(new Set()).map((c) => c.name)).toEqual(['btw', 'plan', 'chat', 'build'])
     expect(rank(['src/a/bucket.ts', 'bucket.ts', 'xbucket'], 'bucket', (x) => x)).toEqual([
       'bucket.ts',
       'src/a/bucket.ts',
