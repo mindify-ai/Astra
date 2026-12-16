@@ -179,6 +179,12 @@ HTML export must show too. Math goes through `math.tsx` (KaTeX with `trust` off)
 from `usePictures`, and nothing from a file is fetched or injected as markup. Compiling goes through
 `host.latex` (`crates/astra-latex`): keep shell escape off and writes outside the repository.
 
+**Jupyter notebooks.** `.ipynb` lives in `packages/app/src/preview/notebook/`: `notebook.ts` reads and writes
+the file (cells not edited are written back as their own text, edited ones get only their changed values
+rewritten), `NotebookView.tsx` draws and edits it with Jupyter's keys, and outputs never run (HTML goes
+through `docs/html.ts`). Keep `writeNotebook(openNotebook(text)).text === text`, and add cases to
+`packages/app/test/notebook.test.tsx`.
+
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface
 that has a mock.

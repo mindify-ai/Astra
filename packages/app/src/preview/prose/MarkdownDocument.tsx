@@ -21,11 +21,12 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
     </span>
   )
   if (!src) return note(`[image${alt ? `: ${alt}` : ''}]`)
+  // A picture the page was given (from the repository, or one a notebook cell embeds as `attachment:name`).
+  const url = pictures[pictureKey(src)]
+  if (url) return <img src={url} alt={alt ?? ''} className="max-w-full" />
   // Nothing is fetched from outside the repository: a remote picture shows as what it is.
   if (isRemote(src)) return note(`[image${alt ? `: ${alt}` : ''} · ${src.replace(/^data:.*/s, 'embedded')}]`)
-  const url = pictures[pictureKey(src)]
-  if (!url) return note(url === undefined ? `Loading ${src}…` : `${src} can't be shown here`)
-  return <img src={url} alt={alt ?? ''} className="max-w-full" />
+  return note(url === undefined ? `Loading ${src}…` : `${src} can't be shown here`)
 }
 
 const components: Components = {
@@ -126,6 +127,33 @@ const rehypePlugins = [
 ] as const
 
 /**
+ * Markdown drawn in the reading voice, without a page around it: GitHub-flavoured, with math typeset and
+ * code highlighted. Raw HTML is not rendered, and pictures come only from `pictures`. A notebook's Markdown
+ * cells use it directly; `MarkdownDocument` puts it on a page.
+ */
+export const MarkdownBody = memo(function MarkdownBody({
+  source,
+  pictures,
+}: {
+  source: string
+  pictures: Pictures
+}) {
+  return (
+    <PicturesContext.Provider value={pictures}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        // biome-ignore lint/suspicious/noExplicitAny: the plugin list's tuple types are wider than unified's
+        rehypePlugins={rehypePlugins as any}
+        components={components}
+        urlTransform={keepUrl}
+      >
+        {source}
+      </ReactMarkdown>
+    </PicturesContext.Provider>
+  )
+})
+
+/**
  * A Markdown file as a page: GitHub-flavoured (tables, task lists, footnotes, strikethrough), with math
  * (`$…$`, `$$…$$`) typeset and code highlighted. Raw HTML in the file is not rendered, and pictures come
  * from the repository only. Blocks carry their source line, as the LaTeX page's do.
@@ -141,28 +169,18 @@ export const MarkdownDocument = memo(function MarkdownDocument({
 }) {
   const { frontMatter, body } = useMemo(() => splitFrontMatter(source), [source])
   return (
-    <PicturesContext.Provider value={pictures}>
-      <article className="astra-md mx-auto box-border w-full max-w-[820px] min-w-0 break-words px-10 py-10 text-body text-ink">
-        {children}
-        {frontMatter !== null ? (
-          <pre
-            data-line={1}
-            data-front-matter=""
-            className="mt-0 mb-6 overflow-x-auto rounded-sm border border-line bg-surface-sunken p-3 font-mono text-code text-ink-muted"
-          >
-            {frontMatter}
-          </pre>
-        ) : null}
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath]}
-          // biome-ignore lint/suspicious/noExplicitAny: the plugin list's tuple types are wider than unified's
-          rehypePlugins={rehypePlugins as any}
-          components={components}
-          urlTransform={keepUrl}
+    <article className="astra-md mx-auto box-border w-full max-w-[820px] min-w-0 break-words px-10 py-10 text-body text-ink">
+      {children}
+      {frontMatter !== null ? (
+        <pre
+          data-line={1}
+          data-front-matter=""
+          className="mt-0 mb-6 overflow-x-auto rounded-sm border border-line bg-surface-sunken p-3 font-mono text-code text-ink-muted"
         >
-          {body}
-        </ReactMarkdown>
-      </article>
-    </PicturesContext.Provider>
+          {frontMatter}
+        </pre>
+      ) : null}
+      <MarkdownBody source={body} pictures={pictures} />
+    </article>
   )
 })

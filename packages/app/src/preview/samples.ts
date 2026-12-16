@@ -1,4 +1,5 @@
 import { genomicsSampleBinaryFiles, genomicsSampleFiles } from './genomicsSamples'
+import { convergenceNotebook } from './notebook/samples'
 import { proseSampleBinaryFiles, proseSampleFiles } from './prose/samples'
 
 /**
@@ -730,6 +731,7 @@ export function sampleFiles(): Record<string, SampleFile> {
     'hardware/pcb/bom.xml': bomXml,
     'documents/README.md':
       '# Documents\n\nSample office files. Word, Excel and PowerPoint files (.docx, .xlsx, .pptx) can be edited in place: click a paragraph, a cell or a line of a slide. PDFs can be searched and their pages reordered. The older formats (.doc, .xls, .ppt), books and mail open read-only.\n',
+    'notebooks/convergence.ipynb': convergenceNotebook(),
     'documents/parts.csv': parts,
     'documents/handoff.eml': handoff,
   }

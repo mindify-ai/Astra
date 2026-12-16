@@ -94,6 +94,7 @@ const byExtension: Record<string, LanguageInfo> = {
   json: jsonLang,
   jsonc: jsonLang,
   json5: jsonLang,
+  ipynb: jsonLang,
   css: cssLang,
   scss: cssLang,
   less: cssLang,

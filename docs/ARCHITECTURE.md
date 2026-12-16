@@ -431,6 +431,33 @@ uploaded, no server converts anything, and it works offline.
 
 The web demo carries sample documents under `documents/`.
 
+## Notebooks (Jupyter)
+
+A `.ipynb` file (nbformat 4) opens drawn, like the hardware previews; CODE in the status bar shows its JSON
+(`preview/notebook/`, one lazy chunk).
+
+- **Reading.** Cells show with their execution counts. Markdown cells are typeset like Markdown files (math,
+  tables, task lists), with pictures the cell embeds (`attachment:`) or that come from the repository. Code
+  cells are highlighted for the kernel's language. Outputs show as the notebook was saved: streams (stderr
+  tinted, carriage returns applied), errors with IPython's coloured tracebacks, and each display picks the
+  richest representation it can draw: HTML (a DataFrame's table), SVG, PNG, JPEG, GIF, Markdown, LaTeX, JSON,
+  then plain text. A side panel names the kernel, counts the cells, flags a notebook run out of order and one
+  with errors, and outlines the Markdown headings.
+- **Nothing in an output runs.** HTML is rebuilt from the same allowlist as mail and books (`docs/html.ts`),
+  pictures are `data:` addresses from the file, and an output that needs a script (an interactive chart, a
+  widget) shows its static form with a note to open it in Jupyter.
+- **Editing** follows Jupyter. ENTER (or a click on code, a double-click on Markdown) edits a cell, ESC leaves,
+  SHIFT ENTER moves on; in command mode A and B add cells, D D deletes, M, Y and R change the type, X, C and V
+  cut, copy and paste, ALT ↑ and ↓ move, O hides an output and Z undoes. The toolbar adds cells, clears every
+  output, and undoes and redoes; the selected cell's own toolbar changes its type, moves, clears or deletes it.
+- **The file stays the person's.** Writing back (`notebook.ts`) keeps every cell that wasn't touched as the very
+  text it had, and in an edited cell rewrites only the values that changed, in the file's own indentation. New
+  cells are written the way Jupyter writes them (sorted keys, source as lines) and get an id from nbformat 4.5.
+  An unchanged notebook saves byte for byte, so a diff shows only the edit.
+- **Limits.** Cells are not run: there is no kernel. Notebooks older than nbformat 4 show how to convert them.
+
+The web demo carries a sample notebook under `notebooks/`.
+
 ## Writing (Markdown and LaTeX)
 
 A `.md`, `.markdown`, `.tex`, `.ltx` or `.latex` file opens with its source beside the rendered page

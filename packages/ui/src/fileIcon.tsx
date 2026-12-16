@@ -152,6 +152,7 @@ const byExtension: Record<string, IconSpec> = {
   rs: mono('RS', ORANGE),
   py: mono('PY', BLUE),
   pyi: mono('PY', BLUE),
+  ipynb: mono('NB', ORANGE),
   go: mono('GO', BLUE),
   java: mono('J', RED),
   kt: mono('KT', PERIWINKLE),

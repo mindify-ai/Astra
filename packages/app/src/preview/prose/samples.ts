@@ -243,7 +243,8 @@ function png(width: number, height: number, rgb: Uint8Array): Uint8Array {
   return out
 }
 
-function convergencePlot(): Uint8Array {
+/** The convergence figure as a PNG: the paper, the notes and the notebook all show it. */
+export function convergencePlot(): Uint8Array {
   const [w, h] = [720, 420]
   const rgb = new Uint8Array(w * h * 3).fill(255)
   const dot = (x: number, y: number, colour: readonly [number, number, number], r: number) => {
