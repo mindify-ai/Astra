@@ -1,0 +1,21 @@
+[package]
+name = "astra-kernel"
+description = "Runs Jupyter notebooks for Astra's code editor: finds the kernels on this machine and in the project, and drives one kernel per notebook through jupyter_client."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# Stopping a kernel that won't stop on its own means signalling its driver's process group.
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

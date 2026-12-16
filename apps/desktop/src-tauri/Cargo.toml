@@ -1,6 +1,6 @@
 [package]
 name = "astra-desktop"
-version = "0.3.2"
+version = "0.3.3"
 description = "Astra — every agent, one workspace (desktop, iOS and Android shell)"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -43,6 +43,8 @@ astra-remote = { path = "../../../crates/astra-remote" }
 astra-gpu = { path = "../../../crates/astra-gpu" }
 # Compiling LaTeX for the code editor with the TeX engine on this machine (desktop only).
 astra-latex = { path = "../../../crates/astra-latex" }
+# Running notebooks in the code editor on the Jupyter kernels of this machine and the project (desktop only).
+astra-kernel = { path = "../../../crates/astra-kernel" }
 # The in-app terminal (desktop only).
 portable-pty = "0.9.0"
 # The GitHub token for listing and cloning your repositories (OS keychain; same version as the runtime's).

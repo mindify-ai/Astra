@@ -32,6 +32,7 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-remote` · `astra-gpu`             | SSH hosts and GitHub Codespaces (`gh`) as runner nodes; cloud GPUs to rent (Lambda, Glows.AI)   | Desktop only; a rented GPU or a codespace becomes an SSH host     |
 | `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
 | `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                             | Desktop only; shell escape off, builds outside the repository     |
+| `crates/astra-kernel`                           | Jupyter kernels for notebooks in the code editor (`host.kernel`): discovery, one session each   | Desktop only; listing runs nothing from the repository            |
 | `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           | Astra credit and its Claude gateway: `astra-server/src/llm.rs`    |
 | `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build       | See `docs/THERMAL.md`; native and wasm must agree                 |
 | `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                       | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
@@ -184,6 +185,11 @@ the file (cells not edited are written back as their own text, edited ones get o
 rewritten), `NotebookView.tsx` draws and edits it with Jupyter's keys, and outputs never run (HTML goes
 through `docs/html.ts`). Keep `writeNotebook(openNotebook(text)).text === text`, and add cases to
 `packages/app/test/notebook.test.tsx`.
+Cells run through `host.kernel` (`crates/astra-kernel`, whose `driver.py` starts the kernel with
+`jupyter_client`): `kernel.ts` holds one kernel per open notebook outside the view, and `execution.ts` turns
+the kernel's messages into the outputs nbformat stores, written the way Jupyter writes them. Listing kernels
+must never run anything from the repository, and a kernel starts only from that list. Tests with a fake host
+are in `packages/app/test/notebookKernel.test.tsx`; the crate's own run a real kernel when the machine has one.
 
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface

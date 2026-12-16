@@ -11,6 +11,7 @@ import {
   type GithubHost,
   type GpuHost,
   instrumentClient,
+  type KernelHost,
   type LatexHost,
   type MemberOffer,
   noTelemetry,
@@ -158,6 +159,8 @@ export interface HostCapabilities {
   files?: FilesHost
   /** Compiles LaTeX with a TeX engine on this machine; the editor's live preview needs none (desktop app). */
   latex?: LatexHost
+  /** Runs notebooks on the Jupyter kernels of this machine and the project (desktop app). */
+  kernel?: KernelHost
   git?: GitHost
   /** Agent keys saved in this machine's keychain for its runner node, write-only (desktop app). */
   agentSecrets?: AgentSecretsHost

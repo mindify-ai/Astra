@@ -5,6 +5,7 @@ import { type Credit, creditErrorFrom, parseCreditBalance } from './credit'
 import type { FileEntry, FilesHost } from './files'
 import { type GitHost, gitError } from './git'
 import { HlcClock } from './hlc'
+import type { KernelEvent, KernelHost, KernelSpec } from './kernel'
 import type { LatexBuild, LatexEngine, LatexHost } from './latex'
 import { Store } from './store'
 import type { TerminalHost } from './terminal'
@@ -247,6 +248,42 @@ export const tauriLatex: LatexHost = {
       diagnostics: build.diagnostics,
       log: build.log,
       timedOut: build.timedOut,
+    }
+  },
+}
+
+/**
+ * The desktop app's notebook kernels: the Rust shell finds them, runs one per open notebook, and streams its
+ * events here. A message a person can act on comes back as the rejection.
+ */
+export const tauriKernel: KernelHost = {
+  async kernels(root) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<KernelSpec[]>('kernel_list', { root })
+  },
+  async start({ root, path, kernel, onEvent }) {
+    const [{ invoke }, { listen }] = await Promise.all([
+      import('@tauri-apps/api/core'),
+      import('@tauri-apps/api/event'),
+    ])
+    const id = crypto.randomUUID()
+    // Listen first: the kernel may report before `kernel_start` returns.
+    const unlisten = await listen<KernelEvent>(`astra://kernel/${id}/event`, (e) => {
+      if (e.payload.type === 'exit') unlisten()
+      onEvent(e.payload)
+    })
+    try {
+      await invoke('kernel_start', { id, root, path, kernel })
+    } catch (err) {
+      unlisten()
+      throw new Error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
+    }
+    // A command to a kernel that has gone has nothing to do: its `exit` event has already said so.
+    return {
+      execute: (request, code) => void invoke('kernel_execute', { id, request, code }).catch(() => {}),
+      interrupt: () => void invoke('kernel_interrupt', { id }).catch(() => {}),
+      restart: () => void invoke('kernel_restart', { id }).catch(() => {}),
+      close: () => void invoke('kernel_close', { id }).catch(() => {}),
     }
   },
 }

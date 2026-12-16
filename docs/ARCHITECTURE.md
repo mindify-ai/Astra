@@ -218,6 +218,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
 | `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
 | `crates/astra-latex`    | Finds the TeX engines on the machine and compiles LaTeX for the code editor, with shell escape off.           |
+| `crates/astra-kernel`   | Finds the Jupyter kernels of the machine and the project, and runs one per open notebook for the code editor. |
 | `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
@@ -454,7 +455,30 @@ A `.ipynb` file (nbformat 4) opens drawn, like the hardware previews; CODE in th
   text it had, and in an edited cell rewrites only the values that changed, in the file's own indentation. New
   cells are written the way Jupyter writes them (sorted keys, source as lines) and get an id from nbformat 4.5.
   An unchanged notebook saves byte for byte, so a diff shows only the edit.
-- **Limits.** Cells are not run: there is no kernel. Notebooks older than nbformat 4 show how to convert them.
+- **Running.** On the desktop app `host.kernel` (`KernelHost`, `crates/astra-kernel`) runs the cells, on a
+  repository that is on this machine. SHIFT ENTER runs a cell and moves on, CTRL or ⌘ ENTER runs it in place,
+  ALT ENTER runs it and adds a cell below; the toolbar runs one cell or all of them, interrupts (I I) and
+  restarts (0 0, or two presses of RESTART, since a restart loses what the kernel has in memory). A cell
+  waiting or running shows `[*]`. Runs queue in the kernel, in order, and an error stops the ones behind it.
+  What a run gives (its count, streams, results, pictures, errors) is written into its cell the way Jupyter
+  writes it, as an edit that is saved and undone like any other; a run is one step of undo.
+- **Kernels.** The side panel lists them and says which one is running: the project's own environment
+  (`.venv`, `venv`, `env`, `.conda`) first, then the Pythons of this machine that have `ipykernel`, then the
+  kernels installed for Jupyter in any language. A Python notebook starts on the first of those unless it
+  names an installed kernel of its own. The kernel is Jupyter's: the environment's Python runs a small driver
+  (`driver.py`) that starts it with `jupyter_client` and relays its messages as lines of JSON, so nothing is
+  needed beyond `ipykernel`. It starts in the notebook's folder the first time a cell is run, carries on while
+  another tab shows, and is shut down when the notebook's tab closes or the editor is left; it never outlives
+  the app (the driver stops it when its input ends).
+- **What running may do.** Running a cell runs its code as you, like the terminal does, so it only happens
+  when you ask. Looking for kernels never runs anything from the repository: an environment inside it is
+  read as files, and its interpreter starts only when a kernel is started on it. A kernel is started only from
+  that list, never from a path the webview names, and never from a kernel folder inside the repository.
+  Outputs of a run are drawn like saved ones: nothing in them runs.
+- **Limits.** `input()` is not answered, and widgets are not drawn. The kernel a notebook records is not
+  rewritten when it runs on another. The web app and phones have no kernel, and neither has a repository
+  opened on a remote host: there a notebook shows the outputs it was saved with. Notebooks older than nbformat
+  4 show how to convert them.
 
 The web demo carries a sample notebook under `notebooks/`.
 

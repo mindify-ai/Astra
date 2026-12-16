@@ -21,6 +21,8 @@ mod github;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod gpu;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod kernel;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod latex;
 mod loopback;
 mod remote_access;
@@ -886,6 +888,7 @@ pub fn run() {
                     relay,
                 ));
                 app.manage(gpu::Gpu::default());
+                app.manage(kernel::Kernels::default());
                 app.manage(astra_remote::Desktops::default());
             }
             app.manage(AppState { node, info, root });
@@ -1004,6 +1007,18 @@ pub fn run() {
             gpu::gpu_ssh_key,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_ssh_key_create,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_start,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_execute,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_interrupt,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_restart,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            kernel::kernel_close,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             latex::latex_engines,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

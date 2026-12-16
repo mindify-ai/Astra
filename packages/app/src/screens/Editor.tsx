@@ -2,6 +2,7 @@ import {
   codespaceName,
   type FileEntry,
   type FilesHost,
+  type KernelHost,
   type LatexHost,
   type MemoryFile,
   memoryFiles,
@@ -50,6 +51,7 @@ import {
   readOnlyLabel,
   utf8Text,
 } from '../preview/formats'
+import { closeKernel, closeKernels } from '../preview/notebook/kernel'
 import { Preview } from '../preview/Preview'
 import { downloadFile } from '../preview/prose/download'
 import type { ExportResult, ProseExport } from '../preview/prose/ProsePane'
@@ -233,6 +235,7 @@ export function Editor() {
         root={repo.path}
         repoName={repo.name}
         latex={host.latex}
+        kernel={host.kernel}
         demo={false}
       />
     )
@@ -452,6 +455,7 @@ function Workspace({
   root,
   repoName,
   latex,
+  kernel,
   remote,
   demo,
 }: {
@@ -460,6 +464,8 @@ function Workspace({
   repoName: string
   /** A TeX engine on this machine, to compile LaTeX with. */
   latex?: LatexHost
+  /** Jupyter kernels on this machine, to run notebooks on. */
+  kernel?: KernelHost
   /** The connected host the files are on (its alias); this machine when left out. */
   remote?: string
   demo: boolean
@@ -532,6 +538,8 @@ function Workspace({
   )
 
   useEffect(() => loadDir(''), [loadDir])
+  // Leaving the editor closes its tabs, and with them the kernels of the notebooks that were open.
+  useEffect(() => () => closeKernels(root), [root])
 
   const toggleDir = (path: string) => {
     const open = !expanded.has(path)
@@ -613,6 +621,8 @@ function Workspace({
       return
     }
     setArmedClose(null)
+    // A notebook's kernel goes with its tab.
+    closeKernel(root, path)
     states.delete(path)
     setChanged(({ [path]: _, ...others }) => others)
     const rest = docsRef.current.filter((d) => d.path !== path)
@@ -1117,7 +1127,7 @@ function Workspace({
                       patchDoc(doc.path, { text })
                     }
               }
-              repository={{ files, root, epoch }}
+              repository={{ files, root, epoch, kernel: demo || remote ? undefined : kernel }}
               onThermal={
                 isCadFile(doc.path)
                   ? () => {

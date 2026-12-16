@@ -6,12 +6,15 @@
  * cell keeps its own text too, with only the values that changed (its source, outputs or execution count)
  * written again, in the file's indentation. A new cell is written the way Jupyter writes one: sorted keys,
  * source as a list of lines. Saving a notebook that wasn't changed gives back the same bytes.
+ *
+ * Running a cell (`kernel.ts`, `execution.ts`) is an edit like any other: its outputs and execution count
+ * are set with `setExecution`, and only that cell is written again.
  */
 
 export type CellType = 'code' | 'markdown' | 'raw'
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
-type JsonObject = { [key: string]: Json }
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type JsonObject = { [key: string]: Json }
 
 /** A MIME bundle: each representation of one output, by MIME type. */
 export type MimeBundle = Readonly<Record<string, unknown>>
@@ -380,6 +383,29 @@ export function clearOutputs(nb: Notebook, keys: ReadonlySet<string> | null): No
     return { ...c, json: { ...c.json, execution_count: null, outputs: [] } }
   })
   return changed ? withCells(nb, cells) : nb
+}
+
+/**
+ * Sets what running a code cell gave: its execution count and its outputs (as nbformat stores them). The
+ * same count and the same outputs change nothing.
+ */
+export function setExecution(
+  nb: Notebook,
+  key: string,
+  executionCount: number | null,
+  outputs: readonly Json[],
+): Notebook {
+  const cell = nb.cells.find((c) => c.key === key)
+  if (!cell || cellType(cell.json) !== 'code') return nb
+  const before = Array.isArray(cell.json.outputs) ? cell.json.outputs : null
+  const same = before !== null && before.length === outputs.length && before.every((o, i) => o === outputs[i])
+  const count = typeof cell.json.execution_count === 'number' ? cell.json.execution_count : null
+  if (same && count === executionCount && 'execution_count' in cell.json) return nb
+  return replace(nb, key, {
+    ...cell.json,
+    execution_count: executionCount,
+    outputs: same ? before : [...outputs],
+  })
 }
 
 /** Pastes copies of cells at `index`, each with a new id where the notebook uses ids; returns their keys. */
