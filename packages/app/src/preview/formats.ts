@@ -12,6 +12,7 @@ export type PreviewKind =
   | 'xml'
   | 'variants'
   | 'table'
+  | 'notebook'
 
 const byExtension: Record<string, PreviewKind> = {
   stl: 'mesh',
@@ -45,6 +46,7 @@ const byExtension: Record<string, PreviewKind> = {
   tab: 'table',
   vcf: 'variants',
   maf: 'variants',
+  ipynb: 'notebook',
 }
 
 /** Whether the file is a gzip-compressed variant file (`.vcf.gz`, `.vcf.bgz`, `.maf.gz`). */
@@ -90,6 +92,8 @@ export function previewLabel(path: string): string {
       return `GENOMICS · ${variantFormatOf(path)?.toUpperCase()}${isCompressedVariants(path) ? ' · GZIP' : ''}`
     case 'table':
       return `TABLE · ${ext}`
+    case 'notebook':
+      return 'JUPYTER NOTEBOOK'
     default:
       return ext
   }

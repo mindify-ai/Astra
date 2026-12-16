@@ -1001,8 +1001,9 @@ function Workspace({
             <SpecStatus tone="needsYou">DEMO FILES · CHANGES STAY IN THIS TAB</SpecStatus>
             <span className="text-body-sm text-ink-muted">
               Built from this repository's mission results, with sample CAD and EDA files under hardware/,
-              office documents under documents/, variant files under genomics/ and a LaTeX paper with Markdown
-              notes under writing/. Nothing is written to disk; reloading discards edits.
+              office documents under documents/, variant files under genomics/, a Jupyter notebook under
+              notebooks/ and a LaTeX paper with Markdown notes under writing/. Nothing is written to disk;
+              reloading discards edits.
             </span>
           </div>
         ) : null}
@@ -1116,6 +1117,7 @@ function Workspace({
                       patchDoc(doc.path, { text })
                     }
               }
+              repository={{ files, root, epoch }}
               onThermal={
                 isCadFile(doc.path)
                   ? () => {
