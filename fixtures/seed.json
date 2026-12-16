@@ -467,7 +467,8 @@
       "startedAt": "2026-11-21T09:13:00Z",
       "branch": "astra/rate-limit",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -496,7 +497,8 @@
           "target": "pnpm test limiter"
         }
       ],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -512,7 +514,8 @@
       "startedAt": "2026-11-21T09:21:00Z",
       "branch": "astra/rate-limit",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -528,7 +531,8 @@
       "startedAt": null,
       "branch": "astra/rate-limit",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -544,7 +548,8 @@
       "startedAt": "2026-11-21T09:41:00Z",
       "branch": "astra/pricing-cache-a",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -560,7 +565,8 @@
       "startedAt": "2026-11-21T09:41:00Z",
       "branch": "astra/pricing-cache-b",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -576,7 +582,8 @@
       "startedAt": "2026-11-21T10:00:00Z",
       "branch": null,
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "missionAgent",
@@ -592,7 +599,8 @@
       "startedAt": "2026-11-20T15:01:00Z",
       "branch": "astra/onboarding-docs",
       "latest": [],
-      "agentTypeId": null
+      "agentTypeId": null,
+      "workMode": "build"
     },
     {
       "kind": "approval",

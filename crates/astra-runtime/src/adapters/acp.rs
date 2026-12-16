@@ -351,13 +351,17 @@ async fn handle_request(s: &Arc<Shared>, method: &str, p: Value) -> RpcResult {
                 .as_str()
                 .unwrap_or("The agent asks for permission")
                 .to_string();
+            // A read-only session (plan or chat only) asks nobody: everything is refused.
+            let read_only = s.ctx.approver.read_only();
             let needs = match &command {
                 Some(_) => {
                     command_needs_approval(s.ctx.command_policy, cwd.as_deref(), s.workspace.root())
                 }
                 None => s.ctx.command_policy != astra_protocol::CommandPolicy::Auto,
             };
-            let allowed = if needs {
+            let allowed = if read_only {
+                false
+            } else if needs {
                 s.ctx
                     .approver
                     .request(PermissionRequest {
@@ -412,6 +416,9 @@ async fn handle_request(s: &Arc<Shared>, method: &str, p: Value) -> RpcResult {
             Ok(json!({"content": content}))
         }
         "fs/write_text_file" => {
+            if s.ctx.approver.read_only() {
+                return Err((-32000, super::READ_ONLY_REFUSAL.into()));
+            }
             let path = p["path"].as_str().ok_or_else(|| invalid("path required"))?;
             let content = p["content"]
                 .as_str()
@@ -427,6 +434,9 @@ async fn handle_request(s: &Arc<Shared>, method: &str, p: Value) -> RpcResult {
                 .map_err(|e| (-32000, format!("{path}: {e}")))?;
             s.log("edit", &s.rel(&full));
             Ok(Value::Null)
+        }
+        "terminal/create" if s.ctx.approver.read_only() => {
+            Err((-32000, super::READ_ONLY_REFUSAL.into()))
         }
         "terminal/create" => create_terminal(s, &p).await,
         "terminal/output" => {

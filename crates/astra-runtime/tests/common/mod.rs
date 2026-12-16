@@ -179,6 +179,7 @@ pub fn mission_agent(id: &str, mission: &str, agent: &str, role: Role) -> Entity
         branch: None,
         latest: vec![],
         agent_type_id: None,
+        work_mode: Default::default(),
     })
 }
 

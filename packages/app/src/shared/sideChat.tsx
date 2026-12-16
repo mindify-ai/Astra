@@ -1,10 +1,10 @@
-import { newSideThreadId, sendMessage } from '@astra/client'
+import { newSideThreadId, sendMessage, setWorkMode } from '@astra/client'
 import { buttonClass, CloseIcon, cx, Eyebrow, Select, Spec, Status } from '@astra/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
-import { canSteer, missionAgentName, sideAnswerer } from '../select'
+import { canSteer, missionAgentName, missionAgents, sideAnswerer } from '../select'
 import { Composer } from './composer'
-import { agentMentions, sideQuestion } from './harness'
+import { agentMentions, sideQuestion, workDirective } from './harness'
 import { MessageItem, sideMessagesOf, sideThreadsOf } from './thread'
 
 /** Sends a side question on a mission, in `side` or a new side thread; resolves with the thread id or an error. */
@@ -24,8 +24,9 @@ export async function askSide(
 }
 
 /**
- * Sends what someone typed in a mission composer: `/btw <question>` goes to the side chat (and opens it), anything
- * else to the main thread. Resolves with an error to show, or null.
+ * Sends what someone typed in a mission composer: `/btw <question>` goes to the side chat (and opens it);
+ * `/plan`, `/chat` and `/build` set the work mode of the agents named with `@` (else the message's target, else
+ * every agent) and send what follows; anything else goes to the main thread. Resolves with an error to show, or null.
  */
 export async function sendFromComposer(
   client: Parameters<typeof sendMessage>[0],
@@ -43,6 +44,22 @@ export async function sendFromComposer(
     ui.setSideOpen(true)
     onSide?.()
     return res.error
+  }
+  // `/plan`, `/chat`, `/build` (after `@agent` mentions or not) set the agents' work mode first.
+  const state = client.getState()
+  const directive = workDirective(text, agentMentions(state, missionId))
+  if (directive) {
+    const agents = directive.agents ?? (to ? [to] : missionAgents(state, missionId).map((ma) => ma.id))
+    if (agents.length === 0) return 'This mission has no agent to set.'
+    const set = await setWorkMode(client, agents, directive.workMode)
+    if (set && !set.ok) return set.error ?? 'The work mode did not change.'
+    if (!directive.rest) return null
+    // The rest goes to the agents it was for: each one named, or the message's own target.
+    for (const target of directive.agents ?? [to]) {
+      const outcome = await sendMessage(client, missionId, target, directive.rest)
+      if (outcome && !outcome.ok) return outcome.error ?? 'The message was not delivered.'
+    }
+    return null
   }
   const outcome = await sendMessage(client, missionId, to, text)
   return outcome && !outcome.ok ? (outcome.error ?? 'The message was not delivered.') : null

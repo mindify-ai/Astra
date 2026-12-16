@@ -1,4 +1,4 @@
-import type { AgentConnection, State } from '@astra/client'
+import type { AgentConnection, State, WorkMode } from '@astra/client'
 import { agentOf, missionAgents, roleName } from '../select'
 
 /** Which command-line harness an agent runs on, for its slash commands. */
@@ -25,6 +25,24 @@ export const slashCommands: SlashCommand[] = [
     name: 'btw',
     args: '<question>',
     description: 'Ask a side question; the agents and the thread carry on',
+    harness: 'astra',
+  },
+  {
+    name: 'plan',
+    args: '[message]',
+    description: 'Plan only: the agents read and propose a plan, changing nothing',
+    harness: 'astra',
+  },
+  {
+    name: 'chat',
+    args: '[message]',
+    description: 'Chat only: talk it through with the agents, changing nothing',
+    harness: 'astra',
+  },
+  {
+    name: 'build',
+    args: '[message]',
+    description: 'Let the agents edit files and run commands again',
     harness: 'astra',
   },
   // Claude Code
@@ -190,14 +208,17 @@ export function rank<T>(items: T[], query: string, key: (t: T) => string, limit 
     .map((x) => x.t)
 }
 
-/** The `/` or `@` token being typed at the caret, if any. `/` only counts at the start of the message. */
+/**
+ * The `/` or `@` token being typed at the caret, if any. `/` only counts at the start of the message, or after
+ * the `@agent` mentions that start it (`@builder /plan`).
+ */
 export function activeToken(
   text: string,
   caret: number,
 ): { trigger: '/' | '@'; query: string; start: number } | null {
   const before = text.slice(0, caret)
-  const slash = /^\/([\w-]*)$/.exec(before)
-  if (slash) return { trigger: '/', query: slash[1] ?? '', start: 0 }
+  const slash = /^((?:@[\w.-]+\s+)*)\/([\w-]*)$/.exec(before)
+  if (slash) return { trigger: '/', query: slash[2] ?? '', start: slash[1]?.length ?? 0 }
   const at = /(^|\s)@([\w@./-]*)$/.exec(before)
   if (at) {
     const query = at[2] ?? ''
@@ -210,4 +231,34 @@ export function activeToken(
 export function sideQuestion(text: string): string | null {
   const m = /^\/btw(?:\s+([\s\S]*))?$/.exec(text.trim())
   return m ? (m[1] ?? '').trim() : null
+}
+
+/** A message that sets agents' work mode: `/plan`, `@builder /chat`, `/build carry on`. */
+export interface WorkDirective {
+  workMode: WorkMode
+  /** The mission agents named with `@` before the command; null when none were (the message's target). */
+  agents: string[] | null
+  /** What follows the command, sent to the same agents in the new mode; empty sends nothing. */
+  rest: string
+}
+
+const workModes: Record<string, WorkMode> = { build: 'build', plan: 'plan', chat: 'chat' }
+
+/**
+ * Reads `/build`, `/plan` or `/chat`, optionally after `@agent` mentions. An `@role` names every agent in that
+ * role (a race has several builders). Null when the message is not one, or names someone who isn't an agent here.
+ */
+export function workDirective(text: string, mentions: Mention[]): WorkDirective | null {
+  const m = /^((?:@[\w.-]+\s+)*)\/(\w+)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  const workMode = m ? workModes[m[2] ?? ''] : undefined
+  if (!m || !workMode) return null
+  const names = (m[1] ?? '').split(/\s+/).filter(Boolean)
+  const agents: string[] = []
+  for (const name of names) {
+    const hits = mentions.filter((x) => x.kind === 'agent' && `@${x.value}` === name.toLowerCase())
+    if (hits.length === 0) return null
+    for (const h of hits)
+      if (h.missionAgentId && !agents.includes(h.missionAgentId)) agents.push(h.missionAgentId)
+  }
+  return { workMode, agents: names.length > 0 ? agents : null, rest: (m[3] ?? '').trim() }
 }

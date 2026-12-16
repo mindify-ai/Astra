@@ -207,6 +207,7 @@ async fn mission_over_relay_with_remote_approval_and_merge() {
             branch: None,
             latest: vec![],
             agent_type_id: None,
+            work_mode: Default::default(),
         }),
         OpBody::put(Membership {
             id: "m-1:p-dev-mark".into(),

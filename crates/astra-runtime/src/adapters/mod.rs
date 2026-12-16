@@ -62,7 +62,17 @@ pub struct PermissionRequest {
 pub trait Approver: Send + Sync {
     /// Return true to allow.
     async fn request(&self, req: PermissionRequest) -> bool;
+
+    /// True while the session is read-only (its mission agent is kept to planning or chat): adapters refuse
+    /// every file write and command, whatever the command policy, without asking anyone. Asked at each write,
+    /// so a change of work mode takes effect within the running session.
+    fn read_only(&self) -> bool {
+        false
+    }
 }
+
+/// What an adapter answers a write or command in a read-only session.
+pub const READ_ONLY_REFUSAL: &str = astra_llm::tools::READ_ONLY_REFUSAL;
 
 /// Everything an adapter needs to start a session.
 #[derive(Clone)]

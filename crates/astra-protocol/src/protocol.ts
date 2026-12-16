@@ -12,6 +12,7 @@ export type RunsOn = 'local' | 'server'
 export type CommandPolicy = 'askMe' | 'askSteerers' | 'auto'
 export type AgentStatus = 'connected' | 'settingUp' | 'notConnected' | 'offline'
 export type MissionMode = 'split' | 'race'
+export type WorkMode = 'build' | 'plan' | 'chat'
 export type MissionStatus = 'draft' | 'working' | 'needsYou' | 'done' | 'merged'
 export type ApprovalPolicy = 'owner' | 'steerers'
 export type Role = 'planner' | 'builder' | 'tester' | 'reviewer' | 'writer'
@@ -134,6 +135,8 @@ export interface MissionAgent {
   latest: LogLine[]
   /** The custom agent type it was added as, if any. */
   agentTypeId: string | null
+  /** Build, or read-only: plan only or chat only. */
+  workMode: WorkMode
 }
 
 export interface Task {
@@ -373,6 +376,7 @@ export type Command =
   | { type: 'testAgent'; agentId: string }
   | { type: 'disconnectAgent'; agentId: string }
   | { type: 'switchAgent'; missionAgentId: string; agentId: string }
+  | { type: 'setWorkMode'; missionAgentId: string; workMode: WorkMode }
   | { type: 'addAgent'; missionAgentId: string }
   | { type: 'removeAgent'; missionAgentId: string }
   | { type: 'archiveMission'; missionId: string; archived: boolean }
