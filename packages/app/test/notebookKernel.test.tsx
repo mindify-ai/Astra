@@ -543,7 +543,8 @@ function Harness({
   )
 }
 
-const cellsList = () => screen.findByRole('list', { name: 'Cells' })
+// The first render in this file loads the notebook view; on a slow machine that takes longer than the default second.
+const cellsList = () => screen.findByRole('list', { name: 'Cells' }, { timeout: 4000 })
 const scroller = async () => (await cellsList()).parentElement?.parentElement as HTMLElement
 const items = () => [...screen.getByRole('list', { name: 'Cells' }).children] as HTMLElement[]
 
