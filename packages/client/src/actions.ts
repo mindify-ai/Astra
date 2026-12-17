@@ -152,12 +152,9 @@ function draftDecision(
 export function titleFromGoal(goal: string): string {
   const line = goal.trim().split('\n')[0] ?? goal
   const first = line.split(/(?<=[.!?])\s/)[0] ?? line
-  return (
-    first
-      .replace(/[.!?:]+$/, '')
-      .trim()
-      .slice(0, 80) || 'New mission'
-  )
+  let end = first.length
+  while (end > 0 && '.!?:'.includes(first.charAt(end - 1))) end -= 1
+  return first.slice(0, end).trim().slice(0, 80) || 'New mission'
 }
 
 /** Puts the mission, its agents and memberships, then asks the node to start it. Returns the mission id. */

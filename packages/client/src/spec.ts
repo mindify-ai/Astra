@@ -11,7 +11,31 @@ const HEADINGS: [RegExp, Section][] = [
   [/^(?:constraints?|must not|do not|don't|rules|keep)\s*(?::\s*(.*))?$/i, 'constraints'],
 ]
 
-const bullet = /^(?:[-*•]|\d{1,2}[.)])\s+(?:\[[ xX]?\]\s*)?(.*)$/
+/**
+ * What follows a line's list marker (`-`, `*`, `•`, `1.`, `2)`) and the space after it, or null when the line
+ * has no marker. Read by hand: a pattern with two runs of spaces takes time that grows with the square of a long
+ * run, and a prompt is text someone else may have written.
+ */
+function afterMarker(line: string, numbered: boolean): string | null {
+  let at = 0
+  if ('-*•'.includes(line.charAt(0)) && line.length > 0) at = 1
+  else if (numbered) {
+    while (at < 2 && /[0-9]/.test(line.charAt(at))) at += 1
+    if (at === 0 || !'.)'.includes(line.charAt(at)) || at >= line.length) return null
+    at += 1
+  } else return null
+  const rest = line.slice(at)
+  const text = rest.trimStart()
+  return text.length < rest.length ? text : null
+}
+
+/** What follows a checkbox (`[]`, `[ ]`, `[x]`), or null when `text` does not start with one. */
+function afterBox(text: string): string | null {
+  for (const box of ['[]', '[ ]', '[x]', '[X]']) {
+    if (text.startsWith(box)) return text.slice(box.length).trimStart()
+  }
+  return null
+}
 
 /** The heading a line opens (the words alone, or followed by a colon), with whatever follows the colon. */
 function heading(line: string): { section: Section; rest: string } | null {
@@ -45,8 +69,9 @@ export function parseMissionSpec(prompt: string): ParsedPrompt {
     }
     if (!section) {
       // A checklist anywhere is a list of checks.
-      const box = /^(?:[-*•]\s+)\[[ xX]?\]\s*(.+)$/.exec(line)
-      if (box?.[1]) spec.doneWhen.push(box[1].trim())
+      const marked = afterMarker(line, false)
+      const box = marked === null ? null : afterBox(marked)
+      if (box) spec.doneWhen.push(box.trim())
       else goal.push(raw)
       continue
     }
@@ -55,8 +80,9 @@ export function parseMissionSpec(prompt: string): ParsedPrompt {
       if (spec[section].length > 0) section = null
       continue
     }
-    const item = bullet.exec(line)
-    spec[section].push((item?.[1] ?? line).trim())
+    const marked = afterMarker(line, true)
+    const item = marked === null ? line : (afterBox(marked) ?? marked)
+    spec[section].push(item.trim())
   }
   const empty = spec.doneWhen.length === 0 && spec.constraints.length === 0
   return { goal: goal.join('\n').trim(), spec: empty ? null : spec }
@@ -82,7 +108,7 @@ export function specSummary(spec: MissionSpec | null): string {
 export function withSection(prompt: string, section: Section): string {
   const head = section === 'doneWhen' ? 'Done when:' : 'Constraints:'
   if (/(^|\n)[-*] ?$/.test(prompt)) return prompt
-  const body = prompt.replace(/\s+$/, '')
+  const body = prompt.trimEnd()
   const headings = body.split('\n').filter((line) => /^(done when|constraints):/i.test(line.trim()))
   const last = headings[headings.length - 1]?.trim().toLowerCase()
   if (last?.startsWith(head.toLowerCase())) return `${body}\n- `

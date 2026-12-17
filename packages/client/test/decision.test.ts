@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../../../fixtures/decision-conformance.json'
 import seed from '../../../fixtures/seed.json'
-import { createMission, rosterOf, setTopology } from '../src/actions'
+import { createMission, rosterOf, setTopology, titleFromGoal } from '../src/actions'
 import {
   type DecisionAnswer,
   type DecisionInput,
@@ -156,6 +156,21 @@ describe('the spec in a prompt', () => {
       doneWhen: ['it is green'],
       constraints: [],
     })
+  })
+
+  it('reads a prompt with very long runs of one character without slowing down', () => {
+    const spaces = ' '.repeat(100_000)
+    const started = Date.now()
+    expect(parseMissionSpec(`* []${spaces}\nDone when:\n- ${spaces}it is green`).spec).toEqual({
+      doneWhen: ['it is green'],
+      constraints: [],
+    })
+    expect(titleFromGoal(`Fix the build${'!'.repeat(100_000)}`)).toBe('Fix the build')
+    expect(
+      decideByRules({ goal: `${'\t'.repeat(100_000)}- a`, doneWhen: [], constraints: [], agents: 2 }),
+    ).toBeTruthy()
+    expect(withSection(`Fix the build${spaces}`, 'doneWhen')).toBe('Fix the build\n\nDone when:\n- ')
+    expect(Date.now() - started).toBeLessThan(2000)
   })
 })
 

@@ -137,11 +137,20 @@ const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase
 const any = (text: string, words: string[]) => words.some((w) => text.includes(w))
 const clamp = (n: number) => Math.min(100, Math.max(0, n))
 
+/** `text` without the spaces, tabs and carriage returns at its ends: the same characters the Rust scorer trims. */
+function trimBlank(text: string): string {
+  let from = 0
+  let to = text.length
+  while (from < to && ' \t\r'.includes(text.charAt(from))) from += 1
+  while (to > from && ' \t\r'.includes(text.charAt(to - 1))) to -= 1
+  return text.slice(from, to)
+}
+
 /** Lines of the goal that are list items: `- x`, `* x`, `1. x`, `2) x`. */
 function listItems(goal: string): number {
   let n = 0
   for (const raw of goal.split('\n')) {
-    const line = raw.replace(/^[ \t\r]+|[ \t\r]+$/g, '')
+    const line = trimBlank(raw)
     if (line.startsWith('- ') || line.startsWith('* ') || /^[0-9]{1,2}[.)] /.test(line)) n += 1
   }
   return n
