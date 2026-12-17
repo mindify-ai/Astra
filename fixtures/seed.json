@@ -403,7 +403,7 @@
         "size": 45,
         "risk": 65,
         "needsTests": 78,
-        "model": "typesafe/jev-1.14-20261103",
+        "model": "jev-1.14.0",
         "decidedBy": null,
         "decidedAt": "2026-11-21T09:12:02Z"
       },

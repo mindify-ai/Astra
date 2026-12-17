@@ -91,8 +91,8 @@ run "secure_defaults" {
     error_message = "No Viorant run key or Astra Agent settings unless they are given (no Astra Agent on Astra Cloud)."
   }
   assert {
-    condition     = length(google_secret_manager_secret.openrouter_api_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_OPENROUTER_") || startswith(e.name, "ASTRA_DECISIONS_")]) == 0
-    error_message = "No OpenRouter key or decision settings unless they are given (runner nodes decide by their rules)."
+    condition     = length(google_secret_manager_secret.typesafe_api_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_TYPESAFE_") || startswith(e.name, "ASTRA_DECISIONS_")]) == 0
+    error_message = "No TypeSafe key or decision settings unless they are given (runner nodes decide by their rules)."
   }
   assert {
     condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_PUBLIC_URL" && e.value == "https://sync.example.com"]) == 1
@@ -342,21 +342,21 @@ run "decisions" {
   command = plan
 
   variables {
-    openrouter_api_key = "or-test"
-    decisions_daily    = 2000
+    typesafe_api_key = "ts-test"
+    decisions_daily  = 2000
   }
 
   assert {
-    condition     = google_secret_manager_secret.openrouter_api_key[0].secret_id == "astra-openrouter-api-key"
-    error_message = "Astra's OpenRouter key is kept in Secret Manager."
+    condition     = google_secret_manager_secret.typesafe_api_key[0].secret_id == "astra-typesafe-api-key"
+    error_message = "Astra's TypeSafe key is kept in Secret Manager."
   }
   assert {
-    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_OPENROUTER_API_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
-    error_message = "The relay reads the OpenRouter key from Secret Manager, never from plain env values."
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_TYPESAFE_API_KEY" && length(e.value_source) == 1 && (e.value == null || e.value == "")]) == 1
+    error_message = "The relay reads the TypeSafe key from Secret Manager, never from plain env values."
   }
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.relay_openrouter) == 1
-    error_message = "The relay's service account can read the OpenRouter key."
+    condition     = length(google_secret_manager_secret_iam_member.relay_typesafe) == 1
+    error_message = "The relay's service account can read the TypeSafe key."
   }
   assert {
     condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_DECISIONS_") } == { ASTRA_DECISIONS_DAILY = "2000" }

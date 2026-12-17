@@ -50,9 +50,9 @@ resource "google_secret_manager_secret_iam_member" "relay_viorant" {
   member    = google_service_account.relay.member
 }
 
-resource "google_secret_manager_secret_iam_member" "relay_openrouter" {
+resource "google_secret_manager_secret_iam_member" "relay_typesafe" {
   count     = local.decisions ? 1 : 0
-  secret_id = google_secret_manager_secret.openrouter_api_key[0].id
+  secret_id = google_secret_manager_secret.typesafe_api_key[0].id
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.relay.member
 }
@@ -197,14 +197,14 @@ resource "google_cloud_run_v2_service" "relay" {
         }
       }
 
-      # Topology decisions: Astra's own OpenRouter key, from Secret Manager.
+      # Topology decisions: Astra's own TypeSafe key, from Secret Manager.
       dynamic "env" {
-        for_each = local.decisions ? ["ASTRA_OPENROUTER_API_KEY"] : []
+        for_each = local.decisions ? ["ASTRA_TYPESAFE_API_KEY"] : []
         content {
           name = env.value
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.openrouter_api_key[0].secret_id
+              secret  = google_secret_manager_secret.typesafe_api_key[0].secret_id
               version = "latest"
             }
           }
@@ -326,7 +326,7 @@ resource "google_cloud_run_v2_service" "relay" {
     # Decisions are off without the key, so a cap or a model set without it would quietly do nothing.
     precondition {
       condition     = local.decisions || var.decisions_daily == null && var.decisions_model == null
-      error_message = "Topology decisions: decisions_daily and decisions_model need openrouter_api_key. Set the key, or leave them unset."
+      error_message = "Topology decisions: decisions_daily and decisions_model need typesafe_api_key. Set the key, or leave them unset."
     }
 
     # CI deploys new images (gcloud run deploy); Terraform owns everything else.
@@ -345,13 +345,13 @@ resource "google_cloud_run_v2_service" "relay" {
     google_secret_manager_secret_iam_member.relay_stripe,
     google_secret_manager_secret_iam_member.relay_anthropic,
     google_secret_manager_secret_iam_member.relay_viorant,
-    google_secret_manager_secret_iam_member.relay_openrouter,
+    google_secret_manager_secret_iam_member.relay_typesafe,
     google_secret_manager_secret_version.this,
     google_secret_manager_secret_version.github_client_secret,
     google_secret_manager_secret_version.clerk_secret_key,
     google_secret_manager_secret_version.stripe,
     google_secret_manager_secret_version.anthropic_api_key,
     google_secret_manager_secret_version.viorant_run_key,
-    google_secret_manager_secret_version.openrouter_api_key,
+    google_secret_manager_secret_version.typesafe_api_key,
   ]
 }

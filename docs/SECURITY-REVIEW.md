@@ -450,13 +450,18 @@ left, not an independent review.
 
 ### What changed
 
-With `ASTRA_OPENROUTER_API_KEY` set, the relay holds a third key of Astra's own: an OpenRouter API key, used only
-to ask a decision model (TypeSafe's Jev, through OpenRouter's Decisions API) how to organise a mission's agents.
-Unset, which is the default, nothing below runs and every runner node decides by its own rules.
+With `ASTRA_TYPESAFE_API_KEY` set, the relay holds a third key of Astra's own: a TypeSafe API key from
+TypeSafe's API console, used only to ask a decision model (TypeSafe's Jev, on TypeSafe's own API at
+`api.typesafe.ai`) how to organise a mission's agents. Unset, which is the default, nothing below runs and every
+runner node decides by its own rules.
+
+Revised on 2026-12-17, before release: the first draft asked Jev through OpenRouter. The relay now calls
+TypeSafe directly, so one company fewer sees a mission's prompt. The request, the parser and the controls are the
+same; the address, the model name and the key's name changed.
 
 It is also the first place a mission's prompt goes to a party that the person did not choose as their agent. When
 a mission is started with Jev deciding, its goal, its "done when" and constraint lines and the number of connected
-agents go from the runner node to the relay and on to OpenRouter and the model's provider. No code, diff, file
+agents go from the runner node to the relay and on to TypeSafe. No code, diff, file
 name, repository name, person or workspace id is sent.
 
 ### Controls
@@ -464,7 +469,7 @@ name, repository name, person or workspace id is sent.
 - **The key can ask one question.** The relay writes the request itself (`jev_request`): one choice over the five
   topologies, two scores and one yes/no, to the model in its own configuration. A caller supplies the prompt,
   which travels as data in `state`, never as a question, a model name or an address. So the key is not a general
-  proxy for OpenRouter (`the_request_asks_only_the_relays_questions`).
+  proxy for TypeSafe's API (`the_request_asks_only_the_relays_questions`).
 - **One address.** `decide::ENDPOINT` is a constant, `https`, and no setting, op or request changes it
   (`the_endpoint_is_fixed_and_https`). The client follows no redirect and refuses a peer that cannot speak
   TLS 1.3, so the key is sent to that host only.
@@ -473,13 +478,13 @@ name, repository name, person or workspace id is sent.
   together for a UTC day. Inputs are bounded: a goal of at most 16 KiB, at most 24 lines per list of 600 bytes
   each.
 - **Typed in, typed out.** The reply is parsed into the protocol's `Topology` enum and whole percents. An option
-  that is not a topology, odds that do not parse, a refusal or a missing answer is `502 badReply`, and the node
+  that is not a topology, odds that do not parse, an answer of another type or a missing answer is `502 badReply`, and the node
   falls back to its rules. No text from the model reaches a brief, a command or the UI: the model picks among
   five fixed options, so a prompt that tries to steer it can at worst choose a different one of the five.
 - **A person stays in the loop.** An answer under 50% confidence is not acted on: the mission waits as _Needs
   you_ and only someone who may steer it can choose (`setTopology`, authorised like `sendMessage`).
 - **Nothing is kept.** Prompts and replies are not logged or stored. The relay logs the topology, the confidence,
-  the duration, and the token count and cost OpenRouter reports. A provider error's text is not passed on or
+  the duration and the input token count TypeSafe reports. A provider error's text is not passed on or
   logged, since it can quote the request.
 - **The key.** It comes from the environment (Secret Manager in `infra/gcp`, readable by the relay's service
   account only, asserted in `tests/plan.tftest.hcl`), is redacted in debug output, and never goes to a caller or a
@@ -491,11 +496,11 @@ name, repository name, person or workspace id is sent.
 ### Cryptography
 
 No new algorithm, protocol, key format or dependency. The one new cryptographic use is an outbound TLS connection
-from the relay to OpenRouter carrying a bearer key, on the stack the relay already uses for its other providers:
+from the relay to TypeSafe carrying a bearer key, on the stack the relay already uses for its other providers:
 `reqwest` 0.13.5, `rustls` 0.23.46 (`rustls-webpki` 0.103.17), `aws-lc-rs` 1.19.0 / `aws-lc-sys` 0.47.0, with the
 bundled WebPKI roots and no verification bypass. The decision client sets TLS 1.3 as its minimum.
 
-Checked on 2026-12-16 13:42 UTC: OSV lists nothing for those versions, nor for `hyper` 1.12.0, `h2` 0.4.20,
+Checked on 2026-12-16 13:42 UTC, and again on 2026-12-17 03:30 UTC after the move to TypeSafe's API: OSV lists nothing for those versions, nor for `hyper` 1.12.0, `h2` 0.4.20,
 `hyper-rustls` 0.27.10, `tokio-rustls` 0.26.6, `webpki-roots` 1.0.12 or `ring` 0.17.14. The RustSec pages for
 `rustls`, `rustls-webpki` and `aws-lc-sys`, the rustls and aws-lc GitHub advisories, the RFC 8446 errata and NIST's
 post-quantum statement and publications show nothing new since the cryptography review of 2026-12-10; the
@@ -504,17 +509,17 @@ advisories they do list are older and are not reported by OSV against the versio
 
 ### Residual risks
 
-| ID    | Severity | Location                                            | Description                                                                                                                                                                                                                                                                                                                                                                   |
-| ----- | -------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TD-01 | Medium   | `crates/astra-server/src/decide.rs` (`jev_request`) | **Mission prompts go to a third party.** A goal can hold confidential text, and what OpenRouter and the model's provider keep is set by the OpenRouter account's privacy settings, not by anything the relay sends. Before the key is provisioned, turn off prompt logging and restrict providers on that account (DEPLOY-GCP.md), and say so in the product's privacy terms. |
-| TD-02 | Low      | `crates/astra-server/src/decide.rs` (`admit`)       | **Astra pays for each decision and it is not metered per account.** The limits are 20 a minute per person and the optional daily cap. Where the relay does not sell Astra Member, anyone who can sign up can ask. Set `decisions_daily` and a spending limit on the key.                                                                                                      |
-| TD-03 | Low      | `crates/astra-server/src/decide.rs` (`Decisions`)   | **The counters are in the relay process.** They reset on a restart and are right only while the relay runs as one instance, like the Astra Agent and credit counters.                                                                                                                                                                                                         |
-| TD-04 | Low      | `crates/astra-server/src/decide.rs` (`read_reply`)  | **The live reply shape was not exercised.** The request and the parser follow OpenRouter's published Decisions API and are tested against a mock upstream. A difference from the live service fails closed (`502`, then the rules), so the risk is that Jev is silently never used, not that a wrong decision is made. The pinned model name is the same kind of assumption.  |
-| TD-05 | Info     | Outbound TLS                                        | **Whether the connection negotiates a hybrid post-quantum group was not observed.** This environment reaches the network through a TLS-terminating proxy, so the handshake with OpenRouter could not be inspected. A recorded session would expose a bearer key (rotatable) and mission prompts, not long-lived secrets. CR-05 still stands for the rest of the system.       |
+| ID    | Severity | Location                                            | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----- | -------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TD-01 | Medium   | `crates/astra-server/src/decide.rs` (`jev_request`) | **Mission prompts go to a third party.** A goal can hold confidential text, and what TypeSafe keeps is set by its data processing agreement, not by anything the relay sends: the API has no field that opts a request out. TypeSafe says Jev is not trained on customer requests; the retention period was not read, and zero retention is by request. Read the agreement before the key is provisioned (DEPLOY-GCP.md), and say so in the product's privacy terms.                                                                                                     |
+| TD-02 | Low      | `crates/astra-server/src/decide.rs` (`admit`)       | **Astra pays for each decision and it is not metered per account.** The limits are 20 a minute per person and the optional daily cap. Where the relay does not sell Astra Member, anyone who can sign up can ask. Set `decisions_daily`, and keep the key in a TypeSafe organisation of its own so its rate limits and bill are only this feature's.                                                                                                                                                                                                                     |
+| TD-03 | Low      | `crates/astra-server/src/decide.rs` (`Decisions`)   | **The counters are in the relay process.** They reset on a restart and are right only while the relay runs as one instance, like the Astra Agent and credit counters.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| TD-04 | Low      | `crates/astra-server/src/decide.rs` (`read_reply`)  | **The live reply shape was not exercised.** The request and the parser follow TypeSafe's published API reference and OpenAPI schema (read 2026-12-17) and are tested against a mock upstream; no request was made with a real key. A difference from the live service fails closed (`502`, then the rules), so the risk is that Jev is silently never used, not that a wrong decision is made. The pinned release (`jev-1.14.0`) and the TLS 1.3 minimum are the same kind of assumption: if the host offered only TLS 1.2, every decision would fall back to the rules. |
+| TD-05 | Info     | Outbound TLS                                        | **Whether the connection negotiates a hybrid post-quantum group was not observed.** This environment reaches the network through a TLS-terminating proxy, so the handshake with TypeSafe could not be inspected. A recorded session would expose a bearer key (rotatable) and mission prompts, not long-lived secrets. CR-05 still stands for the rest of the system.                                                                                                                                                                                                    |
 
 ### Not done
 
-No independent review, penetration test or load test, and nothing was run against OpenRouter or the live
+No independent review, penetration test or load test, and nothing was run against TypeSafe's API or the live
 deployment. The `cryptographic-security-guardian` gate reports **BLOCKED** for this change, as for the earlier
 ones: it needs an adoption record approved by an independent security owner, which this review is not and which
 its author may not give. Run against this change, the gate also asks for an observed TLS group and cipher and for

@@ -401,7 +401,7 @@ mod tests {
         let answer = json!({
             "topology": "loop", "confidence": 44,
             "probabilities": [{"topology": "loop", "p": 46}, {"topology": "pipeline", "p": 54}],
-            "size": 20, "risk": 75, "needsTests": 60, "model": "typesafe/jev-test"
+            "size": 20, "risk": 75, "needsTests": 60, "model": "jev-test"
         });
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -424,7 +424,7 @@ mod tests {
         let got = gateway(&server.uri()).decide(&input).await.expect("answer");
         assert_eq!(got.topology, astra_protocol::Topology::Loop);
         assert_eq!(got.confidence, 44);
-        assert_eq!(got.model.as_deref(), Some("typesafe/jev-test"));
+        assert_eq!(got.model.as_deref(), Some("jev-test"));
     }
 
     #[tokio::test]

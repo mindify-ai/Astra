@@ -586,7 +586,7 @@ mod tests {
         let input = DecisionInput::new("Add a greeting", None, 2);
         let mut answer = decide_by_rules(&input);
         answer.confidence = REVIEW_BELOW - 1;
-        answer.model = Some("typesafe/jev-test".into());
+        answer.model = Some("jev-test".into());
         let review = decision_from(&answer, DecisionSource::Jev, "now");
         assert_eq!(review.state, DecisionState::Review);
         assert_eq!(review.decided_at, None);

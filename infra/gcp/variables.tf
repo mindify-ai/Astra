@@ -268,15 +268,15 @@ variable "agent_daily_runs" {
   }
 }
 
-variable "openrouter_api_key" {
-  description = "Astra's own OpenRouter API key: turns on topology decisions on Astra Cloud, where the relay asks the decision model how to organise a mission's agents, for Astra Members and their free trial. The address is fixed in the relay, and the key can only ask that one question. Empty: runner nodes decide by their own rules. Kept in Secret Manager."
+variable "typesafe_api_key" {
+  description = "Astra's own TypeSafe API key, made in TypeSafe's API console: turns on topology decisions on Astra Cloud, where the relay asks the decision model how to organise a mission's agents, for Astra Members and their free trial. The address is fixed in the relay, and the key can only ask that one question. Empty: runner nodes decide by their own rules. Kept in Secret Manager."
   type        = string
   default     = ""
   sensitive   = true
 }
 
 variable "decisions_daily" {
-  description = "The most topology decisions all people together may ask for in one UTC day. Unset: no cap. Needs openrouter_api_key."
+  description = "The most topology decisions all people together may ask for in one UTC day. Unset: no cap. Needs typesafe_api_key."
   type        = number
   default     = null
 
@@ -287,7 +287,7 @@ variable "decisions_daily" {
 }
 
 variable "decisions_model" {
-  description = "The decision model the relay asks, as OpenRouter names it. Unset: the one pinned in the relay's code."
+  description = "The decision model the relay asks, as TypeSafe names it (a release such as jev-1.14.0). Unset: the one pinned in the relay's code."
   type        = string
   default     = null
 }

@@ -3794,13 +3794,13 @@ async fn each_plan_checks_out_at_its_own_stripe_price() {
 
 // ------------------------------------------------------------------------------------- Topology decisions
 
-const OPENROUTER_KEY: &str = "sk-or-relay-key-0000";
+const TYPESAFE_KEY: &str = "ts-relay-key-0000";
 
-fn decide_config(openrouter: &str) -> ServerConfig {
+fn decide_config(typesafe: &str) -> ServerConfig {
     ServerConfig {
         decide: astra_server::decide::DecideConfig {
-            api_key: Some(OPENROUTER_KEY.into()),
-            endpoint: format!("{openrouter}/api/v1/decisions"),
+            api_key: Some(TYPESAFE_KEY.into()),
+            endpoint: format!("{typesafe}/v1/systemone"),
             ..Default::default()
         },
         ..dev_config()
@@ -3809,9 +3809,7 @@ fn decide_config(openrouter: &str) -> ServerConfig {
 
 fn jev_reply() -> Value {
     json!({
-        "id": "gen-dec-1",
-        "model": "typesafe/jev-1.14-20261103",
-        "provider": "TypeSafe",
+        "model": "jev-1.14.0",
         "answers": {
             "topology": {
                 "type": "choice", "choice": "swarm", "confidence": 0.44,
@@ -3821,7 +3819,7 @@ fn jev_reply() -> Value {
             "risk": {"type": "score", "score": 0.0, "confidence": 0.9},
             "needs_tests": {"type": "noul", "noul": 0.5}
         },
-        "usage": {"input_tokens": 500, "output_tokens": 70, "cost": 0.00002}
+        "usage": {"input_tokens": 500, "output_tokens": 70}
     })
 }
 
@@ -3840,15 +3838,15 @@ async fn decisions_get(s: &Server, token: Option<&str>) -> (u16, Value) {
 async fn a_topology_decision_is_asked_on_the_relays_key() {
     use wiremock::matchers::{body_partial_json, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
-    let openrouter = MockServer::start().await;
+    let typesafe = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/decisions"))
+        .and(path("/v1/systemone"))
         .and(header(
             "authorization",
-            format!("Bearer {OPENROUTER_KEY}").as_str(),
+            format!("Bearer {TYPESAFE_KEY}").as_str(),
         ))
         .and(body_partial_json(json!({
-            "model": "typesafe/jev-1.14",
+            "model": "jev-1.14.0",
             "state": {
                 "task": "Paginate every list endpoint",
                 "done_when": ["Each endpoint takes a cursor"],
@@ -3859,24 +3857,24 @@ async fn a_topology_decision_is_asked_on_the_relays_key() {
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply()))
         .expect(1)
-        .mount(&openrouter)
+        .mount(&typesafe)
         .await;
     Mock::given(method("POST"))
         .and(body_partial_json(json!({"state": {"task": "fail"}})))
         .respond_with(
             ResponseTemplate::new(401)
-                .set_body_string(format!("bad key {OPENROUTER_KEY} for task fail")),
+                .set_body_string(format!("bad key {TYPESAFE_KEY} for task fail")),
         )
-        .mount(&openrouter)
+        .mount(&typesafe)
         .await;
     Mock::given(method("POST"))
         .and(body_partial_json(json!({"state": {"task": "nonsense"}})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "answers": {"topology": {"type": "choice", "choice": "mesh"}}
         })))
-        .mount(&openrouter)
+        .mount(&typesafe)
         .await;
-    let s = start(decide_config(&openrouter.uri())).await;
+    let s = start(decide_config(&typesafe.uri())).await;
     let mark = dev_session(&s, "Mark").await;
     let session = mark["token"].as_str().expect("token");
 
@@ -3890,7 +3888,7 @@ async fn a_topology_decision_is_asked_on_the_relays_key() {
         .await
         .expect("json");
     assert_eq!(offer["decisions"], true);
-    assert!(!offer.to_string().contains(&openrouter.uri()));
+    assert!(!offer.to_string().contains(&typesafe.uri()));
 
     assert_eq!(
         decisions_get(&s, None).await,
@@ -3950,7 +3948,7 @@ async fn a_topology_decision_is_asked_on_the_relays_key() {
             "size": 100,
             "risk": 0,
             "needsTests": 50,
-            "model": "typesafe/jev-1.14-20261103"
+            "model": "jev-1.14.0"
         })
     );
     // The provider's error is not passed on: neither the key nor the prompt comes back.
@@ -4001,14 +3999,14 @@ async fn topology_decisions_without_a_key_are_not_configured() {
 async fn topology_decisions_are_capped_and_for_members() {
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
-    let openrouter = MockServer::start().await;
+    let typesafe = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply()))
-        .mount(&openrouter)
+        .mount(&typesafe)
         .await;
     let ask = json!({"goal": "go", "doneWhen": [], "constraints": [], "agents": 1});
 
-    let mut config = decide_config(&openrouter.uri());
+    let mut config = decide_config(&typesafe.uri());
     config.decide.daily = Some(1);
     let s = start(config).await;
     let mark = dev_session(&s, "Mark").await;
@@ -4036,7 +4034,7 @@ async fn topology_decisions_are_capped_and_for_members() {
             api_base: stripe.uri(),
             ..Default::default()
         },
-        ..decide_config(&openrouter.uri())
+        ..decide_config(&typesafe.uri())
     })
     .await;
     let session = dev_session(&s, "Mark").await;

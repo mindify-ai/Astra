@@ -114,7 +114,7 @@ A change is live only once that run is green, so check it before telling anyone 
    Astra's own provider keys, never a person's: the Anthropic key for the credit gateway
    (`crates/astra-server/src/llm.rs`) and the Viorant run key for Astra Agent on Astra Cloud
    (`crates/astra-server/src/agent.rs`, whose address is fixed there and never in an entity or a client), and the
-   OpenRouter key for topology decisions (`crates/astra-server/src/decide.rs`, which writes the question itself
+   TypeSafe key for topology decisions (`crates/astra-server/src/decide.rs`, which writes the question itself
    and sends it to one fixed address). The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
    browser only ever holds Astra's JWT.
    The one stored provider token is the desktop app's own GitHub sign-in (`apps/desktop/src-tauri/src/github.rs`),

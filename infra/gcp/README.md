@@ -110,10 +110,10 @@ runs all people together start in a UTC day.
 
 ## Topology decisions on Astra Cloud
 
-Optional, and off by default. With `openrouter_api_key` set, the relay holds Astra's own OpenRouter key and asks the
+Optional, and off by default. With `typesafe_api_key` set, the relay holds Astra's own TypeSafe key and asks the
 decision model how to organise a mission's agents, for Astra Members and their free trial. The address is fixed in
 the relay's code, and the relay writes the question itself, so the key can ask nothing else. Pass the key as
-`TF_VAR_openrouter_api_key`, never in a file; it goes to Secret Manager. `decisions_daily` caps the decisions all
+`TF_VAR_typesafe_api_key`, never in a file; it goes to Secret Manager. `decisions_daily` caps the decisions all
 people together ask for in a UTC day. Without the key, every runner node decides by its own rules.
 
 ## Astra credit

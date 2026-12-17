@@ -12,7 +12,7 @@
 //! `ASTRA_STRIPE_API_BASE` (Astra Member); `ASTRA_ANTHROPIC_API_KEY`, `ASTRA_CREDIT_GRANT_USD`,
 //! `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_DAILY_BUDGET_USD`, `ASTRA_ANTHROPIC_API_BASE` (Astra credit);
 //! `ASTRA_VIORANT_RUN_KEY`, `ASTRA_AGENT_DAILY_RUNS` (Astra Agent on Astra Cloud);
-//! `ASTRA_OPENROUTER_API_KEY`, `ASTRA_DECISIONS_MODEL`, `ASTRA_DECISIONS_DAILY` (topology decisions);
+//! `ASTRA_TYPESAFE_API_KEY`, `ASTRA_DECISIONS_MODEL`, `ASTRA_DECISIONS_DAILY` (topology decisions);
 //! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 

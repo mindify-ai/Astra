@@ -221,8 +221,8 @@ task carries the note `The reviewer still asks for changes after 3 rounds`.
 
 ### Decisions (relay HTTP API)
 
-The relay holds Astra's own OpenRouter key (`ASTRA_OPENROUTER_API_KEY`) and asks the decision model, TypeSafe's Jev
-through OpenRouter's Decisions API at the address fixed in `crates/astra-server/src/decide.rs`. The key appears in
+The relay holds Astra's own TypeSafe key (`ASTRA_TYPESAFE_API_KEY`) and asks the decision model, TypeSafe's Jev on
+TypeSafe's own API, at the address fixed in `crates/astra-server/src/decide.rs`. The key appears in
 no op, entity, client, runner node, reply or log; the relay sends it to that address only and follows no
 redirect. The relay writes the questions itself (one choice over the five topologies, two scores, one yes/no), so
 a caller supplies a prompt and nothing else. Without the key the feature is off. It comes with Astra Member, the

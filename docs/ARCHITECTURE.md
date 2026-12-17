@@ -550,7 +550,7 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 - **Keys.** Your keys stay in the OS keychain on runner nodes, nothing secret is synced, and the relay never sees
   them. That includes the desktop app's GitHub token (scopes `repo read:user`), used only to list and clone your
   repositories. The relay holds only Astra's own provider keys: its Anthropic key, used only by the credit
-  gateway, its Viorant run key, used only for the one Viorant agent it hosts, and its OpenRouter key, used only to
+  gateway, its Viorant run key, used only for the one Viorant agent it hosts, and its TypeSafe key, used only to
   ask the decision model how to organise a mission (see "Astra credit" and "Topology decisions" below).
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
@@ -588,7 +588,7 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
   - Endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the Claude gateway". The
     gateway's controls and the risks that remain are in [SECURITY-REVIEW.md](SECURITY-REVIEW.md), "Astra credit
     gateway".
-- **Topology decisions (the decision model).** Off unless the relay has `ASTRA_OPENROUTER_API_KEY`, Astra's own
+- **Topology decisions (the decision model).** Off unless the relay has `ASTRA_TYPESAFE_API_KEY`, Astra's own
   key (Secret Manager in `infra/gcp`), which only `crates/astra-server/src/decide.rs` uses. The relay writes the
   questions itself and sends them to one address fixed in its code, without following redirects, so the key cannot
   be used as a general proxy. What leaves the machine is the mission's goal, its "done when" and constraint lines

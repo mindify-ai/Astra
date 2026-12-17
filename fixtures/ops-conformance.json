@@ -1571,7 +1571,7 @@
                 "size": 20,
                 "risk": 75,
                 "needsTests": 60,
-                "model": "typesafe/jev-1.14-20261103",
+                "model": "jev-1.14.0",
                 "decidedBy": null,
                 "decidedAt": null
               },
@@ -1632,7 +1632,7 @@
                 "size": 20,
                 "risk": 75,
                 "needsTests": 60,
-                "model": "typesafe/jev-1.14-20261103",
+                "model": "jev-1.14.0",
                 "decidedBy": "p-mark",
                 "decidedAt": "2026-12-16T09:01:00Z"
               },
@@ -1689,7 +1689,7 @@
               "size": 20,
               "risk": 75,
               "needsTests": 60,
-              "model": "typesafe/jev-1.14-20261103",
+              "model": "jev-1.14.0",
               "decidedBy": "p-mark",
               "decidedAt": "2026-12-16T09:01:00Z"
             },

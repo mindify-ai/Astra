@@ -142,10 +142,10 @@ struct Cli {
     /// The most Astra Agent runs all people together may start in a day (UTC). Unset: no cap.
     #[arg(long, env = "ASTRA_AGENT_DAILY_RUNS")]
     agent_daily_runs: Option<u32>,
-    /// Topology decisions: Astra's own OpenRouter key (server-side only), for the decision model at the fixed
+    /// Topology decisions: Astra's own TypeSafe key (server-side only), for the decision model at the fixed
     /// `decide::ENDPOINT`. Unset: `/v1/decisions` answers `notConfigured` and runner nodes decide by their rules.
-    #[arg(long, env = "ASTRA_OPENROUTER_API_KEY", hide_env_values = true)]
-    openrouter_api_key: Option<String>,
+    #[arg(long, env = "ASTRA_TYPESAFE_API_KEY", hide_env_values = true)]
+    typesafe_api_key: Option<String>,
     /// The decision model to ask.
     #[arg(long, env = "ASTRA_DECISIONS_MODEL", default_value = decide::MODEL)]
     decisions_model: String,
@@ -253,7 +253,7 @@ async fn main() -> anyhow::Result<()> {
             ..AgentConfig::default()
         },
         decide: DecideConfig {
-            api_key: cli.openrouter_api_key,
+            api_key: cli.typesafe_api_key,
             model: match cli.decisions_model.trim() {
                 "" => decide::MODEL.into(),
                 m => m.into(),
