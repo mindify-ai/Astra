@@ -3094,6 +3094,7 @@ async fn credit_without_a_provider_key_is_not_configured() {
         offer,
         json!({
             "enabled": false, "grantMicros": 0, "memberMonthlyMicros": 0, "models": [], "astraAgent": false,
+            "decisions": false,
             "levels": {"sync": {"monthlyMicros": 0}, "pro": {"monthlyMicros": 0}, "max": {"monthlyMicros": 0}},
         })
     );
@@ -3788,5 +3789,279 @@ async fn each_plan_checks_out_at_its_own_stripe_price() {
     }
     let r = post("/v1/billing/portal", "ultra").await.expect("send");
     assert_eq!(r.status(), 400);
+    let _ = s.shutdown.send(true);
+}
+
+// ------------------------------------------------------------------------------------- Topology decisions
+
+const TYPESAFE_KEY: &str = "ts-relay-key-0000";
+
+fn decide_config(typesafe: &str) -> ServerConfig {
+    ServerConfig {
+        decide: astra_server::decide::DecideConfig {
+            api_key: Some(TYPESAFE_KEY.into()),
+            endpoint: format!("{typesafe}/v1/systemone"),
+            ..Default::default()
+        },
+        ..dev_config()
+    }
+}
+
+fn jev_reply() -> Value {
+    json!({
+        "model": "jev-1.14.0",
+        "answers": {
+            "topology": {
+                "type": "choice", "choice": "swarm", "confidence": 0.44,
+                "probabilities": {"solo": 0.02, "pipeline": 0.41, "swarm": 0.46, "race": 0.03, "loop": 0.08}
+            },
+            "size": {"type": "score", "score": 3.0, "confidence": 0.9},
+            "risk": {"type": "score", "score": 0.0, "confidence": 0.9},
+            "needs_tests": {"type": "noul", "noul": 0.5}
+        },
+        "usage": {"input_tokens": 500, "output_tokens": 70}
+    })
+}
+
+async fn decisions_get(s: &Server, token: Option<&str>) -> (u16, Value) {
+    let mut req = reqwest::Client::new().get(format!("{}/v1/decisions", s.http));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req.send().await.expect("send");
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// The relay asks the decision model with its own key and its own questions; a request carries only the prompt,
+/// and the answer comes back typed.
+#[tokio::test]
+async fn a_topology_decision_is_asked_on_the_relays_key() {
+    use wiremock::matchers::{body_partial_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let typesafe = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .and(header(
+            "authorization",
+            format!("Bearer {TYPESAFE_KEY}").as_str(),
+        ))
+        .and(body_partial_json(json!({
+            "model": "jev-1.14.0",
+            "state": {
+                "task": "Paginate every list endpoint",
+                "done_when": ["Each endpoint takes a cursor"],
+                "constraints": [],
+                "agents_available": 3
+            },
+            "questions": {"topology": {"type": "choice"}, "needs_tests": {"type": "noul"}}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply()))
+        .expect(1)
+        .mount(&typesafe)
+        .await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"state": {"task": "fail"}})))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_string(format!("bad key {TYPESAFE_KEY} for task fail")),
+        )
+        .mount(&typesafe)
+        .await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"state": {"task": "nonsense"}})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "answers": {"topology": {"type": "choice", "choice": "mesh"}}
+        })))
+        .mount(&typesafe)
+        .await;
+    let s = start(decide_config(&typesafe.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+
+    // Anyone can see that it is offered; nothing says where it is asked.
+    let offer: Value = reqwest::Client::new()
+        .get(format!("{}/v1/credit/offer", s.http))
+        .send()
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["decisions"], true);
+    assert!(!offer.to_string().contains(&typesafe.uri()));
+
+    assert_eq!(
+        decisions_get(&s, None).await,
+        (401, json!({"error": "unauthorized"}))
+    );
+    assert_eq!(
+        decisions_get(&s, Some(session)).await,
+        (200, json!({"enabled": true}))
+    );
+    let ask = |goal: &str| json!({"goal": goal, "doneWhen": [], "constraints": [], "agents": 3});
+    assert_eq!(
+        post(&s, "/v1/decisions", None, ask("x")).await,
+        (401, json!({"error": "unauthorized"}))
+    );
+    for bad in [
+        json!({}),
+        ask(""),
+        ask("   "),
+        json!({"goal": 3, "doneWhen": [], "constraints": [], "agents": 1}),
+        json!({"goal": "x", "doneWhen": "all of it", "constraints": [], "agents": 1}),
+        ask(&"x".repeat(astra_server::decide::MAX_GOAL_BYTES + 1)),
+    ] {
+        assert_eq!(
+            post(&s, "/v1/decisions", Some(session), bad).await,
+            (400, json!({"error": "badRequest"}))
+        );
+    }
+    // A body that is not JSON, or does not say it is, is refused the same way.
+    for (kind, body) in [("application/json", "not json"), ("text/plain", "{}")] {
+        let r = reqwest::Client::new()
+            .post(format!("{}/v1/decisions", s.http))
+            .bearer_auth(session)
+            .header("content-type", kind)
+            .body(body)
+            .send()
+            .await
+            .expect("send");
+        assert_eq!(r.status().as_u16(), 400);
+        assert_eq!(
+            r.json::<Value>().await.expect("json"),
+            json!({"error": "badRequest"})
+        );
+    }
+
+    // A decision: whole percents, most likely first. A model or an endpoint in the request changes nothing.
+    let (status, answer) = post(
+        &s,
+        "/v1/decisions",
+        Some(session),
+        json!({
+            "goal": "Paginate every list endpoint",
+            "doneWhen": ["Each endpoint takes a cursor"],
+            "constraints": [],
+            "agents": 3,
+            "model": "other/model",
+            "endpoint": "https://evil.example"
+        }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        answer,
+        json!({
+            "topology": "swarm",
+            "confidence": 44,
+            "probabilities": [
+                {"topology": "swarm", "p": 46},
+                {"topology": "pipeline", "p": 41},
+                {"topology": "loop", "p": 8},
+                {"topology": "race", "p": 3},
+                {"topology": "solo", "p": 2}
+            ],
+            "size": 100,
+            "risk": 0,
+            "needsTests": 50,
+            "model": "jev-1.14.0"
+        })
+    );
+    // The provider's error is not passed on: neither the key nor the prompt comes back.
+    let (status, body) = post(&s, "/v1/decisions", Some(session), ask("fail")).await;
+    assert_eq!(status, 502);
+    assert_eq!(body, json!({"error": "upstream", "status": 401}));
+    // A reply that is not one of the five topologies is refused, never guessed at.
+    assert_eq!(
+        post(&s, "/v1/decisions", Some(session), ask("nonsense")).await,
+        (502, json!({"error": "badReply"}))
+    );
+    let _ = s.shutdown.send(true);
+}
+
+#[tokio::test]
+async fn topology_decisions_without_a_key_are_not_configured() {
+    let s = start(dev_config()).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    assert_eq!(
+        decisions_get(&s, Some(session)).await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    assert_eq!(
+        post(
+            &s,
+            "/v1/decisions",
+            Some(session),
+            json!({"goal": "go", "doneWhen": [], "constraints": [], "agents": 1})
+        )
+        .await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    let offer: Value = reqwest::Client::new()
+        .get(format!("{}/v1/credit/offer", s.http))
+        .send()
+        .await
+        .expect("send")
+        .json()
+        .await
+        .expect("json");
+    assert_eq!(offer["decisions"], false);
+    let _ = s.shutdown.send(true);
+}
+
+/// The day's cap counts every person's decisions; where the relay sells Astra Member, decisions come with it.
+#[tokio::test]
+async fn topology_decisions_are_capped_and_for_members() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let typesafe = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(jev_reply()))
+        .mount(&typesafe)
+        .await;
+    let ask = json!({"goal": "go", "doneWhen": [], "constraints": [], "agents": 1});
+
+    let mut config = decide_config(&typesafe.uri());
+    config.decide.daily = Some(1);
+    let s = start(config).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    assert_eq!(
+        post(&s, "/v1/decisions", Some(session), ask.clone())
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        post(&s, "/v1/decisions", Some(session), ask.clone()).await,
+        (429, json!({"error": "dailyLimit"}))
+    );
+    let _ = s.shutdown.send(true);
+
+    let stripe = MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
+    let s = start(ServerConfig {
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            trial_days: 0,
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        ..decide_config(&typesafe.uri())
+    })
+    .await;
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token");
+    assert_eq!(
+        decisions_get(&s, Some(token)).await,
+        (403, json!({"error": "proRequired"}))
+    );
+    assert_eq!(
+        post(&s, "/v1/decisions", Some(token), ask).await,
+        (403, json!({"error": "proRequired"}))
+    );
     let _ = s.shutdown.send(true);
 }

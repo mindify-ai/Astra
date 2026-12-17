@@ -16,6 +16,7 @@ pub mod thermal;
 
 pub use gateway::{LlmGateway, RelayGateway, RelaySession};
 pub use orchestrator::{
-    NodeHost, Orchestrator, OrchestratorConfig, SideProviderFactory, default_side_provider,
+    LOOP_ROUNDS, NodeHost, Orchestrator, OrchestratorConfig, SideProviderFactory,
+    default_side_provider, parse_slices, parse_verdict, topology_task_id,
 };
 pub use secrets::{MemorySecrets, SecretStore};

@@ -9,6 +9,7 @@ use astra_server::agent::AgentConfig;
 use astra_server::auth::Providers;
 use astra_server::billing::StripeConfig;
 use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
+use astra_server::decide::{self, DecideConfig};
 use astra_server::llm::{self, LlmConfig};
 use clap::{ArgAction, Parser};
 use tracing_subscriber::EnvFilter;
@@ -141,6 +142,16 @@ struct Cli {
     /// The most Astra Agent runs all people together may start in a day (UTC). Unset: no cap.
     #[arg(long, env = "ASTRA_AGENT_DAILY_RUNS")]
     agent_daily_runs: Option<u32>,
+    /// Topology decisions: Astra's own TypeSafe key (server-side only), for the decision model at the fixed
+    /// `decide::ENDPOINT`. Unset: `/v1/decisions` answers `notConfigured` and runner nodes decide by their rules.
+    #[arg(long, env = "ASTRA_TYPESAFE_API_KEY", hide_env_values = true)]
+    typesafe_api_key: Option<String>,
+    /// The decision model to ask.
+    #[arg(long, env = "ASTRA_DECISIONS_MODEL", default_value = decide::MODEL)]
+    decisions_model: String,
+    /// The most topology decisions all people together may ask for in a day (UTC). Unset: no cap.
+    #[arg(long, env = "ASTRA_DECISIONS_DAILY")]
+    decisions_daily: Option<u32>,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -240,6 +251,15 @@ async fn main() -> anyhow::Result<()> {
             run_key: cli.viorant_run_key,
             daily_runs: cli.agent_daily_runs,
             ..AgentConfig::default()
+        },
+        decide: DecideConfig {
+            api_key: cli.typesafe_api_key,
+            model: match cli.decisions_model.trim() {
+                "" => decide::MODEL.into(),
+                m => m.into(),
+            },
+            daily: cli.decisions_daily,
+            ..DecideConfig::default()
         },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')

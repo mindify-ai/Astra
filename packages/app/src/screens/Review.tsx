@@ -19,6 +19,7 @@ import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { useAstraState } from '../context'
 import { agentOf, canApprove, hhmm, members, missionNo, roleLetter, roleName } from '../select'
+import { shapeLabel } from '../shared/decision'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { SimulationPanel } from '../shared/simulation'
 import { messagesOf } from '../shared/thread'
@@ -141,8 +142,7 @@ export function Review({ missionId }: { missionId: string }) {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-2">
             <Eyebrow>
-              Mission {missionNo(mission)} · {mission.mode === 'race' ? 'Race' : 'Split'} · {results.length}{' '}
-              results
+              Mission {missionNo(mission)} · {shapeLabel(s, mission)} · {results.length} results
             </Eyebrow>
             <h1 className="m-0 text-title">{mission.title}</h1>
           </div>

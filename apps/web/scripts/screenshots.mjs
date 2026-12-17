@@ -109,7 +109,7 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
     .locator('#membership')
     .screenshot({ path: `${out}/desktop-${platform}-25-first-trial-settings.png` })
   await page.goto(`${base}/?firstrun=in&platform=${platform}&instant`)
-  await page.getByText(/^Astra credit:/).waitFor()
+  await page.getByTitle(/^Astra credit:/).waitFor()
   await page.getByRole('button', { name: 'Open a local folder →' }).click()
   await page.getByRole('heading', { name: 'Astra Agent' }).waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-23-first-connect.png`, fullPage: true })

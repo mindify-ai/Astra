@@ -7,7 +7,8 @@ description: How to work in the Astra monorepo (Mindify AI's multi-agent develop
 # Working on Astra
 
 Astra lets people run coding agents from any vendor (Claude Code, Codex, Gemini CLI, LangGraph, custom
-commands) on one repository, split or race them on a _mission_, steer and approve them with teammates, and
+commands) on one repository, organise them on a _mission_ (solo, pipeline, swarm, race or review loop, chosen
+by a typed decision), steer and approve them with teammates, and
 merge the result. Desktop, web, iOS and Android all run **one React UI**. **Runner nodes** (the desktop app, or
 `astrad`) execute agents and keep keys; the **relay** (`astra-server`) syncs ops and meters Astra credit (the
 Claude gateway the built-in Astra agent can run on), and never runs agents. Everything is local-first: clients
@@ -18,26 +19,26 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 
 ## Map
 
-| Path                                            | What                                                                                            | Notes                                                             |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `packages/tokens`                               | `tokens.json` → `src/generated/{theme.css,tokens.ts}`                                           | Never edit generated files; run `pnpm tokens`                     |
-| `packages/ui`                                   | Design-system primitives (`@astra/ui`)                                                          | Presentational only: no client or router imports                  |
-| `packages/client`                               | Protocol types, HLC/ULID, LWW reducer, `MockClient`/`TauriClient`/`RemoteClient`, actions, auth | `src/generated/protocol.ts` comes from Rust                       |
-| `packages/app`                                  | Routes (`src/router.tsx`), screens, phone screens, context                                      | Talks only to `AstraClient`, never to a transport                 |
-| `apps/web`                                      | SaaS entry, service worker, `scripts/screenshots.mjs`                                           | Demo workspace when `VITE_ASTRA_RELAY_URL` is unset               |
-| `apps/desktop`                                  | Tauri 2 app (desktop + iOS + Android); `src-tauri` embeds `astra-node`                          | `src-tauri` is **outside** the Cargo workspace (needs webkit2gtk) |
-| `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                    | Mirrors `packages/client/src/types.ts`                            |
-| `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                  |                                                                   |
-| `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                             |                                                                   |
-| `crates/astra-remote` · `astra-gpu`             | SSH hosts and GitHub Codespaces (`gh`) as runner nodes; cloud GPUs to rent (Lambda, Glows.AI)   | Desktop only; a rented GPU or a codespace becomes an SSH host     |
-| `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                              | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
-| `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                             | Desktop only; shell escape off, builds outside the repository     |
-| `crates/astra-kernel`                           | Jupyter kernels for notebooks in the code editor (`host.kernel`): discovery, one session each   | Desktop only; listing runs nothing from the repository            |
-| `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                           | Astra credit and its Claude gateway: `astra-server/src/llm.rs`    |
-| `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build       | See `docs/THERMAL.md`; native and wasm must agree                 |
-| `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                       | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
-| `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                     | Has offline `terraform test`                                      |
-| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `thermal-conformance.json`                | Shared by the Rust and TS tests                                   |
+| Path                                            | What                                                                                                          | Notes                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `packages/tokens`                               | `tokens.json` → `src/generated/{theme.css,tokens.ts}`                                                         | Never edit generated files; run `pnpm tokens`                     |
+| `packages/ui`                                   | Design-system primitives (`@astra/ui`)                                                                        | Presentational only: no client or router imports                  |
+| `packages/client`                               | Protocol types, HLC/ULID, LWW reducer, `MockClient`/`TauriClient`/`RemoteClient`, actions, auth               | `src/generated/protocol.ts` comes from Rust                       |
+| `packages/app`                                  | Routes (`src/router.tsx`), screens, phone screens, context                                                    | Talks only to `AstraClient`, never to a transport                 |
+| `apps/web`                                      | SaaS entry, service worker, `scripts/screenshots.mjs`                                                         | Demo workspace when `VITE_ASTRA_RELAY_URL` is unset               |
+| `apps/desktop`                                  | Tauri 2 app (desktop + iOS + Android); `src-tauri` embeds `astra-node`                                        | `src-tauri` is **outside** the Cargo workspace (needs webkit2gtk) |
+| `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                                  | Mirrors `packages/client/src/types.ts`                            |
+| `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                                |                                                                   |
+| `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                                           |                                                                   |
+| `crates/astra-remote` · `astra-gpu`             | SSH hosts and GitHub Codespaces (`gh`) as runner nodes; cloud GPUs to rent (Lambda, Glows.AI)                 | Desktop only; a rented GPU or a codespace becomes an SSH host     |
+| `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                                            | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
+| `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                                           | Desktop only; shell escape off, builds outside the repository     |
+| `crates/astra-kernel`                           | Jupyter kernels for notebooks in the code editor (`host.kernel`): discovery, one session each                 | Desktop only; listing runs nothing from the repository            |
+| `crates/astra-node` · `astrad` · `astra-server` | Embeddable node; headless runner/LAN host; Axum relay                                                         | Astra credit and its Claude gateway: `astra-server/src/llm.rs`    |
+| `crates/astra-thermal` · `astra-thermal-wasm`   | Fluid and heat solver with lightening: `astra-thermal` command, MCP server, browser build                     | See `docs/THERMAL.md`; native and wasm must agree                 |
+| `packages/thermal`                              | `@astra/thermal`: the solver as WebAssembly for the Thermal design screen                                     | `src/generated/astra_thermal.wasm`: `pnpm thermal:wasm`           |
+| `infra/gcp`                                     | Terraform: Cloud Run relay, Cloud SQL, CDN web, WIF deploys                                                   | Has offline `terraform test`                                      |
+| `fixtures/`                                     | `seed.json` (demo workspace), `ops-conformance.json`, `decision-conformance.json`, `thermal-conformance.json` | Shared by the Rust and TS tests                                   |
 
 ## Commands
 
@@ -112,7 +113,9 @@ A change is live only once that run is green, so check it before telling anyone 
 9. **Keys never leave runner nodes.** Never send secrets to the relay or the web app. The relay holds only
    Astra's own provider keys, never a person's: the Anthropic key for the credit gateway
    (`crates/astra-server/src/llm.rs`) and the Viorant run key for Astra Agent on Astra Cloud
-   (`crates/astra-server/src/agent.rs`, whose address is fixed there and never in an entity or a client). The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
+   (`crates/astra-server/src/agent.rs`, whose address is fixed there and never in an entity or a client), and the
+   TypeSafe key for topology decisions (`crates/astra-server/src/decide.rs`, which writes the question itself
+   and sends it to one fixed address). The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
    browser only ever holds Astra's JWT.
    The one stored provider token is the desktop app's own GitHub sign-in (`apps/desktop/src-tauri/src/github.rs`),
    kept in the OS keychain only, to list and clone repositories. Never ship an OAuth client secret in an app.
@@ -147,6 +150,14 @@ platform=… history={{ memory: '/path' }} />`.
 2. Handle it in `MockClient` and in the `astra-runtime` orchestrator. Effects are ops plus a `commandResult`,
    and it runs exactly once (deduplicated by op id).
 3. Add an action in `actions.ts`, and tests on both sides.
+
+**Topologies and the decision.** A mission's topology is the `Topology` enum; `mission.decision` says who chose
+it. The rules scorer and the team builder exist twice, in `crates/astra-protocol/src/decision.rs` and
+`packages/client/src/decision.ts`, with integer weights and whole-percent odds so they cannot drift: change both
+and `fixtures/decision-conformance.json` together. Engines are in the orchestrator (`run_split`, `run_race`,
+`run_loop`, `run_swarm`) and mirrored in `MockClient`; `crates/astra-runtime/tests/topology.rs` and
+`packages/client/test/decision.test.ts` cover them. A new topology also needs a layout and its hand-offs in
+`packages/app/src/screens/mapLayout.ts`, a glyph in `shared/topology.tsx`, and a line in PROTOCOL.md.
 
 **New agent adapter.** Implement the runtime's adapter trait in `crates/astra-runtime/src/adapters/`. Map
 permission requests to approvals, confine file and terminal access to the worktree, and emit log lines as

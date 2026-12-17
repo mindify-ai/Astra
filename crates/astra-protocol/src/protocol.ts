@@ -12,6 +12,9 @@ export type RunsOn = 'local' | 'server'
 export type CommandPolicy = 'askMe' | 'askSteerers' | 'auto'
 export type AgentStatus = 'connected' | 'settingUp' | 'notConnected' | 'offline'
 export type MissionMode = 'split' | 'race'
+export type Topology = 'solo' | 'pipeline' | 'swarm' | 'race' | 'loop'
+export type DecisionState = 'pending' | 'review' | 'decided'
+export type DecisionSource = 'jev' | 'rules' | 'person'
 export type WorkMode = 'build' | 'plan' | 'chat'
 export type MissionStatus = 'draft' | 'working' | 'needsYou' | 'done' | 'merged'
 export type ApprovalPolicy = 'owner' | 'steerers'
@@ -46,6 +49,33 @@ export interface LogLine {
 export interface PlanStep {
   text: string
   state: PlanState
+}
+
+/** How likely one topology is, in whole percent. */
+export interface TopologyOdds {
+  topology: Topology
+  p: number
+}
+
+/** The typed decision about a mission's topology. Numbers are whole percent (0 to 100). */
+export interface Decision {
+  state: DecisionState
+  source: DecisionSource
+  topology: Topology | null
+  confidence: number | null
+  probabilities: TopologyOdds[]
+  size: number | null
+  risk: number | null
+  needsTests: number | null
+  model: string | null
+  decidedBy: string | null
+  decidedAt: string | null
+}
+
+/** The checks and constraints read from a mission's prompt. */
+export interface MissionSpec {
+  doneWhen: string[]
+  constraints: string[]
 }
 
 export interface DiffStats {
@@ -117,6 +147,14 @@ export interface Mission {
   createdAt: string
   /** When the owner archived it; null when active. */
   archivedAt: string | null
+  /** The shape its agents work in; null before topologies and until decided. */
+  topology: Topology | null
+  /** How the topology was decided; null when a person set the team by hand. */
+  decision: Decision | null
+  /** The checks and constraints read from the prompt. */
+  spec: MissionSpec | null
+  /** What the agents the node seats may do (missing in older ops: build). */
+  workMode: WorkMode
 }
 
 export interface MissionAgent {
@@ -377,6 +415,7 @@ export type Command =
   | { type: 'disconnectAgent'; agentId: string }
   | { type: 'switchAgent'; missionAgentId: string; agentId: string }
   | { type: 'setWorkMode'; missionAgentId: string; workMode: WorkMode }
+  | { type: 'setTopology'; missionId: string; topology: Topology }
   | { type: 'addAgent'; missionAgentId: string }
   | { type: 'removeAgent'; missionAgentId: string }
   | { type: 'archiveMission'; missionId: string; archived: boolean }

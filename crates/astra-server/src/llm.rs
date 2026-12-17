@@ -1064,6 +1064,8 @@ pub async fn offer(State(state): State<AppState>) -> Response {
         "models": if enabled { models_json() } else { json!([]) },
         // Astra Agent on Astra Cloud (for Astra Members, the trial included): the relay runs it with its own key.
         "astraAgent": state.config.agent.ready(),
+        // Topology decisions by a decision model (for Astra Members, the trial included), on the relay's key.
+        "decisions": state.config.decide.ready(),
     }))
     .into_response()
 }

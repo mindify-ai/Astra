@@ -3,6 +3,7 @@
 //! See `docs/PROTOCOL.md`. JSON is camelCase, enum values are camelCase strings, tagged unions use `type`
 //! (entities use `kind`, frames use `t`), and optional values serialize as `null`.
 
+pub mod decision;
 pub mod entities;
 pub mod frames;
 pub mod hlc;
@@ -11,6 +12,11 @@ pub mod reducer;
 pub mod state;
 pub mod ts;
 
+pub use decision::{
+    DecisionAnswer, DecisionInput, REVIEW_BELOW, RosterAgent, Seat, decide_by_rules,
+    decision_by_person, decision_from, odds_from_scores, preferred_role, roles_for, seat, signals,
+    team_for,
+};
 pub use entities::*;
 pub use frames::{ClientFrame, ServerFrame};
 pub use hlc::{Hlc, HlcClock, HlcParseError};

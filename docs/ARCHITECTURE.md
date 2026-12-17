@@ -1,8 +1,8 @@
 # Astra architecture
 
 Astra is a multi-agent development environment by Mindify AI. You connect coding agents from any vendor or
-harness to a repository, give them one goal (a _mission_), split the work or race them, and steer and review
-them with your team. It runs on:
+harness to a repository, give them one goal (a _mission_), let Astra decide how to organise them, and steer and
+review them with your team. It runs on:
 
 - the desktop (macOS, Windows, Linux),
 - the web (SaaS),
@@ -219,7 +219,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
 | `crates/astra-latex`    | Finds the TeX engines on the machine and compiles LaTeX for the code editor, with shell escape off.           |
 | `crates/astra-kernel`   | Finds the Jupyter kernels of the machine and the project, and runs one per open notebook for the code editor. |
-| `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, split/race orchestration, approvals and policies.                      |
+| `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, the topology decision and its five engines, approvals and policies.    |
 | `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
 | `crates/astrad`         | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`   | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`); ports.   |
@@ -305,11 +305,25 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 - **Isolation.**
   - Each mission agent works in its own git worktree on `astra/<slug>`. A mission whose slug another mission
     on the repository already uses gets `astra/<slug>-2`, `-3`, and so on: git checks a branch out only once.
-  - Race entrants get `-a`, `-b`, and so on.
+  - Race entrants and a swarm's builders get `-a`, `-b`, and so on.
   - Losing branches are kept after a merge.
-- **Orchestration.**
-  - _Split_: the planner writes a plan, then tasks go to builders, testers and reviewers.
+- **Orchestration.** A mission is a prompt; a typed decision picks its _topology_ and the node seats the team from
+  the connected agents, so nobody configures agents to start one (PROTOCOL.md, "Topologies and the decision").
+  - _Solo_: one builder does the whole goal.
+  - _Pipeline_: the planner writes a plan, then the work goes to builders, testers and reviewers in turn.
+  - _Swarm_: the planner cuts the goal into slices, builders take one each in parallel on their own branches, the
+    node merges them, and a reviewer checks the whole.
   - _Race_: every builder attempts the goal in parallel, a reviewer compares the results, and a person merges one.
+  - _Review loop_: a builder and a reviewer go rounds, at most three, until the review passes.
+- **The decision.** The topology is an enum in the protocol, never free text. A decision model (TypeSafe's Jev,
+  asked through the relay for Astra Members) answers one choice question over the five topologies with a
+  probability for each; an answer it is not sure of (under 50%) pauses the mission as _Needs you_ and a person
+  picks. Without the model, a deterministic scorer on the node decides (`astra-protocol` `decision.rs`, mirrored in
+  `@astra/client` and pinned by `fixtures/decision-conformance.json`), so a mission starts offline too. A prompt's
+  `Done when:` and `Constraints:` lines become the mission's spec and go into every brief.
+- **The map.** The Map screen draws a mission round its decision: the core shows who decided and the odds of all
+  five shapes, agents sit in the layout of their topology, and edges are the real hand-offs between stages, lit
+  while work flows along them. Layouts and hand-offs are pure functions (`packages/app/src/screens/mapLayout.ts`).
 - **Policies.**
   - Per agent: _Ask me_, _Ask anyone who can steer_, or _Run without asking_.
   - Per mission: who may approve.
@@ -536,7 +550,8 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 - **Keys.** Your keys stay in the OS keychain on runner nodes, nothing secret is synced, and the relay never sees
   them. That includes the desktop app's GitHub token (scopes `repo read:user`), used only to list and clone your
   repositories. The relay holds only Astra's own provider keys: its Anthropic key, used only by the credit
-  gateway, and its Viorant run key, used only for the one Viorant agent it hosts (see "Astra credit" below).
+  gateway, its Viorant run key, used only for the one Viorant agent it hosts, and its TypeSafe key, used only to
+  ask the decision model how to organise a mission (see "Astra credit" and "Topology decisions" below).
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
@@ -573,6 +588,12 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
   - Endpoints, limits and prices are in [PROTOCOL.md](PROTOCOL.md), "Credit and the Claude gateway". The
     gateway's controls and the risks that remain are in [SECURITY-REVIEW.md](SECURITY-REVIEW.md), "Astra credit
     gateway".
+- **Topology decisions (the decision model).** Off unless the relay has `ASTRA_TYPESAFE_API_KEY`, Astra's own
+  key (Secret Manager in `infra/gcp`), which only `crates/astra-server/src/decide.rs` uses. The relay writes the
+  questions itself and sends them to one address fixed in its code, without following redirects, so the key cannot
+  be used as a general proxy. What leaves the machine is the mission's goal, its "done when" and constraint lines
+  and the number of connected agents, and only when the person started the mission with Jev deciding; the composer
+  says so and offers the rules on this computer instead. The relay does not log or store prompts or answers.
 - **LAN pairing.** It uses a one-time code from a QR scan.
 - **Remote access.** The relay only splices two WebSockets carrying Noise ciphertext; it stores nothing and
   cannot read them. It lets a person reach only computers they registered, and only for Astra Members where it sells it.

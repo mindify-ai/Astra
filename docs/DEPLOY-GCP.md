@@ -203,6 +203,34 @@ terraform apply
 
 The key goes to Secret Manager and only the relay reads it. A plan with `agent_daily_runs` but no key fails.
 
+## Optional: topology decisions (the decision model)
+
+When a mission starts on **Auto**, Astra decides how to organise its agents. With this on, the relay asks a
+decision model (TypeSafe's Jev, on TypeSafe's own API) for Astra Members, the free trial included.
+Without it, every runner node decides by its own rules and nothing else changes. The address is fixed in the
+relay's code; only the key is configured. The endpoint and limits are in [`docs/PROTOCOL.md`](PROTOCOL.md),
+"Decisions".
+
+1. Create an API key in TypeSafe's API console, in an organisation that belongs to the deployment and is used
+   for nothing else. The console sets that organisation's rate limits; `decisions_daily` below is Astra's own cap.
+2. Read TypeSafe's data processing agreement before you turn this on: the relay sends mission prompts with this
+   key, and TypeSafe's terms are what govern them. TypeSafe says Jev is not trained on customer requests; how long
+   requests are kept is in that agreement, and zero retention is something to ask TypeSafe for.
+3. Pass the key through the environment, not the file, together with every other secret the deployment uses, then
+   plan and apply:
+
+```bash
+export TF_VAR_typesafe_api_key='…'
+terraform apply
+```
+
+4. Optionally cap the decisions all people together may ask for in a UTC day with `decisions_daily` in
+   `terraform.tfvars`. `decisions_model` names another release of the decision model; leave it unset to use the
+   one pinned in the relay.
+
+The key goes to Secret Manager and only the relay reads it. A plan with `decisions_daily` or `decisions_model` but
+no key fails. To check, `curl -fsS https://<domain>/v1/credit/offer` answers with `"decisions":true`.
+
 ## Check it works
 
 ```bash
@@ -238,6 +266,8 @@ the case). Once the fix is on `main`, run
       credit's reservations for running requests are in-process too.
 - [ ] With Astra credit on, set `credit_daily_budget_usd`, and pass the key only as `TF_VAR_anthropic_api_key`.
 - [ ] With Astra Agent on, set `agent_daily_runs`, and pass the run key only as `TF_VAR_viorant_run_key`.
+- [ ] With topology decisions on, set `decisions_daily`, keep the TypeSafe key in an organisation of its own, and
+      pass it only as `TF_VAR_typesafe_api_key`.
 - [ ] Keep `github_deploy_ref = "refs/heads/main"`, so only `main` can deploy.
 - [ ] Rotate the JWT secret when needed: `terraform apply -replace=random_password.jwt`, then rerun the deploy
       workflow so a new relay revision reads it. Everyone signs in again.

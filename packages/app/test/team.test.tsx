@@ -14,6 +14,8 @@ describe("a mission's agents", () => {
   it('starts a mission where one harness plays two roles, one of them a custom agent type', async () => {
     const { client, user } = mount('/missions/new')
     await user.type(await screen.findByLabelText('Goal'), 'Harden the login endpoint.')
+    // Astra would pick the team; customising it shows one row per connected agent.
+    await user.click(screen.getByRole('button', { name: 'Customize' }))
     await user.click(screen.getByRole('button', { name: '+ Add agent' }))
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Type for Builder on Claude Code' }),

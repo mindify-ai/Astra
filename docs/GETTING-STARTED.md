@@ -50,7 +50,7 @@ a local model (Ollama, LM Studio, llama.cpp), or your own command. To add one:
 2. Choose where it runs: this machine, or a runner node on a server.
 3. Choose when it may run commands: **Ask me**, **Ask anyone who can steer**, or **Run without asking**.
 
-Connect two or more agents to split work between them or race them against each other.
+One agent is enough to start. With two or more, Astra can run them as a pipeline, a swarm or a race.
 
 On the same screen:
 
@@ -64,13 +64,35 @@ On the same screen:
 
 ## 3. Start your first mission
 
-A mission is one goal you give your agents. Astra plans it, gives each agent a role (planner, builder, tester,
-reviewer, writer), and tracks everything in one thread.
+A mission is one goal you give your agents. Astra decides how to organise them, gives each a role (planner,
+builder, tester, reviewer, writer), and tracks everything in one thread. You do not pick agents or roles to start
+one.
 
 1. On Home, describe the goal in plain words, as you would to a teammate.
-2. Pick **Split the work** to divide it between agents, or **Race** to have each one attempt the whole goal.
-3. Press **Start mission**, or ⌘ Enter (Ctrl Enter) from the goal box. **More options** opens the full launch
-   screen, where you choose the team and the base branch.
+2. Optionally say when it is done and what must not change, on lines of their own. **+ Done when** and
+   **+ Constraint** add the headings; every agent is held to them.
+
+   ```text
+   Add token-bucket rate limiting to the gateway.
+
+   Done when:
+   - The gateway tests pass
+
+   Constraints:
+   - The public API stays unchanged
+   ```
+
+3. Leave **How** on **Auto**. Astra reads the goal, picks one of five shapes (Solo, Pipeline, Swarm, Race, Review
+   loop) and seats the team from your connected agents. To choose yourself, pick a shape.
+4. Press **Start mission**, or ⌘ Enter (Ctrl Enter) from the goal box. **More options** opens the full launch
+   screen, where **Customize** lets you choose the team by hand and **Options** holds the work mode and branch.
+
+On Astra Cloud, Auto asks a decision model (Jev) and shows how sure it was. When it is not sure, the mission waits
+under **Needs you** with the likeliest shapes as buttons: pick one, on the map or in the thread, and it starts.
+The composer says when the prompt is sent to the model, and **Decide on this computer** keeps it local.
+
+The **Map** shows the mission round that decision: who decided and the odds, each agent with its task, time and
+last step, and the hand-offs between them lighting up as work moves.
 
 Start small: a bug fix or a focused feature shows you the whole loop in a few minutes.
 
@@ -105,16 +127,20 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 
 ## Words worth knowing
 
-| Term           | Meaning                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Mission        | One goal for your agents, on one repository and branch.                                                           |
-| Split the work | Agents take roles (plan, build, test, review) and share the goal.                                                 |
-| Race           | Each agent attempts the whole goal; you pick the best result.                                                     |
-| Steer          | Message agents mid-mission to change course without starting over.                                                |
-| Needs you      | Approvals and choices waiting on you, on every device.                                                            |
-| Runner node    | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
-| Astra Agent    | Astra's own agent on Astra Cloud, hosted by Mindify AI. Nothing to set up; it comes with Astra Member and trial.  |
-| Relay          | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |
+| Term        | Meaning                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| Mission     | One goal for your agents, on one repository and branch.                                                           |
+| Auto        | Astra reads the goal, picks a shape for the agents and seats the team. It asks you when it is not sure.           |
+| Solo        | One agent does the whole thing.                                                                                   |
+| Pipeline    | Agents take roles (plan, build, test, review) and work one after another.                                         |
+| Swarm       | A planner slices the work; builders take a slice each, in parallel.                                               |
+| Race        | Each builder attempts the whole goal; you pick the best result.                                                   |
+| Review loop | A builder and a reviewer go rounds until the work passes.                                                         |
+| Steer       | Message agents mid-mission to change course without starting over.                                                |
+| Needs you   | Approvals and choices waiting on you, on every device.                                                            |
+| Runner node | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
+| Astra Agent | Astra's own agent on Astra Cloud, hosted by Mindify AI. Nothing to set up; it comes with Astra Member and trial.  |
+| Relay       | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |
 
 ## Shortcuts
 

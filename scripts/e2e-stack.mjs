@@ -208,7 +208,7 @@ async function main() {
     check(true, 'repository and agents synced')
 
     await page.getByLabel('Goal').fill('Cache the pricing endpoint.')
-    await page.getByLabel('How the agents work').selectOption('race')
+    await page.getByLabel('How the agents are organised').selectOption('race')
     await page.getByRole('button', { name: /start mission/i }).click()
     await page.getByRole('list', { name: 'Thread' }).waitFor()
     const missionId = decodeURIComponent(new URL(page.url()).pathname.split('/')[2])
