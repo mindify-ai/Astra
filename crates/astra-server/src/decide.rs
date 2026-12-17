@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use astra_protocol::{DecisionAnswer, DecisionInput, Topology, odds_from_scores};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
@@ -312,9 +312,8 @@ pub fn read_reply(reply: &Value, asked_model: &str) -> Option<DecisionAnswer> {
     })
 }
 
-/// The request's input, when it is one the relay will ask about.
-fn read_input(body: &[u8]) -> Option<DecisionInput> {
-    let input: DecisionInput = serde_json::from_slice(body).ok()?;
+/// The request's input, when it is one the relay will ask about: a goal, and lists within their bounds.
+fn bounded(input: DecisionInput) -> Option<DecisionInput> {
     let list_ok = |items: &[String]| {
         items.len() <= MAX_ITEMS && items.iter().all(|i| i.len() <= MAX_ITEM_BYTES)
     };
@@ -356,7 +355,14 @@ pub async fn offered(State(state): State<AppState>, headers: HeaderMap) -> Respo
 }
 
 /// `POST /v1/decisions`: one topology decision, with the relay's key.
-pub async fn decide(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+///
+/// The body is read by the framework's JSON extractor, under the route's size limit, straight into the typed
+/// input: a body that is not that shape is `badRequest` before anything looks at it.
+pub async fn decide(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    input: Result<Json<DecisionInput>, JsonRejection>,
+) -> Response {
     let person = match authorize(&state, &headers).await {
         Ok(p) => p,
         Err((status, code)) => return error(status, code),
@@ -365,7 +371,7 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap, body: Byt
     let Some(key) = cfg.key() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "notConfigured");
     };
-    let Some(input) = read_input(&body) else {
+    let Some(input) = input.ok().and_then(|Json(i)| bounded(i)) else {
         return error(StatusCode::BAD_REQUEST, "badRequest");
     };
     match state.decisions.admit(&person, cfg.daily) {
@@ -593,21 +599,19 @@ mod tests {
 
     #[test]
     fn inputs_are_bounded() {
-        let ok = serde_json::to_vec(&input()).expect("json");
-        assert!(read_input(&ok).is_some());
+        assert!(bounded(input()).is_some());
         let mut i = input();
         i.goal = "  ".into();
-        assert!(read_input(&serde_json::to_vec(&i).expect("json")).is_none());
+        assert!(bounded(i.clone()).is_none());
         i.goal = "x".repeat(MAX_GOAL_BYTES + 1);
-        assert!(read_input(&serde_json::to_vec(&i).expect("json")).is_none());
+        assert!(bounded(i).is_none());
         let mut i = input();
         i.done_when = vec!["x".into(); MAX_ITEMS + 1];
-        assert!(read_input(&serde_json::to_vec(&i).expect("json")).is_none());
+        assert!(bounded(i).is_none());
         let mut i = input();
         i.constraints = vec!["x".repeat(MAX_ITEM_BYTES + 1)];
-        assert!(read_input(&serde_json::to_vec(&i).expect("json")).is_none());
-        assert!(read_input(b"{}").is_none());
-        assert!(read_input(b"not json").is_none());
+        assert!(bounded(i).is_none());
+        assert!(bounded(DecisionInput::default()).is_none());
     }
 
     #[test]

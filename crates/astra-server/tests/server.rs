@@ -3916,6 +3916,22 @@ async fn a_topology_decision_is_asked_on_the_relays_key() {
             (400, json!({"error": "badRequest"}))
         );
     }
+    // A body that is not JSON, or does not say it is, is refused the same way.
+    for (kind, body) in [("application/json", "not json"), ("text/plain", "{}")] {
+        let r = reqwest::Client::new()
+            .post(format!("{}/v1/decisions", s.http))
+            .bearer_auth(session)
+            .header("content-type", kind)
+            .body(body)
+            .send()
+            .await
+            .expect("send");
+        assert_eq!(r.status().as_u16(), 400);
+        assert_eq!(
+            r.json::<Value>().await.expect("json"),
+            json!({"error": "badRequest"})
+        );
+    }
 
     // A decision: whole percents, most likely first. A model or an endpoint in the request changes nothing.
     let (status, answer) = post(
