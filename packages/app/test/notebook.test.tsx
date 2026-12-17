@@ -2,7 +2,7 @@ import { demoSeed, MockClient, memoryFiles } from '@astra/client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
 import { opensAsPreview, previewKind, previewLabel } from '../src/preview/formats'
 import { parseAnsi, stripAnsi } from '../src/preview/notebook/ansi'
@@ -288,6 +288,11 @@ function Harness({ initial, onText }: { initial: string; onText?: (text: string)
     </div>
   )
 }
+
+// The notebook view is loaded on first use. Load it before the tests, so that no test's wait includes the import.
+beforeAll(async () => {
+  await import('../src/preview/notebook/NotebookView')
+}, 60_000)
 
 const cellsList = () => screen.findByRole('list', { name: 'Cells' })
 const scroller = async () => (await cellsList()).parentElement?.parentElement as HTMLElement

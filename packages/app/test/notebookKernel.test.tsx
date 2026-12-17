@@ -2,7 +2,7 @@ import type { KernelEvent, KernelHost, KernelSpec } from '@astra/client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { addMessage, emptyOutputs, outputsJson } from '../src/preview/notebook/execution'
 import {
   type CellUpdate,
@@ -543,8 +543,13 @@ function Harness({
   )
 }
 
-// The first render in this file loads the notebook view; on a slow machine that takes longer than the default second.
-const cellsList = () => screen.findByRole('list', { name: 'Cells' }, { timeout: 4000 })
+// The notebook view is loaded on first use. Load it before the tests, so that no test's wait includes the import:
+// on a slow machine that alone takes longer than the second a test waits for the cells.
+beforeAll(async () => {
+  await import('../src/preview/notebook/NotebookView')
+}, 60_000)
+
+const cellsList = () => screen.findByRole('list', { name: 'Cells' })
 const scroller = async () => (await cellsList()).parentElement?.parentElement as HTMLElement
 const items = () => [...screen.getByRole('list', { name: 'Cells' }).children] as HTMLElement[]
 
