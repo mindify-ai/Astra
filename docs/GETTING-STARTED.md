@@ -62,6 +62,22 @@ On the same screen:
   Protocol (Claude Code, Codex, Gemini CLI) get them. A token a server needs is typed on the machine that runs
   the agent and never leaves it.
 
+### Claude Code for every seat
+
+Connect **Claude Code** (it runs the Claude Code CLI through `claude-agent-acp`) and new missions put every
+role on it: planner, builder, tester and reviewer all run as Claude Code. Astra's rules still pick the shape
+(solo, pipeline, swarm, race or review loop) on your computer, and the team is set when the mission starts.
+
+The setting is **Run every seat on Claude Code** in **Settings → Agents**, and under **Team** on the new mission
+screen. It is on whenever Claude Code is connected; turn it off to build teams from every connected agent, as
+before. It is kept on each device. Pressing **Customize** on the new mission screen still lets you seat anyone.
+
+### Design skills
+
+The **Skills** tab suggests ready-made design skills: frontend design, design-system fidelity, an accessibility
+pass, responsive layouts and a visual check before done. Press **Add** on one, or **Add all design skills**.
+Each becomes an ordinary skill that goes into every agent's brief; edit or delete it like your own.
+
 ## 3. Start your first mission
 
 A mission is one goal you give your agents. Astra decides how to organise them, gives each a role (planner,

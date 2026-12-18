@@ -39,6 +39,7 @@ import {
 import { CreditProvider } from './credit'
 import {
   type Preferences,
+  readClaudeCodeOnly,
   readLayout,
   readStored,
   readTheme,
@@ -281,6 +282,9 @@ interface UiState {
   /** The variant each theme draws in (Settings, "Appearance"); kept per device. */
   themeVariants: ThemeVariants
   setThemeVariants: (variants: ThemeVariants) => void
+  /** Seat every role of a new mission on Claude Code; null follows the default. Kept per device. */
+  claudeCodeOnly: boolean | null
+  setClaudeCodeOnly: (on: boolean | null) => void
   /** Which optional tools are on (Settings, "Features"); kept per device. */
   tools: ToolSet
   setTool: (id: ToolId, on: boolean) => void
@@ -435,6 +439,11 @@ export function AstraProvider({
     write('astra.themeVariants', JSON.stringify(v))
   }, [])
   useDocumentTheme(theme, themeVariants)
+  const [claudeCodeOnly, setClaudeCodeOnlyState] = useState(readClaudeCodeOnly)
+  const setClaudeCodeOnly = useCallback((on: boolean | null) => {
+    setClaudeCodeOnlyState(on)
+    write('astra.claudeCodeOnly', on === null ? '' : on ? 'on' : 'off')
+  }, [])
   const [tools, setToolsState] = useState(readTools)
   const setTools = useCallback((next: ToolSet) => {
     setToolsState(next)
@@ -455,8 +464,8 @@ export function AstraProvider({
     if (!tools.miniBrowser) setMiniBrowserOpen(false)
   }, [tools.terminal, tools.miniBrowser])
   const preferences = useMemo<Preferences>(
-    () => ({ theme, themeVariants, layout, browserIsolated, tools }),
-    [theme, themeVariants, layout, browserIsolated, tools],
+    () => ({ theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly }),
+    [theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly],
   )
   const setPreferences = useCallback(
     (p: Preferences) => {
@@ -465,8 +474,9 @@ export function AstraProvider({
       setLayout(() => p.layout)
       setBrowserIsolated(p.browserIsolated)
       setTools(p.tools)
+      setClaudeCodeOnly(p.claudeCodeOnly)
     },
-    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools],
+    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools, setClaudeCodeOnly],
   )
   const ui = useMemo<UiState>(
     () => ({
@@ -504,6 +514,8 @@ export function AstraProvider({
       setTheme,
       themeVariants,
       setThemeVariants,
+      claudeCodeOnly,
+      setClaudeCodeOnly,
       tools,
       setTool,
       preferences,
@@ -533,6 +545,8 @@ export function AstraProvider({
       setTheme,
       themeVariants,
       setThemeVariants,
+      claudeCodeOnly,
+      setClaudeCodeOnly,
       tools,
       setTool,
       preferences,

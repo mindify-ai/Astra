@@ -46,6 +46,7 @@ export {
 export * from './remoteAccess'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
+export * from './skillCatalog'
 export * from './skills'
 export * from './spec'
 export {

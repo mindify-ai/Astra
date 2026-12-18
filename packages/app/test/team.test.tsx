@@ -1,7 +1,7 @@
 import { demoSeed, MockClient } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
 
 function mount(path: string) {
@@ -11,7 +11,10 @@ function mount(path: string) {
 }
 
 describe("a mission's agents", () => {
+  afterEach(() => localStorage.clear())
   it('starts a mission where one harness plays two roles, one of them a custom agent type', async () => {
+    // A team from every connected agent, not every seat on Claude Code.
+    localStorage.setItem('astra.claudeCodeOnly', 'off')
     const { client, user } = mount('/missions/new')
     await user.type(await screen.findByLabelText('Goal'), 'Harden the login endpoint.')
     // Astra would pick the team; customising it shows one row per connected agent.

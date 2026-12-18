@@ -1,6 +1,15 @@
-import { decisionByPerson, decisionInput, modeOf, pendingDecision } from './decision'
+import {
+  decideByRules,
+  decisionByPerson,
+  decisionFrom,
+  decisionInput,
+  modeOf,
+  pendingDecision,
+  teamFor,
+} from './decision'
 import { ulid } from './hlc'
 import { DEFAULT_NODE, defaultRunner, nodeForAgent } from './nodes'
+import type { PresetSkill } from './skillCatalog'
 import { parseMissionSpec } from './spec'
 import type { AstraClient, CommandOutcome } from './store'
 import type {
@@ -102,6 +111,27 @@ export interface MissionDraft {
   workMode?: WorkMode
   people?: { personId: Id; access: Access }[]
   nodeId?: Id
+  /**
+   * Seat every role on this one agent (with `topology` and no `agents`). The topology is decided here, by the
+   * rules for `auto`, and the team is put with the mission, so the runner node seats no one else.
+   */
+  onlyAgentId?: Id
+}
+
+/** The Claude Code CLI's adapter command (`claude-agent-acp`), as the catalog connects it. */
+export const CLAUDE_CODE_COMMAND = 'claude-agent-acp'
+
+/**
+ * The connected Claude Code agent on `nodeId` (any node when omitted): the one whose ACP adapter runs
+ * `claude-agent-acp`, else one named Claude Code. Null when none is connected.
+ */
+export function claudeCodeAgent(state: Pick<State, 'agents'>, nodeId?: Id | null): AgentConnection | null {
+  const roster = rosterOf(state, nodeId)
+  return (
+    roster.find((a) => a.adapter?.type === 'acp' && a.adapter.command === CLAUDE_CODE_COMMAND) ??
+    roster.find((a) => a.name === 'Claude Code') ??
+    null
+  )
 }
 
 /**
@@ -168,13 +198,31 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
   const spec = draft.spec === undefined ? parsed.spec : draft.spec
   const title = draft.title ?? titleFromGoal(goal)
   const branch = draft.branch?.trim() || uniqueBranch(state, draft.repoId, `astra/${slugify(title)}`)
-  const agents = draft.agents ?? []
+  const only =
+    draft.topology && !draft.agents?.length && draft.onlyAgentId ? state.agents[draft.onlyAgentId] : undefined
+  let agents = draft.agents ?? []
   // A mission runs on one runner node: the one its first enabled agent runs on, unless the draft names one.
   // With no team, that is the node of the first connected agent, which then seats the team.
   const lead = agents.find((a) => a.enabled) ?? agents[0]
-  const leadAgent = lead ? state.agents[lead.agentId] : rosterOf(state)[0]
+  const leadAgent = only ?? (lead ? state.agents[lead.agentId] : rosterOf(state)[0])
   const nodeId = draft.nodeId ?? nodeForAgent(state, leadAgent, client.nodeId)
-  const shape = draftDecision(draft, goal, spec, rosterOf(state, nodeId).length, state.me)
+  let shape = draftDecision(draft, goal, spec, rosterOf(state, nodeId).length, state.me)
+  if (only && draft.topology) {
+    // One agent takes every seat. The decision keeps who made it: the rules for Auto, the person for a named shape.
+    const input = decisionInput(goal, spec, 1)
+    const at = new Date().toISOString()
+    const decision =
+      draft.topology === 'auto'
+        ? decisionFrom(decideByRules(input), 'rules', at)
+        : decisionByPerson(draft.topology, null, input, state.me, at)
+    const topology = decision.topology as Topology
+    shape = { topology, decision, mode: modeOf(topology) }
+    agents = teamFor(decision, [only]).map((seat) => ({
+      agentId: seat.agentId,
+      role: seat.role,
+      enabled: true,
+    }))
+  }
   const words = title.split(/\s+/)
   const entities: Entity[] = [
     {
@@ -566,6 +614,28 @@ export async function saveSkill(
 /** Turns a skill on or off; an off skill stays in the list but goes into no brief. */
 export function setSkillEnabled(client: AstraClient, skillId: Id, enabled: boolean) {
   return client.submit([{ type: 'patch', entityKind: 'skill', id: skillId, fields: { enabled } }])
+}
+
+/**
+ * Adds a preset skill (`skillCatalog.ts`) to the workspace. Does nothing, and returns the existing skill's id,
+ * when a skill with its name is already there.
+ */
+export async function addPresetSkill(client: AstraClient, preset: PresetSkill): Promise<Id> {
+  const name = preset.name.trim().toLowerCase()
+  const existing = Object.values(client.getState().skills).find((k) => k.name.trim().toLowerCase() === name)
+  if (existing) return existing.id
+  return saveSkill(client, {
+    name: preset.name,
+    description: preset.description,
+    instructions: preset.instructions,
+    enabled: true,
+  })
+}
+
+/** Whether a preset is already in the workspace, by name. */
+export const hasPresetSkill = (state: Pick<State, 'skills'>, preset: PresetSkill): boolean => {
+  const name = preset.name.trim().toLowerCase()
+  return Object.values(state.skills).some((k) => k.name.trim().toLowerCase() === name)
 }
 
 export function deleteSkill(client: AstraClient, skillId: Id) {

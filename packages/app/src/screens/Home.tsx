@@ -13,6 +13,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
+import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
 import {
   aTopology,
@@ -106,7 +107,9 @@ export function Home() {
   const [workMode, setWorkMode] = useState<WorkMode>('build')
   const [branch, setBranch] = useState('')
   const decider = useDecider()
-  const preview = usePromptPreview(s, goal, shape)
+  const claude = useClaudeCodeTeam(s)
+  const only = claude.on ? claude.agent : null
+  const preview = usePromptPreview(s, goal, shape, only)
   const repo = s.repositories[ui.repoId]
   const me = s.people[s.me]
   // While the editor works on a connected host, the mission runs there too.
@@ -143,6 +146,7 @@ export function Home() {
       goal: goal.trim(),
       topology: shape,
       decide: decider.decide,
+      onlyAgentId: only?.id,
       workMode,
       repoId: place.repoId,
       baseBranch: branch || repo.defaultBranch,
@@ -234,8 +238,8 @@ export function Home() {
                 <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
                 <Spec>
                   {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)} ·{' '}
-                  {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on {roster.length}{' '}
-                  {roster.length === 1 ? 'agent' : 'agents'}
+                  {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on{' '}
+                  {only ? only.name : `${roster.length} ${roster.length === 1 ? 'agent' : 'agents'}`}
                 </Spec>
               </span>
             ) : null}

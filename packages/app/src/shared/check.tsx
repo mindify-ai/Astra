@@ -7,15 +7,28 @@ export function Check({
   onChange,
   children,
   touch,
+  disabled,
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
   children: ReactNode
   touch?: boolean
+  disabled?: boolean
 }) {
   return (
-    <label className={cx('flex cursor-pointer items-center gap-2', touch ? 'min-h-12' : 'min-h-8')}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label
+      className={cx(
+        'flex items-center gap-2',
+        disabled ? 'cursor-not-allowed text-ink-muted' : 'cursor-pointer',
+        touch ? 'min-h-12' : 'min-h-8',
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       {children}
     </label>
   )

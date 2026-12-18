@@ -1,6 +1,9 @@
 import {
+  addPresetSkill,
   byteLength,
   deleteSkill,
+  designSkills,
+  hasPresetSkill,
   MAX_SKILL_BYTES,
   MAX_SKILLS_BRIEF_BYTES,
   type Skill,
@@ -121,7 +124,9 @@ export function SkillsSection() {
           </div>
         ))}
         {list.length === 0 && !draft ? (
-          <p className="m-0 border-b border-line-subtle px-3 py-3 text-ink-muted">No skills yet.</p>
+          <p className="m-0 border-b border-line-subtle px-3 py-3 text-ink-muted">
+            No skills yet. Start with the design skills below, or write your own.
+          </p>
         ) : null}
       </div>
       {list.length > 0 ? (
@@ -186,6 +191,68 @@ export function SkillsSection() {
           </div>
         </form>
       ) : null}
+      <SuggestedSkills />
+    </section>
+  )
+}
+
+/** The design skills not yet in the workspace, each one click to add. Phones show it on the Agents tab. */
+export function SuggestedSkills({ mobile }: { mobile?: boolean }) {
+  const s = useAstraState()
+  const client = useClient()
+  const [adding, setAdding] = useState(false)
+  const left = designSkills.filter((p) => !hasPresetSkill(s, p))
+  if (left.length === 0) return null
+  const size = mobile ? 'touchSm' : 'sm'
+  const inset = mobile ? '' : 'px-3'
+  const addAll = async () => {
+    setAdding(true)
+    try {
+      for (const preset of left) await addPresetSkill(client, preset)
+    } finally {
+      setAdding(false)
+    }
+  }
+  return (
+    <section
+      aria-labelledby="suggested-skills"
+      className={mobile ? 'flex flex-col gap-2' : 'mt-4 flex flex-col gap-2'}
+    >
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${inset}`}>
+        <Eyebrow as={mobile ? 'h2' : 'h3'} id="suggested-skills">
+          Suggested design skills
+        </Eyebrow>
+        <Button variant="text" size={size} disabled={adding} onClick={() => void addAll()}>
+          Add all design skills
+        </Button>
+      </div>
+      <p className={`m-0 text-ink-muted ${inset}`}>
+        How agents should approach interface work: purposeful design, your design system, accessibility, phone
+        layouts and a visual check before done. Added skills can be edited like your own.
+      </p>
+      <ul className="m-0 list-none border-t border-line p-0">
+        {left.map((p) => (
+          <li
+            key={p.presetId}
+            className={`flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-subtle py-2 ${inset}`}
+          >
+            <div className="flex min-w-0 flex-[1_1_200px] flex-col">
+              <b className="font-medium">{p.name}</b>
+              <span className="line-clamp-2 text-[13px] text-ink-muted">{p.description}</span>
+            </div>
+            <Spec>{kb(byteLength(p.instructions))} KB</Spec>
+            <Button
+              variant="outline"
+              size={size}
+              aria-label={`Add ${p.name}`}
+              disabled={adding}
+              onClick={() => void addPresetSkill(client, p)}
+            >
+              Add
+            </Button>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

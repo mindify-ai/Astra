@@ -1,8 +1,10 @@
 import {
   type Access,
+  type AgentConnection,
   createMission,
   rolesFor,
   rosterOf,
+  type Seat,
   seat,
   slugify,
   titleFromGoal,
@@ -28,6 +30,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { missionAgentName, orderedMissions, roleName } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
+import { Check } from '../shared/check'
+import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
 import {
   DeciderLine,
@@ -53,12 +57,23 @@ const rowKey = () => `row-${++rows}`
 
 /**
  * The rows a hand-made team starts from. With Auto, one per connected agent in the role it is known for, as
- * before topologies. With a named shape, the seats a runner node would give it.
+ * before topologies. With a named shape, the seats a runner node would give it. With every seat on one agent
+ * (`only`), the seats that shape would get on it; Auto takes the shape the rules see in the prompt (`likely`).
  */
-const teamRows = (s: ReturnType<typeof useAstraState>, shape: Shape): TeamRow[] => {
-  const roster = rosterOf(s)
-  const team =
-    shape === 'auto'
+const teamRows = (
+  s: ReturnType<typeof useAstraState>,
+  shape: Shape,
+  only: AgentConnection | null,
+  likely: Seat[],
+): TeamRow[] => {
+  const roster = only ? [only] : rosterOf(s)
+  const team = only
+    ? shape === 'auto'
+      ? likely.length > 0
+        ? seatedTeam(s, likely)
+        : [{ agent: only, role: 'builder' as const }]
+      : seatedTeam(s, seat(rolesFor(shape, 40, 30, 40, 1), roster))
+    : shape === 'auto'
       ? defaultTeam(s, 'split')
       : seatedTeam(s, seat(rolesFor(shape, 40, 30, 40, roster.length), roster))
   return team.map((t) => ({
@@ -90,7 +105,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   const [workMode, setWorkMode] = useState<WorkMode>('build')
   const [branch, setBranch] = useState('')
   const decider = useDecider()
-  const preview = usePromptPreview(s, goal, shape)
+  const claude = useClaudeCodeTeam(s)
+  const only = claude.on ? claude.agent : null
+  const preview = usePromptPreview(s, goal, shape, only)
   const roster = rosterOf(s)
   // The team is Astra's to seat until you customise it; then it is yours, and stays as you left it.
   const [custom, setCustom] = useState(false)
@@ -103,8 +120,8 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   const connected = roster.map((a) => a.id).join(',')
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the connected agents or the shape change
   useEffect(() => {
-    if (custom && !edited) setTeamRows(teamRows(s, shape))
-  }, [connected, shape])
+    if (custom && !edited) setTeamRows(teamRows(s, shape, only, preview?.seats ?? []))
+  }, [connected, shape, only])
   const [options, setOptions] = useState(false)
   const [managing, setManaging] = useState(false)
   const repo = s.repositories[ui.repoId]
@@ -126,7 +143,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   })
 
   const customise = () => {
-    setTeamRows(teamRows(s, shape))
+    setTeamRows(teamRows(s, shape, only, preview?.seats ?? []))
     setEdited(false)
     setCustom(true)
   }
@@ -182,6 +199,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
             agentTypeId,
           }))
         : undefined,
+      onlyAgentId: !custom && only ? only.id : undefined,
       people: Object.entries(people).map(([personId, access]) => ({ personId, access })),
     })
     if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
@@ -259,7 +277,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
           ) : (
             <TopologyHint shape={shape} preview={preview} />
           )}
-          {shape === 'auto' && !custom ? <DeciderLine decider={decider} /> : null}
+          {shape === 'auto' && !custom ? <DeciderLine decider={decider} onlyAgent={only?.name} /> : null}
         </fieldset>
 
         <section className="flex flex-col gap-3" aria-label="Team">
@@ -356,8 +374,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line-subtle px-3 py-3">
               <div className="flex flex-[1_1_320px] flex-col gap-1">
                 <span>
-                  Astra picks the team from your {roster.length} connected{' '}
-                  {roster.length === 1 ? 'agent' : 'agents'}.
+                  {only
+                    ? `Every role runs on ${only.name}, whatever the shape.`
+                    : `Astra picks the team from your ${roster.length} connected ${roster.length === 1 ? 'agent' : 'agents'}.`}
                 </span>
                 {seats.length > 0 ? (
                   <Spec aria-label="Likely team">
@@ -371,6 +390,11 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
               </Button>
             </div>
           )}
+          {claude.agent && !custom ? (
+            <Check checked={claude.on} onChange={claude.setOn}>
+              Run every seat on {claude.agent.name}
+            </Check>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-6">

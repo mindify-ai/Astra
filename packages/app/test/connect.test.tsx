@@ -1,4 +1,4 @@
-import { demoSeed, MockAgentSecrets, MockClient, mcpSecretName, type Op } from '@astra/client'
+import { demoSeed, designSkills, MockAgentSecrets, MockClient, mcpSecretName, type Op } from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
@@ -115,6 +115,37 @@ describe('skills', () => {
     await user.click(within(section).getByRole('button', { name: 'Delete Release notes' }))
     await user.click(within(section).getByRole('button', { name: 'Delete Release notes' }))
     expect(Object.values(client.getState().skills).map((k) => k.name)).toEqual(['Commit style'])
+  })
+})
+
+describe('suggested design skills', () => {
+  it('adds one, then the rest, and drops each from the suggestions once added', async () => {
+    const client = newClient()
+    mount(client, { path: '/setup/agents?tab=skills' })
+    const user = userEvent.setup()
+    const suggested = await screen.findByRole('region', { name: 'Suggested design skills' })
+    await user.click(within(suggested).getByRole('button', { name: 'Add Accessibility pass' }))
+    expect(
+      Object.values(client.getState().skills).find((k) => k.name === 'Accessibility pass'),
+    ).toMatchObject({
+      enabled: true,
+    })
+    expect(within(suggested).queryByRole('button', { name: 'Add Accessibility pass' })).toBeNull()
+
+    await user.click(within(suggested).getByRole('button', { name: 'Add all design skills' }))
+    const names = Object.values(client.getState().skills).map((k) => k.name)
+    expect(names).toHaveLength(designSkills.length + 1)
+    expect(names.filter((n) => n === 'Accessibility pass')).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Suggested design skills' })).toBeNull()
+  })
+
+  it('are offered on a phone too', async () => {
+    const client = newClient()
+    mount(client, { platform: 'ios', path: '/agents' })
+    const user = userEvent.setup()
+    const suggested = await screen.findByRole('region', { name: 'Suggested design skills' })
+    await user.click(within(suggested).getByRole('button', { name: 'Add Frontend design' }))
+    expect(Object.values(client.getState().skills).some((k) => k.name === 'Frontend design')).toBe(true)
   })
 })
 

@@ -164,6 +164,8 @@ describe('starting a mission from a prompt', () => {
   afterEach(() => localStorage.clear())
 
   it('needs only a goal: Astra decides the shape and seats the team', async () => {
+    // A team from every connected agent, as before "Run every seat on Claude Code".
+    localStorage.setItem('astra.claudeCodeOnly', 'off')
     const { client, user } = mount('/missions/new')
     const goal = await screen.findByLabelText('Goal')
     await user.click(screen.getByRole('button', { name: '+ Done when' }))
@@ -221,6 +223,67 @@ describe('starting a mission from a prompt', () => {
     const mission = missionWith(client, 'Compare two ways to cache prices')
     expect(mission).toMatchObject({ topology: 'race', mode: 'race' })
     expect(teamOf(client, mission?.id).filter((ma) => ma.role === 'builder').length).toBeGreaterThan(1)
+  })
+})
+
+describe('every seat on Claude Code', () => {
+  afterEach(() => localStorage.clear())
+
+  it('is on by default with Claude Code connected: the preview and the mission are all Claude Code', async () => {
+    const { client, user } = mount('/missions/new')
+    await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
+    await user.click(screen.getByRole('radio', { name: /^Swarm/ }))
+    expect(screen.getByRole('checkbox', { name: 'Run every seat on Claude Code' })).toHaveProperty(
+      'checked',
+      true,
+    )
+    expect(screen.getByText(/Every role runs on Claude Code/)).toBeTruthy()
+    const likely = screen.getByLabelText('Likely team').textContent ?? ''
+    expect(likely).toContain('Claude Code')
+    expect(likely).not.toContain('Codex')
+    await user.click(screen.getByRole('button', { name: /start mission/i }))
+    await screen.findByRole('list', { name: 'Thread' })
+
+    const mission = missionWith(client, 'Add a rate limiter')
+    expect(mission?.topology).toBe('swarm')
+    const team = teamOf(client, mission?.id)
+    expect(team.length).toBeGreaterThan(2)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  it('leaves Auto to the rules, never to Jev', async () => {
+    const { client, user } = mount('/missions/new')
+    await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
+    expect(screen.queryByRole('button', { name: 'Use Jev on Astra Cloud' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /start mission/i }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const mission = missionWith(client, 'Fix the typo in the README title')
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'rules' })
+    expect(teamOf(client, mission?.id).every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  it('turned off, seats the team from every connected agent', async () => {
+    const { client, user } = mount('/missions/new')
+    await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
+    await user.click(screen.getByRole('radio', { name: /^Swarm/ }))
+    await user.click(screen.getByRole('checkbox', { name: 'Run every seat on Claude Code' }))
+    expect(screen.getByText(/Astra picks the team from your 4 connected agents/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /start mission/i }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const team = teamOf(client, missionWith(client, 'Add a rate limiter')?.id)
+    expect(new Set(team.map((ma) => ma.agentId)).size).toBeGreaterThan(1)
+  })
+
+  it('starts from the phone composer on Claude Code alone', async () => {
+    const { client, user } = mount('/', { platform: 'ios' })
+    await user.type(await screen.findByLabelText('Goal'), 'Compare two ways to cache prices')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'race')
+    expect(screen.getByText(/all on Claude Code/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Start →' }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const team = teamOf(client, missionWith(client, 'Compare two ways to cache prices')?.id)
+    expect(team.filter((ma) => ma.role === 'builder').length).toBeGreaterThan(1)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
   })
 })
 

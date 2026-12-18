@@ -165,6 +165,7 @@ describe('settings', () => {
       },
       browserIsolated: true,
       tools: { ...defaultTools, robotics: false },
+      claudeCodeOnly: false,
     })
     fireEvent.change(box, { target: { value: file } })
     await user.click(screen.getByRole('button', { name: 'Import' }))
@@ -176,9 +177,14 @@ describe('settings', () => {
         .checked,
     ).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Robotics' }) as HTMLInputElement).checked).toBe(false)
+    const claudeOnly = () =>
+      (screen.getByRole('checkbox', { name: 'Run every seat on Claude Code' }) as HTMLInputElement).checked
+    expect(claudeOnly()).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
     expect((screen.getByRole('checkbox', { name: 'Robotics' }) as HTMLInputElement).checked).toBe(true)
+    // The default follows the connection: the demo workspace has Claude Code connected.
+    expect(claudeOnly()).toBe(true)
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(document.documentElement.dataset.variant).toBe('frontier')
     expect(
@@ -193,6 +199,30 @@ describe('settings', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Copy preferences' }))
     expect(importPreferences(copy.mock.calls[0]?.[0] ?? '').theme).toBe('dark')
     expect(await screen.findByText('Preferences copied.')).toBeTruthy()
+  })
+})
+
+describe('agents', () => {
+  it('cannot seat everything on Claude Code until it is connected', async () => {
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'agent' && e.id === 'a-claude-code' ? { ...e, status: 'notConnected' as const } : e,
+      ),
+    }
+    render(
+      <AstraApp
+        client={new MockClient({ seed, latency: 0 })}
+        platform="mac"
+        history={{ memory: '/settings' }}
+      />,
+    )
+    const box = (await screen.findByRole('checkbox', {
+      name: 'Run every seat on Claude Code',
+    })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(box.disabled).toBe(true)
+    expect(screen.getByRole('link', { name: 'Connect Claude Code' })).toBeTruthy()
   })
 })
 

@@ -41,6 +41,7 @@ import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
 import { useNeedsYou } from '../screens/Home'
 import { checksStatus, resultsOf, useVerdict } from '../screens/Review'
+import { SuggestedSkills } from '../screens/Skills'
 import {
   agentOf,
   canApprove,
@@ -57,6 +58,7 @@ import {
   roleName,
   skills,
 } from '../select'
+import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { DecisionBanner, shapeLabel } from '../shared/decision'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { PlanCards } from '../shared/plans'
@@ -131,12 +133,14 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const [shape, setShape] = useState<Shape>('auto')
   const [workMode, setWorkMode] = useState<WorkMode>('build')
   const decider = useDecider()
+  const claude = useClaudeCodeTeam(s)
+  const only = claude.on ? claude.agent : null
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const me = s.people[s.me]
   // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
   const roster = rosterOf(s)
-  const preview = usePromptPreview(s, goal, shape)
+  const preview = usePromptPreview(s, goal, shape, only)
 
   const start = async () => {
     if (roster.length === 0) return
@@ -149,6 +153,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
       goal: goal.trim(),
       topology: shape,
       decide: decider.decide,
+      onlyAgentId: only?.id,
       workMode,
       repoId: repo.id,
       baseBranch: repo.defaultBranch,
@@ -227,6 +232,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
             <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
             <Spec>
               {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)}
+              {only ? ` · all on ${only.name}` : ''}
               {preview.spec ? ` · ${specSummary(preview.spec)}` : ''}
             </Spec>
           </p>
@@ -600,6 +606,7 @@ export function MobileAgents() {
           </ul>
         </section>
       ) : null}
+      <SuggestedSkills mobile />
       {serverList.length > 0 ? (
         <section aria-labelledby="m-mcp" className="flex flex-col gap-1">
           <Eyebrow as="h2" id="m-mcp">

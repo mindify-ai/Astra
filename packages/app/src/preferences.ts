@@ -60,6 +60,11 @@ export interface Preferences {
   browserIsolated: boolean
   /** Which optional tools are on (Settings, "Features"). */
   tools: ToolSet
+  /**
+   * Seat every role of a new mission on Claude Code (Settings, "Agents"). Null follows the default: on whenever
+   * Claude Code is connected.
+   */
+  claudeCodeOnly: boolean | null
 }
 
 export const defaultPreferences: Preferences = {
@@ -68,6 +73,7 @@ export const defaultPreferences: Preferences = {
   layout: defaultLayout,
   browserIsolated: false,
   tools: defaultTools,
+  claudeCodeOnly: null,
 }
 
 /** The format marker in an exported file, so an unrelated JSON file is refused. */
@@ -137,6 +143,13 @@ export function readTools(): ToolSet {
   }
 }
 
+export const parseClaudeCodeOnly = (v: unknown): boolean | null =>
+  v === true || v === 'on' ? true : v === false || v === 'off' ? false : null
+
+export function readClaudeCodeOnly(): boolean | null {
+  return parseClaudeCodeOnly(readStored('astra.claudeCodeOnly'))
+}
+
 /** The JSON Settings exports. */
 export function exportPreferences(p: Preferences): string {
   return JSON.stringify(
@@ -148,6 +161,7 @@ export function exportPreferences(p: Preferences): string {
       layout: p.layout,
       browserIsolated: p.browserIsolated,
       tools: p.tools,
+      claudeCodeOnly: p.claudeCodeOnly,
     },
     null,
     2,
@@ -171,6 +185,7 @@ export function importPreferences(text: string): Preferences {
     layout?: unknown
     browserIsolated?: unknown
     tools?: unknown
+    claudeCodeOnly?: unknown
   }
   if (typeof r.version !== 'number' || r.version > PREFERENCES_VERSION)
     throw new Error('This file comes from a newer version of Astra.')
@@ -182,6 +197,8 @@ export function importPreferences(text: string): Preferences {
     browserIsolated: r.browserIsolated === true,
     // Files exported before tools could be turned off have none: everything stays on.
     tools: parseTools(r.tools),
+    // Files exported before this preference have none: the default.
+    claudeCodeOnly: parseClaudeCodeOnly(r.claudeCodeOnly),
   }
 }
 

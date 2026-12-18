@@ -60,6 +60,7 @@ import {
   type Theme,
 } from '../preferences'
 import { Check } from '../shared/check'
+import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { PlanCards } from '../shared/plans'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { usageTone } from '../shell/UsageMeter'
@@ -586,6 +587,49 @@ function FeaturesSection({ mobile }: { mobile?: boolean }) {
   )
 }
 
+// ── Agents ─────────────────────────────────────────────────────────────────
+
+/** Which agents new missions seat: every role on Claude Code, or a team from every connected agent. */
+function AgentsSection({ mobile }: { mobile?: boolean }) {
+  const s = useAstraState()
+  const telemetry = useTelemetry()
+  const claude = useClaudeCodeTeam(s)
+  const size = mobile ? 'touch' : 'sm'
+  return (
+    <Section id="agents" title="Agents">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+        <Check
+          checked={claude.on}
+          disabled={!claude.agent}
+          touch={mobile}
+          onChange={(on) => {
+            claude.setOn(on)
+            telemetry.capture('setting_changed', { setting: 'claudeCodeOnly', value: on ? 'on' : 'off' })
+          }}
+        >
+          Run every seat on Claude Code
+        </Check>
+        {claude.agent ? (
+          <Status tone={claude.on ? 'success' : 'idle'}>{claude.on ? 'On' : 'Off'}</Status>
+        ) : (
+          <Status tone="idle">Not connected</Status>
+        )}
+      </div>
+      <p className="m-0 max-w-[640px] text-[13px] leading-5 text-ink-muted">
+        New missions put the planner, builder, tester and reviewer all on the Claude Code CLI. Astra's rules
+        still pick the shape. Turn it off to build teams from every connected agent. Kept on this device.
+      </p>
+      {claude.agent ? null : (
+        <div>
+          <Link to="/setup/agents" className={buttonClass('outline', size)}>
+            Connect Claude Code
+          </Link>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 // ── Appearance and workbench ───────────────────────────────────────────────
 
 const themes: { value: Theme; label: string }[] = [
@@ -1023,6 +1067,7 @@ const GROUPS: { label: string; sections: SectionLink[] }[] = [
     label: 'Features',
     sections: [
       { id: 'features', label: 'Features' },
+      { id: 'agents', label: 'Agents' },
       { id: 'remote', label: 'Remote access', remote: 'offer' },
       { id: 'computers', label: 'Your computers', remote: 'view' },
     ],
@@ -1095,6 +1140,7 @@ export function Settings() {
           <MembershipSection />
           <WorkspacesSection />
           <FeaturesSection />
+          <AgentsSection />
           {remote === 'view' ? <RemoteComputersSection /> : <RemoteAccessSection />}
           <AppearanceSection />
           <WorkbenchSection />
@@ -1128,6 +1174,7 @@ export function MobileSettings() {
       <WorkspacesSection mobile />
       <RemoteComputersSection />
       <FeaturesSection mobile />
+      <AgentsSection mobile />
       <AppearanceSection />
       <PrivacySection mobile />
       <AboutSection />

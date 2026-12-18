@@ -2,6 +2,7 @@
 // with a drawn glyph of its shape; the spec chips under the prompt; and the line that says who decides.
 
 import {
+  type AgentConnection,
   decideByRules,
   decisionFrom,
   decisionInput,
@@ -214,11 +215,16 @@ export interface PromptPreview {
 
 /**
  * What a prompt comes to, worked out as it is typed with the rules a runner node falls back to: the spec found
- * in it, the likely topology, and the team that topology would get from the connected agents. Null until there
- * is a goal.
+ * in it, the likely topology, and the team that topology would get from the connected agents (or from `only`,
+ * when every seat goes to one agent). Null until there is a goal.
  */
-export function usePromptPreview(s: State, prompt: string, shape: Shape): PromptPreview | null {
-  const roster = useMemo(() => rosterOf(s), [s])
+export function usePromptPreview(
+  s: State,
+  prompt: string,
+  shape: Shape,
+  only?: AgentConnection | null,
+): PromptPreview | null {
+  const roster = useMemo(() => (only ? [only] : rosterOf(s)), [s, only])
   return useMemo(() => {
     const { goal, spec } = parseMissionSpec(prompt)
     if (!goal.trim()) return null
@@ -312,9 +318,25 @@ export function useDecider(): {
   return { decide: offered && cloud ? 'jev' : 'rules', offered, cloud, setCloud }
 }
 
-/** Says who decides an Auto topology, and lets the person keep the prompt on this computer. */
-export function DeciderLine({ decider }: { decider: ReturnType<typeof useDecider> }) {
+/**
+ * Says who decides an Auto topology, and lets the person keep the prompt on this computer. With every seat on
+ * one agent the rules decide, on this computer.
+ */
+export function DeciderLine({
+  decider,
+  onlyAgent,
+}: {
+  decider: ReturnType<typeof useDecider>
+  /** The agent every seat goes to, when there is one. */
+  onlyAgent?: string | null
+}) {
   const link = 'cursor-pointer border-0 bg-transparent p-0 text-ink underline underline-offset-2'
+  if (onlyAgent)
+    return (
+      <p className="m-0 text-ink-muted">
+        Decided on this computer, by Astra's rules, while every seat runs on {onlyAgent}.
+      </p>
+    )
   if (!decider.offered)
     return <p className="m-0 text-ink-muted">Decided on this computer, by Astra's rules.</p>
   return decider.cloud ? (
