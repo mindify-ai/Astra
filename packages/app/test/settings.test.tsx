@@ -203,27 +203,54 @@ describe('settings', () => {
 })
 
 describe('agents', () => {
-  it('cannot seat everything on Claude Code until it is connected', async () => {
-    const seed = {
-      ...demoSeed,
-      entities: demoSeed.entities.map((e) =>
-        e.kind === 'agent' && e.id === 'a-claude-code' ? { ...e, status: 'notConnected' as const } : e,
-      ),
-    }
-    render(
-      <AstraApp
-        client={new MockClient({ seed, latency: 0 })}
-        platform="mac"
-        history={{ memory: '/settings' }}
-      />,
-    )
-    const box = (await screen.findByRole('checkbox', {
-      name: 'Run every seat on Claude Code',
-    })) as HTMLInputElement
-    expect(box.checked).toBe(false)
-    expect(box.disabled).toBe(true)
-    expect(screen.getByRole('link', { name: 'Connect Claude Code' })).toBeTruthy()
-  })
+  const claudeBox = async () =>
+    (await screen.findByRole('checkbox', { name: 'Run every seat on Claude Code' })) as HTMLInputElement
+
+  for (const platform of ['mac', 'ios'] as const) {
+    it(`cannot seat everything on Claude Code until it is connected (${platform})`, async () => {
+      const seed = {
+        ...demoSeed,
+        entities: demoSeed.entities.map((e) =>
+          e.kind === 'agent' && e.id === 'a-claude-code' ? { ...e, status: 'notConnected' as const } : e,
+        ),
+      }
+      // Even a stored "on" waits for the connection.
+      localStorage.setItem('astra.claudeCodeOnly', 'on')
+      render(
+        <AstraApp
+          client={new MockClient({ seed, latency: 0 })}
+          platform={platform}
+          history={{ memory: '/settings' }}
+        />,
+      )
+      const box = await claudeBox()
+      expect(box.checked).toBe(false)
+      expect(box.disabled).toBe(true)
+      const section = screen.getByRole('region', { name: 'Agents' })
+      expect(within(section).getByText(/not connected/i)).toBeTruthy()
+      expect(within(section).getByRole('link', { name: 'Connect Claude Code' }).getAttribute('href')).toBe(
+        '/setup/agents',
+      )
+    })
+
+    it(`is on with Claude Code connected, and turns off for this device (${platform})`, async () => {
+      mount('/settings', {}, platform)
+      const user = userEvent.setup()
+      const box = await claudeBox()
+      expect(box.checked).toBe(true)
+      expect(box.disabled).toBe(false)
+      const section = screen.getByRole('region', { name: 'Agents' })
+      expect(within(section).queryByRole('link', { name: 'Connect Claude Code' })).toBeNull()
+
+      await user.click(box)
+      expect(box.checked).toBe(false)
+      expect(within(section).getByText(/^off$/i)).toBeTruthy()
+      expect(localStorage.getItem('astra.claudeCodeOnly')).toBe('off')
+      await user.click(box)
+      expect(box.checked).toBe(true)
+      expect(localStorage.getItem('astra.claudeCodeOnly')).toBe('on')
+    })
+  }
 })
 
 describe('features', () => {

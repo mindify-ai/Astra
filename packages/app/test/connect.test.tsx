@@ -1,4 +1,12 @@
-import { demoSeed, designSkills, MockAgentSecrets, MockClient, mcpSecretName, type Op } from '@astra/client'
+import {
+  demoSeed,
+  designSkills,
+  MockAgentSecrets,
+  MockClient,
+  mcpSecretName,
+  type Op,
+  saveSkill,
+} from '@astra/client'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
@@ -139,14 +147,47 @@ describe('suggested design skills', () => {
     expect(screen.queryByRole('region', { name: 'Suggested design skills' })).toBeNull()
   })
 
-  it('are offered on a phone too', async () => {
+  it('are offered on a phone too, one at a time or all at once', async () => {
     const client = newClient()
     mount(client, { platform: 'ios', path: '/agents' })
     const user = userEvent.setup()
     const suggested = await screen.findByRole('region', { name: 'Suggested design skills' })
     await user.click(within(suggested).getByRole('button', { name: 'Add Frontend design' }))
     expect(Object.values(client.getState().skills).some((k) => k.name === 'Frontend design')).toBe(true)
+    expect(within(suggested).queryByRole('button', { name: 'Add Frontend design' })).toBeNull()
+
+    await user.click(within(suggested).getByRole('button', { name: 'Add all design skills' }))
+    const names = Object.values(client.getState().skills).map((k) => k.name)
+    for (const p of designSkills) expect(names.filter((n) => n === p.name)).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Suggested design skills' })).toBeNull()
   })
+
+  for (const platform of ['mac', 'ios'] as const) {
+    it(`leave a skill written by hand with the same name as it is (${platform})`, async () => {
+      const client = newClient()
+      const mine = await saveSkill(client, {
+        name: 'accessibility pass',
+        description: 'Our own checklist.',
+        instructions: 'Follow the team accessibility checklist.',
+      })
+      mount(client, { platform, path: platform === 'ios' ? '/agents' : '/setup/agents?tab=skills' })
+      const user = userEvent.setup()
+      const suggested = await screen.findByRole('region', { name: 'Suggested design skills' })
+      expect(within(suggested).queryByRole('button', { name: 'Add Accessibility pass' })).toBeNull()
+      expect(within(suggested).getAllByRole('button', { name: /^Add (?!all)/ })).toHaveLength(
+        designSkills.length - 1,
+      )
+
+      await user.click(within(suggested).getByRole('button', { name: 'Add all design skills' }))
+      const skills = Object.values(client.getState().skills)
+      expect(skills.filter((k) => k.name.toLowerCase() === 'accessibility pass')).toEqual([
+        expect.objectContaining({ id: mine, instructions: 'Follow the team accessibility checklist.' }),
+      ])
+      for (const p of designSkills)
+        expect(skills.some((k) => k.name.toLowerCase() === p.name.toLowerCase())).toBe(true)
+      expect(screen.queryByRole('region', { name: 'Suggested design skills' })).toBeNull()
+    })
+  }
 })
 
 describe('MCP servers', () => {

@@ -7,7 +7,7 @@ import {
   type MissionAgent,
   MockClient,
 } from '@astra/client'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
@@ -281,10 +281,106 @@ describe('every seat on Claude Code', () => {
     expect(screen.getByText(/all on Claude Code/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Start →' }))
     await screen.findByRole('list', { name: 'Thread' })
-    const team = teamOf(client, missionWith(client, 'Compare two ways to cache prices')?.id)
+    const mission = missionWith(client, 'Compare two ways to cache prices')
+    // A named shape is the person's choice, kept as they made it.
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'person', topology: 'race' })
+    const team = teamOf(client, mission?.id)
     expect(team.filter((ma) => ma.role === 'builder').length).toBeGreaterThan(1)
     expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
   })
+
+  it('starts an Auto mission from the new mission screen on a phone, decided by the rules', async () => {
+    const { client, user } = mount('/missions/new', { platform: 'ios' })
+    await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
+    expect(screen.getByRole('checkbox', { name: 'Run every seat on Claude Code' })).toHaveProperty(
+      'checked',
+      true,
+    )
+    expect(screen.getByText(/Every role runs on Claude Code/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /start mission/i }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const mission = missionWith(client, 'Fix the typo in the README title')
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'rules' })
+    const team = teamOf(client, mission?.id)
+    expect(team.length).toBeGreaterThan(0)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  it('turned off on a phone, the new mission screen seats every connected agent', async () => {
+    const { client, user } = mount('/missions/new', { platform: 'ios' })
+    await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
+    await user.click(screen.getByRole('radio', { name: /^Swarm/ }))
+    await user.click(screen.getByRole('checkbox', { name: 'Run every seat on Claude Code' }))
+    expect(localStorage.getItem('astra.claudeCodeOnly')).toBe('off')
+    expect(screen.getByText(/Astra picks the team from your 4 connected agents/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /start mission/i }))
+    await screen.findByRole('list', { name: 'Thread' })
+    await waitFor(() => {
+      const team = teamOf(client, missionWith(client, 'Add a rate limiter')?.id)
+      expect(new Set(team.map((ma) => ma.agentId)).size).toBeGreaterThan(1)
+    })
+  })
+
+  it('starts an Auto mission from the home composer on Claude Code alone, decided by the rules', async () => {
+    const { client, user } = mount('/')
+    await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
+    expect(screen.getByText(/seats? on Claude Code/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Start mission →' }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const mission = missionWith(client, 'Fix the typo in the README title')
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'rules' })
+    const team = teamOf(client, mission?.id)
+    expect(team.length).toBeGreaterThan(0)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  it('keeps a shape named on the home composer as the person chose it', async () => {
+    const { client, user } = mount('/')
+    await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'swarm')
+    await user.click(screen.getByRole('button', { name: 'Start mission →' }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const mission = missionWith(client, 'Add a rate limiter')
+    expect(mission?.topology).toBe('swarm')
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'person', topology: 'swarm' })
+    const team = teamOf(client, mission?.id)
+    expect(team.length).toBeGreaterThan(2)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  it('starts an Auto mission from the phone composer on Claude Code alone, decided by the rules', async () => {
+    const { client, user } = mount('/', { platform: 'ios' })
+    await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
+    expect(screen.getByText(/all on Claude Code/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Start →' }))
+    await screen.findByRole('list', { name: 'Thread' })
+    const mission = missionWith(client, 'Fix the typo in the README title')
+    expect(mission?.decision).toMatchObject({ state: 'decided', source: 'rules' })
+    const team = teamOf(client, mission?.id)
+    expect(team.length).toBeGreaterThan(0)
+    expect(team.every((ma) => ma.agentId === 'a-claude-code')).toBe(true)
+  })
+
+  for (const platform of ['mac', 'ios'] as const) {
+    it(`turned off, the home composer seats every connected agent (${platform})`, async () => {
+      localStorage.setItem('astra.claudeCodeOnly', 'off')
+      const { client, user } = mount('/', { platform })
+      await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
+      await user.selectOptions(
+        screen.getByRole('combobox', { name: 'How the agents are organised' }),
+        'swarm',
+      )
+      expect(screen.queryByText(/on Claude Code/)).toBeNull()
+      await user.click(
+        screen.getByRole('button', { name: platform === 'ios' ? 'Start →' : 'Start mission →' }),
+      )
+      await screen.findByRole('list', { name: 'Thread' })
+      await waitFor(() => {
+        const team = teamOf(client, missionWith(client, 'Add a rate limiter')?.id)
+        expect(new Set(team.map((ma) => ma.agentId)).size).toBeGreaterThan(1)
+      })
+    })
+  }
 })
 
 describe('a decision that waits for a person', () => {
