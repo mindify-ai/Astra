@@ -119,6 +119,8 @@ describe('starting a mission', () => {
     const client = mount('/missions/new')
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText('Goal'), 'Sketch how to shard the queue.')
+    // What the agents may do sits with the other options, out of the way until wanted.
+    await user.click(screen.getByRole('button', { name: /Options/ }))
     await user.click(screen.getByRole('radio', { name: /Plan only/ }))
     expect(screen.getByText(/Agents only read the code and answer/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /Start mission/ }))

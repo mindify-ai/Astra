@@ -117,6 +117,66 @@ pub fn speaks_acp(command: &str, args: &[String]) -> bool {
         || args.any(|a| a == "--acp" || a == "--experimental-acp")
 }
 
+/// Vendor CLIs that open a full-screen terminal app when run as a bare command, with the ACP server Astra runs
+/// in their place. An agent has no terminal, so `codex` on its own fails with "stdin is not a terminal".
+pub const TERMINAL_APPS: &[(&str, &str, &[&str])] = &[
+    ("codex", "codex-acp", &[]),
+    ("claude", "claude-agent-acp", &[]),
+    ("gemini", "gemini", &["--experimental-acp"]),
+];
+
+/// The program name of `command`, lower case, without its folder or a Windows extension.
+fn program_name(command: &str) -> String {
+    let name = command
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    for ext in [".exe", ".cmd", ".bat"] {
+        if let Some(stem) = name.strip_suffix(ext) {
+            return stem.to_string();
+        }
+    }
+    name
+}
+
+/// The ACP server to run for `command args` when it is a vendor's terminal app started bare (`codex`,
+/// `claude`, `gemini`): `codex-acp`, `claude-agent-acp`, `gemini --experimental-acp`. `None` for anything else,
+/// including a terminal app given arguments, which may be a one-shot mode (`codex exec`).
+pub fn acp_server_for(command: &str, args: &[String]) -> Option<(String, Vec<String>)> {
+    if args.iter().any(|a| !a.trim().is_empty()) {
+        return None;
+    }
+    let name = program_name(command);
+    let (_, server, server_args) = TERMINAL_APPS.iter().find(|(app, _, _)| *app == name)?;
+    // `gemini` is its own ACP server: keep the path it was set up with.
+    let server = if *server == name {
+        command.trim().to_string()
+    } else {
+        (*server).to_string()
+    };
+    Some((server, server_args.iter().map(|a| a.to_string()).collect()))
+}
+
+/// What to tell a person when an agent stopped because it wanted a terminal, judged from the last lines it
+/// wrote to stderr ("stdin is not a terminal", Ink's "Raw mode is not supported"). `None` otherwise.
+pub fn terminal_hint(stderr: &[&str]) -> Option<String> {
+    let wants_terminal = stderr.iter().any(|l| {
+        let l = l.to_lowercase();
+        l.contains("not a terminal")
+            || l.contains("not a tty")
+            || l.contains("raw mode is not supported")
+    });
+    wants_terminal.then(|| {
+        "This agent's command opens an interactive terminal app, and agents run without a terminal. \
+         In Connect, set its command to the agent's ACP server: codex-acp for Codex, claude-agent-acp for \
+         Claude Code, gemini --experimental-acp for Gemini CLI (Astra runs the first two with npx when they \
+         aren't installed)."
+            .to_string()
+    })
+}
+
 /// A child in its own process group; the whole group is killed when this is dropped.
 #[derive(Debug)]
 pub struct Supervised {
@@ -310,5 +370,43 @@ mod resolve_tests {
         assert!(!speaks_acp("opencode", &args(&["run"])));
         assert!(!speaks_acp("python", &args(&["agent.py", "acp"])));
         assert!(!speaks_acp("my-agent", &[]));
+    }
+
+    #[test]
+    fn terminal_apps_started_bare_run_their_acp_server() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let server = |c: &str, a: &[&str]| acp_server_for(c, &args(a));
+        assert_eq!(server("codex", &[]), Some(("codex-acp".into(), vec![])));
+        assert_eq!(
+            server("/opt/homebrew/bin/codex", &[" "]),
+            Some(("codex-acp".into(), vec![]))
+        );
+        assert_eq!(
+            server("C:\\Tools\\Claude.exe", &[]),
+            Some(("claude-agent-acp".into(), vec![]))
+        );
+        assert_eq!(
+            server("/usr/local/bin/gemini", &[]),
+            Some((
+                "/usr/local/bin/gemini".into(),
+                vec!["--experimental-acp".to_string()]
+            ))
+        );
+        // Given arguments, it may be a one-shot mode: left as it is.
+        assert_eq!(server("codex", &["exec"]), None);
+        assert_eq!(server("codex-acp", &[]), None);
+        assert_eq!(server("my-agent", &[]), None);
+    }
+
+    #[test]
+    fn an_agent_that_wanted_a_terminal_is_told_what_to_set() {
+        let hint = terminal_hint(&["Error: stdin is not a terminal"]).unwrap();
+        assert!(hint.contains("codex-acp"), "{hint}");
+        assert!(
+            terminal_hint(&["ERROR Raw mode is not supported on the current process.stdin"])
+                .is_some()
+        );
+        assert!(terminal_hint(&["Error: not signed in"]).is_none());
+        assert!(terminal_hint(&[]).is_none());
     }
 }

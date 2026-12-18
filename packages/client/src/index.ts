@@ -6,6 +6,7 @@ export { fromBase64, toBase64 } from './base64'
 export * from './billing'
 export * from './commandLine'
 export * from './credit'
+export * from './decision'
 export {
   type FileEntry,
   type FilesHost,
@@ -46,6 +47,7 @@ export * from './remoteAccess'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export * from './skills'
+export * from './spec'
 export {
   ASTRAD_SOURCE,
   astradInstallCommand,

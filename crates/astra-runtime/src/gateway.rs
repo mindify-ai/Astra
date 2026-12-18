@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use astra_protocol::{DecisionAnswer, DecisionInput};
 use serde_json::{Value, json};
 
 /// Astra Agent: nobody is signed in to a sync server.
@@ -28,6 +29,44 @@ pub const AGENT_TIMEOUT: &str = "Astra Agent took too long to answer.";
 /// Astra Agent: the relay or the agent could not be reached.
 pub const AGENT_UNREACHABLE: &str = "Could not reach Astra Agent. Check your connection.";
 
+/// Topology decisions: the relay does not ask a decision model, or this person may not use it.
+pub const DECISION_NOT_OFFERED: &str = "the decision model is not offered here";
+/// Topology decisions: the relay or the decision model could not be reached, or gave no decision.
+pub const DECISION_UNREACHABLE: &str = "the decision model could not be reached";
+/// The longest goal sent for a decision, in bytes (the relay's limit).
+pub const DECISION_GOAL_BYTES: usize = 16 * 1024;
+/// The most checks, and the most constraints, sent for a decision, and the longest of them in bytes.
+pub const DECISION_ITEMS: usize = 24;
+pub const DECISION_ITEM_BYTES: usize = 600;
+
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn cut(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// `input` within what the relay accepts: a long prompt is cut rather than refused.
+pub fn bounded(input: &DecisionInput) -> DecisionInput {
+    let items = |list: &[String]| {
+        list.iter()
+            .take(DECISION_ITEMS)
+            .map(|i| cut(i, DECISION_ITEM_BYTES).to_string())
+            .collect()
+    };
+    DecisionInput {
+        goal: cut(&input.goal, DECISION_GOAL_BYTES).to_string(),
+        done_when: items(&input.done_when),
+        constraints: items(&input.constraints),
+        agents: input.agents,
+    }
+}
+
 /// The relay's Astra Agent, as the runtime sees it.
 #[async_trait::async_trait]
 pub trait LlmGateway: Send + Sync {
@@ -40,6 +79,11 @@ pub trait LlmGateway: Send + Sync {
     async fn agent_check(&self) -> Result<(), String> {
         Err(AGENT_NOT_OFFERED.into())
     }
+    /// Asks the relay's decision model how a mission's agents should be organised. Err is a short reason for the
+    /// log: the runner then decides by its own rules, so nobody is shown it.
+    async fn decide(&self, _input: &DecisionInput) -> Result<DecisionAnswer, String> {
+        Err(DECISION_NOT_OFFERED.into())
+    }
 }
 
 /// The relay session of this node right now: its HTTP base (no trailing slash) and the session token, or
@@ -48,6 +92,8 @@ pub type RelaySession = Arc<dyn Fn() -> Option<(String, String)> + Send + Sync>;
 
 /// How long the relay may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a topology decision may take: a little longer than the relay gives the decision model.
+const DECISION_TIMEOUT: Duration = Duration::from_secs(18);
 /// How long one Astra Agent run may take: a little longer than the relay gives it.
 const AGENT_RUN_TIMEOUT: Duration = Duration::from_secs(16 * 60);
 
@@ -58,6 +104,8 @@ pub struct RelayGateway {
     http: Option<reqwest::Client>,
     /// For Astra Agent runs, which take minutes.
     run_http: Option<reqwest::Client>,
+    /// For topology decisions.
+    decide_http: Option<reqwest::Client>,
 }
 
 impl RelayGateway {
@@ -76,6 +124,7 @@ impl RelayGateway {
             session,
             http: client(TIMEOUT),
             run_http: client(AGENT_RUN_TIMEOUT),
+            decide_http: client(DECISION_TIMEOUT),
         }
     }
 
@@ -145,6 +194,47 @@ impl LlmGateway for RelayGateway {
             return Err(agent_refusal(status, &body));
         }
         Ok(body)
+    }
+
+    async fn decide(&self, input: &DecisionInput) -> Result<DecisionAnswer, String> {
+        let (base, session) = self
+            .agent_parts()
+            .map_err(|_| DECISION_NOT_OFFERED.to_string())?;
+        let http = self
+            .decide_http
+            .as_ref()
+            .ok_or_else(|| DECISION_UNREACHABLE.to_string())?;
+        let response = http
+            .post(format!("{base}/v1/decisions"))
+            .bearer_auth(session)
+            .json(&bounded(input))
+            .send()
+            .await
+            .map_err(|_| DECISION_UNREACHABLE.to_string())?;
+        match response.status().as_u16() {
+            200 => {}
+            // `404`: a relay from before topology decisions.
+            401 | 403 | 404 | 503 => return Err(DECISION_NOT_OFFERED.into()),
+            status => return Err(format!("{DECISION_UNREACHABLE} (HTTP {status})")),
+        }
+        // Typed: an answer that is not one of the five topologies, or lacks a field, is no answer.
+        let answer: DecisionAnswer = response
+            .json()
+            .await
+            .map_err(|_| DECISION_UNREACHABLE.to_string())?;
+        let whole = answer.probabilities.iter().all(|o| o.p <= 100)
+            && [
+                answer.confidence,
+                answer.size,
+                answer.risk,
+                answer.needs_tests,
+            ]
+            .iter()
+            .all(|n| *n <= 100);
+        if !whole {
+            return Err(DECISION_UNREACHABLE.into());
+        }
+        Ok(answer)
     }
 
     async fn agent_check(&self) -> Result<(), String> {
@@ -304,5 +394,99 @@ mod tests {
             gateway(&server.uri()).agent_check().await.unwrap_err(),
             AGENT_UNREACHABLE
         );
+    }
+
+    #[tokio::test]
+    async fn a_decision_sends_the_prompt_and_reads_a_typed_answer() {
+        let answer = json!({
+            "topology": "loop", "confidence": 44,
+            "probabilities": [{"topology": "loop", "p": 46}, {"topology": "pipeline", "p": 54}],
+            "size": 20, "risk": 75, "needsTests": 60, "model": "jev-test"
+        });
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/decisions"))
+            .and(header("authorization", "Bearer session-1"))
+            .and(body_json(json!({
+                "goal": "Harden password reset", "doneWhen": ["Expired tokens are refused"],
+                "constraints": [], "agents": 2
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let input = DecisionInput {
+            goal: "Harden password reset".into(),
+            done_when: vec!["Expired tokens are refused".into()],
+            constraints: vec![],
+            agents: 2,
+        };
+        let got = gateway(&server.uri()).decide(&input).await.expect("answer");
+        assert_eq!(got.topology, astra_protocol::Topology::Loop);
+        assert_eq!(got.confidence, 44);
+        assert_eq!(got.model.as_deref(), Some("jev-test"));
+    }
+
+    #[tokio::test]
+    async fn a_decision_that_cannot_be_had_is_an_error_never_a_guess() {
+        for (status, body, offered) in [
+            (401, json!({"error": "unauthorized"}), false),
+            (403, json!({"error": "proRequired"}), false),
+            (503, json!({"error": "notConfigured"}), false),
+            (404, json!({}), false),
+            (429, json!({"error": "dailyLimit"}), true),
+            (502, json!({"error": "badReply"}), true),
+            // Not one of the five topologies.
+            (
+                200,
+                json!({"topology": "mesh", "confidence": 90, "probabilities": [],
+                "size": 1, "risk": 1, "needsTests": 1, "model": null}),
+                true,
+            ),
+            // A field is missing.
+            (200, json!({"topology": "solo"}), true),
+            // Not whole percent.
+            (
+                200,
+                json!({"topology": "solo", "confidence": 190, "probabilities": [],
+                "size": 1, "risk": 1, "needsTests": 1, "model": null}),
+                true,
+            ),
+        ] {
+            let server = relay(
+                "POST",
+                "/v1/decisions",
+                ResponseTemplate::new(status).set_body_json(body.clone()),
+            )
+            .await;
+            let e = gateway(&server.uri())
+                .decide(&DecisionInput::default())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                e.starts_with(DECISION_UNREACHABLE),
+                offered,
+                "HTTP {status} {body}: {e}"
+            );
+        }
+        let none = RelayGateway::new(Arc::new(|| None));
+        assert_eq!(
+            none.decide(&DecisionInput::default()).await.unwrap_err(),
+            DECISION_NOT_OFFERED
+        );
+    }
+
+    #[test]
+    fn a_long_prompt_is_cut_on_a_character_boundary() {
+        let input = DecisionInput {
+            goal: "é".repeat(DECISION_GOAL_BYTES),
+            done_when: vec!["x".repeat(DECISION_ITEM_BYTES + 5); DECISION_ITEMS + 3],
+            constraints: vec![],
+            agents: 1,
+        };
+        let b = bounded(&input);
+        assert!(b.goal.len() <= DECISION_GOAL_BYTES && b.goal.chars().all(|c| c == 'é'));
+        assert_eq!(b.done_when.len(), DECISION_ITEMS);
+        assert!(b.done_when.iter().all(|i| i.len() == DECISION_ITEM_BYTES));
     }
 }

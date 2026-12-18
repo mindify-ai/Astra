@@ -1,23 +1,28 @@
+import { decisionByPerson, decisionInput, modeOf, pendingDecision } from './decision'
 import { ulid } from './hlc'
 import { DEFAULT_NODE, defaultRunner, nodeForAgent } from './nodes'
+import { parseMissionSpec } from './spec'
 import type { AstraClient, CommandOutcome } from './store'
 import type {
   Access,
   AgentConnection,
   AgentType,
   Command,
+  Decision,
   Entity,
   Id,
   McpServer,
   McpTransport,
   MissionAgent,
   MissionMode,
+  MissionSpec,
   Op,
   OpBody,
   Repository,
   Role,
   Skill,
   State,
+  Topology,
   WorkMode,
 } from './types'
 import { missionWorkMode, workModeOf } from './workMode'
@@ -68,23 +73,88 @@ export function uniqueBranch(state: State, repoId: Id, wanted: string): string {
 }
 
 export interface MissionDraft {
+  /**
+   * What to do. With `topology`, this is the prompt as typed: its "Done when" and "Constraints" sections become
+   * the mission's spec (see `parseMissionSpec`) unless `spec` is given.
+   */
   goal: string
   title?: string
-  mode: MissionMode
+  /**
+   * How the agents are organised. `auto` leaves it to the runner node, which decides when the mission starts;
+   * a topology names it. Without it the draft is one from before topologies: `mode` and `agents` say everything.
+   */
+  topology?: Topology | 'auto'
+  /**
+   * Who decides an `auto` topology: `jev` asks the decision model through the relay (the prompt leaves this
+   * computer), `rules` keeps it on the runner node. Default `rules`.
+   */
+  decide?: 'jev' | 'rules'
+  /** The spec, when the caller parsed it already. */
+  spec?: MissionSpec | null
+  /** Split or race. Not needed with `topology`. */
+  mode?: MissionMode
   repoId: Id
   baseBranch: string
   branch?: string
-  agents: { agentId: Id; role: Role; enabled: boolean; agentTypeId?: Id | null; workMode?: WorkMode }[]
+  /** The team. Leave it out (or empty) with `topology` and the runner node seats one from its connected agents. */
+  agents?: { agentId: Id; role: Role; enabled: boolean; agentTypeId?: Id | null; workMode?: WorkMode }[]
   /** Every agent's work mode, unless an agent names its own (default build). */
   workMode?: WorkMode
   people?: { personId: Id; access: Access }[]
   nodeId?: Id
 }
 
-/** Short title from a goal: first sentence, without a trailing period. */
+/**
+ * Connected agents that can take a role, in id order: who a runner node seats a team from. An agent whose
+ * adapter no longer exists (a stored row from an earlier version) can take none.
+ */
+export function rosterOf(state: Pick<State, 'agents'>, nodeId?: Id | null): AgentConnection[] {
+  return Object.values(state.agents)
+    .filter(
+      (a) =>
+        a.adapter &&
+        (a.adapter.type as string) !== 'opencode' &&
+        a.status === 'connected' &&
+        (!nodeId || !a.nodeId || a.nodeId === nodeId),
+    )
+    .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/**
+ * What a draft says about the topology, as it is put on the mission. An `auto` draft with no team is left for
+ * the node (`pending`). An `auto` draft that names its team has had its shape set by hand: the team runs in
+ * turn, as it did before topologies (solo for one agent, else a pipeline).
+ */
+function draftDecision(
+  draft: MissionDraft,
+  goal: string,
+  spec: MissionSpec | null,
+  roster: number,
+  me: Id,
+): { topology: Topology | null; decision: Decision | null; mode: MissionMode } {
+  if (!draft.topology) return { topology: null, decision: null, mode: draft.mode ?? 'split' }
+  const enabled = (draft.agents ?? []).filter((a) => a.enabled).length
+  if (draft.topology === 'auto' && enabled === 0) {
+    return { topology: null, decision: pendingDecision(draft.decide ?? 'rules'), mode: 'split' }
+  }
+  const topology = draft.topology === 'auto' ? (enabled <= 1 ? 'solo' : 'pipeline') : draft.topology
+  const decision = decisionByPerson(
+    topology,
+    null,
+    decisionInput(goal, spec, roster),
+    me,
+    new Date().toISOString(),
+  )
+  return { topology, decision, mode: modeOf(topology) }
+}
+
+/** Short title from a goal: the first sentence of its first line, without the punctuation that ends it. */
 export function titleFromGoal(goal: string): string {
-  const first = goal.trim().split(/(?<=[.!?])\s/)[0] ?? goal
-  return first.replace(/[.!?]+$/, '').slice(0, 80) || 'New mission'
+  const line = goal.trim().split('\n')[0] ?? goal
+  const first = line.split(/(?<=[.!?])\s/)[0] ?? line
+  let end = first.length
+  while (end > 0 && '.!?:'.includes(first.charAt(end - 1))) end -= 1
+  return first.slice(0, end).trim().slice(0, 80) || 'New mission'
 }
 
 /** Puts the mission, its agents and memberships, then asks the node to start it. Returns the mission id. */
@@ -92,12 +162,19 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
   const state = client.getState()
   const number = Math.max(0, ...Object.values(state.missions).map((m) => m.number)) + 1
   const id = `m-${String(number).padStart(3, '0')}-${ulid().slice(-6).toLowerCase()}`
-  const title = draft.title ?? titleFromGoal(draft.goal)
+  // A draft from before topologies is taken as written; a new one may carry its spec in the prompt.
+  const parsed = draft.topology ? parseMissionSpec(draft.goal) : { goal: draft.goal, spec: null }
+  const goal = parsed.goal || draft.goal
+  const spec = draft.spec === undefined ? parsed.spec : draft.spec
+  const title = draft.title ?? titleFromGoal(goal)
   const branch = draft.branch?.trim() || uniqueBranch(state, draft.repoId, `astra/${slugify(title)}`)
+  const agents = draft.agents ?? []
   // A mission runs on one runner node: the one its first enabled agent runs on, unless the draft names one.
-  const lead = draft.agents.find((a) => a.enabled) ?? draft.agents[0]
-  const nodeId =
-    draft.nodeId ?? nodeForAgent(state, lead ? state.agents[lead.agentId] : undefined, client.nodeId)
+  // With no team, that is the node of the first connected agent, which then seats the team.
+  const lead = agents.find((a) => a.enabled) ?? agents[0]
+  const leadAgent = lead ? state.agents[lead.agentId] : rosterOf(state)[0]
+  const nodeId = draft.nodeId ?? nodeForAgent(state, leadAgent, client.nodeId)
+  const shape = draftDecision(draft, goal, spec, rosterOf(state, nodeId).length, state.me)
   const words = title.split(/\s+/)
   const entities: Entity[] = [
     {
@@ -106,8 +183,8 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
       number,
       title,
       shortName: words.slice(-2).join(' ').toUpperCase(),
-      goal: draft.goal,
-      mode: draft.mode,
+      goal,
+      mode: shape.mode,
       repoId: draft.repoId,
       baseBranch: draft.baseBranch,
       branch,
@@ -118,8 +195,12 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
       stats: null,
       createdAt: new Date().toISOString(),
       archivedAt: null,
+      topology: shape.topology,
+      decision: shape.decision,
+      spec,
+      workMode: draft.workMode ?? 'build',
     },
-    ...draft.agents.map(
+    ...agents.map(
       (a, i): MissionAgent => ({
         kind: 'missionAgent',
         id: `${id}-ma-${i}`,
@@ -281,6 +362,23 @@ export async function setWorkMode(
   const sent = await client.submit(ops)
   const outcomes = await Promise.all(sent.map((op) => outcomeOf(client, [op])))
   return outcomes.find((o) => o && !o.ok) ?? outcomes[outcomes.length - 1] ?? null
+}
+
+/**
+ * Names the topology of a mission whose decision waits for a person (`decision.state: review`). The node seats
+ * the team and starts the mission.
+ */
+export async function setTopology(
+  client: AstraClient,
+  missionId: Id,
+  topology: Topology,
+): Promise<CommandOutcome | null> {
+  const state = client.getState()
+  if (!state.missions[missionId]) return null
+  const ops = await client.submit([
+    command(nodeForMission(state, missionId), { type: 'setTopology', missionId, topology }),
+  ])
+  return outcomeOf(client, ops)
 }
 
 /** Puts a new agent on a mission in `role`, then asks the node to start it if the mission is under way. */

@@ -161,3 +161,27 @@ resource "google_secret_manager_secret_version" "viorant_run_key" {
   secret      = google_secret_manager_secret.viorant_run_key[0].id
   secret_data = var.viorant_run_key
 }
+
+# Topology decisions on Astra Cloud, only when Astra's own TypeSafe key is given: the relay asks the decision
+# model (its address is fixed in the relay's code) how to organise a mission, for Astra Members and their trial.
+locals {
+  decisions = nonsensitive(var.typesafe_api_key != "")
+}
+
+resource "google_secret_manager_secret" "typesafe_api_key" {
+  count     = local.decisions ? 1 : 0
+  secret_id = "${var.name}-typesafe-api-key"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+resource "google_secret_manager_secret_version" "typesafe_api_key" {
+  count       = local.decisions ? 1 : 0
+  secret      = google_secret_manager_secret.typesafe_api_key[0].id
+  secret_data = var.typesafe_api_key
+}

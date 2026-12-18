@@ -8,8 +8,9 @@
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
 Connect coding agents from any vendor or harness (Claude Code, Codex, Gemini CLI, LangGraph, Astra Agent on Astra
-Cloud, or your own command) to a repository. Give them one goal, split the work or race them, steer
-them with your team, approve what they run, and merge the result.
+Cloud, or your own command) to a repository. Give them one goal: Astra decides how to organise them
+(solo, pipeline, swarm, race or review loop) and picks the team. Steer them with your team, approve what they run,
+and merge the result.
 
 ![A mission in Astra: Claude Code plans, Codex builds, LangGraph tests and Gemini CLI reviews, while a teammate steers and a command waits for approval](docs/images/astra-mission.png)
 

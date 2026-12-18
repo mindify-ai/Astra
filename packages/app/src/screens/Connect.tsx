@@ -1,6 +1,7 @@
 import {
   type Adapter,
   type AgentConnection,
+  acpServerFor,
   agentSecretEnvVar,
   type CommandOutcome,
   type CommandPolicy,
@@ -197,6 +198,10 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const using = useMemo(() => missionsUsingAgent(state, agent.id).length, [state, agent.id])
   const canDisconnect = agent.status === 'connected' || agent.status === 'settingUp'
   const secrets = host.agentSecrets
+  // `codex`, `claude` or `gemini` on its own opens a terminal app: offer its ACP server instead.
+  const terminalApp =
+    adapter.type === 'acp' || adapter.type === 'command' ? acpServerFor(adapter.command, adapter.args) : null
+  const terminalLine = terminalApp ? formatCommandLine(terminalApp.command, terminalApp.args) : ''
   const needsKey = adapter.type === 'viorant'
   // The runner node refuses these too; this only says why before anything is sent.
   const endpointProblem = adapter.type === 'viorant' ? viorantEndpointProblem(adapter.endpoint) : null
@@ -410,6 +415,26 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
             />
           )}
         </Field>
+      ) : null}
+      {terminalApp ? (
+        <div className="flex flex-col items-start gap-1.5">
+          <p className="m-0 text-body-sm text-ink-muted">
+            <code className="font-mono">{commandLine.trim()}</code> opens {terminalApp.app}'s terminal app,
+            which can't run without a terminal. Agents talk to Astra over the Agent Client Protocol instead,
+            so Astra runs <code className="font-mono">{terminalLine}</code> in its place (with npx when it
+            isn't installed).
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setCommandLine(terminalLine)
+              setAdapter({ type: 'acp', command: terminalApp.command, args: terminalApp.args })
+            }}
+          >
+            USE {terminalLine}
+          </Button>
+        </div>
       ) : null}
       {adapter.type === 'builtin' ? (
         <>

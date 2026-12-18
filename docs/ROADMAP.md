@@ -5,8 +5,8 @@
 - All 18 design artboards implemented: desktop journey, Map, Board, People, per-OS title bars, and iOS/Android
   Home, Thread and Review.
 - Local-first data: shared protocol, LWW reducer (Rust and TS, one conformance suite), SQLite store, sync engine.
-- Runner node: worktrees, ACP / LangGraph / command / built-in adapters, split and race orchestration,
-  approvals, steering and merge.
+- Runner node: worktrees, ACP / LangGraph / command / built-in adapters, five topologies (solo, pipeline, swarm,
+  race, review loop) chosen by a typed decision, approvals, steering and merge.
 - Built-in agent: Claude online, local OpenAI-compatible model servers offline.
 - Relay server: sync, presence, command routing, Postgres or in-memory storage, dev and device-flow auth.
 - Robotics workbench (robot descriptions, kinematic preview, simulator and training missions) and cloud GPU
@@ -38,7 +38,11 @@
     stop a machine when its mission ends; meshes in the robot preview; live reward curves
     from a training run in the mission thread.
 11. **Localisation.** The type stack already falls back to Noto Sans TC / PingFang TC; strings move to catalogs.
-12. **Thermal design.** The fluid and heat solver (docs/THERMAL.md) is two-dimensional and lightens for
+12. **Orchestration.** Auto-orchestration is built: a prompt and an optional spec start a mission, a decision
+    model or the node's rules pick the topology, and the node seats the team. Next: re-deciding mid-mission when a
+    stage fails, a swarm planner that sizes its own number of slices, per-workspace tuning of the confidence a
+    decision needs, and decisions metered against Astra credit.
+13. **Thermal design.** The fluid and heat solver (docs/THERMAL.md) is two-dimensional and lightens for
     temperature only. Next: a stiffness check so lightening can hold a structural limit too, buoyancy for
     natural convection, and a worker thread so long lightening runs do not share the UI thread.
 

@@ -53,6 +53,75 @@ string_enum!(
     /// How a mission distributes work.
     MissionMode { Split, Race }
 );
+string_enum!(
+    /// The shape a mission's agents work in. `solo`: one builder. `pipeline`: planner, builder, tester and
+    /// reviewer in turn. `swarm`: a planner slices the work, builders take a slice each in parallel, and the
+    /// slices are merged and reviewed. `race`: builders attempt the whole goal in parallel and a person merges
+    /// one. `loop`: a builder and a reviewer go rounds until the reviewer passes the change.
+    Topology {
+        Solo,
+        Pipeline,
+        Swarm,
+        Race,
+        Loop
+    }
+);
+
+impl Topology {
+    /// Every topology, in the order clients offer them.
+    pub const ALL: [Topology; 5] = [
+        Topology::Solo,
+        Topology::Pipeline,
+        Topology::Swarm,
+        Topology::Race,
+        Topology::Loop,
+    ];
+
+    /// The mode a mission of this shape carries, for clients from before topologies.
+    pub fn mode(self) -> MissionMode {
+        match self {
+            Topology::Race => MissionMode::Race,
+            _ => MissionMode::Split,
+        }
+    }
+
+    /// The camelCase name used on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Topology::Solo => "solo",
+            Topology::Pipeline => "pipeline",
+            Topology::Swarm => "swarm",
+            Topology::Race => "race",
+            Topology::Loop => "loop",
+        }
+    }
+
+    /// The topology with this wire name.
+    pub fn parse(name: &str) -> Option<Topology> {
+        Topology::ALL.into_iter().find(|t| t.as_str() == name)
+    }
+
+    /// Builders work on branches of their own (`<branch>-a`, `-b`, …) rather than in the mission's worktree.
+    pub fn parallel_builders(self) -> bool {
+        matches!(self, Topology::Swarm | Topology::Race)
+    }
+}
+
+string_enum!(
+    /// Where a mission's topology decision stands. `pending`: the runner node has yet to decide. `review`: the
+    /// decision model was not confident, and a person picks. `decided`: `topology` is set and the mission runs.
+    DecisionState {
+        Pending,
+        Review,
+        Decided
+    }
+);
+string_enum!(
+    /// Who decided a mission's topology: the decision model (TypeSafe's Jev, asked through the relay), the
+    /// runner node's own rules, or a person. On a `pending` decision it is who the client asks: `jev` (with the
+    /// rules as the fallback) or `rules` (nothing leaves the node).
+    DecisionSource { Jev, Rules, Person }
+);
 /// What a mission agent may do with its worktree. `build` is the default: it edits files and runs commands. `plan`
 /// and `chat` are read-only: the agent reads and answers, and its runner node refuses every edit and command
 /// (`plan` asks for a plan of the change, `chat` for a conversation).
@@ -299,6 +368,74 @@ pub struct Repository {
     pub remote_url: Option<String>,
 }
 
+/// How likely one topology is, in whole percent (0 to 100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyOdds {
+    pub topology: Topology,
+    pub p: u8,
+}
+
+/// The typed decision about how a mission's agents are organised. Every number is whole percent (0 to 100), so
+/// both implementations hold the same value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decision {
+    pub state: DecisionState,
+    pub source: DecisionSource,
+    /// The chosen topology; null until decided. In `review` it is the most likely one.
+    pub topology: Option<Topology>,
+    /// How sure the decider was of `topology`. Null when a person chose, and while pending.
+    pub confidence: Option<u8>,
+    /// Every topology with its probability, most likely first. Empty when a person chose without a model.
+    pub probabilities: Vec<TopologyOdds>,
+    /// How much work the goal is (0 a one-line change, 100 a large cross-cutting one).
+    pub size: Option<u8>,
+    /// How risky the change is (0 safe, 100 touches money, auth, data or a public API).
+    pub risk: Option<u8>,
+    /// How likely the change needs a tester of its own.
+    pub needs_tests: Option<u8>,
+    /// The model that answered, as its provider named it; null for rules and people.
+    pub model: Option<String>,
+    /// The person who chose, when a person did.
+    pub decided_by: Option<String>,
+    pub decided_at: Option<String>,
+}
+
+impl Decision {
+    /// A decision the client leaves to the runner node.
+    pub fn pending(source: DecisionSource) -> Decision {
+        Decision {
+            state: DecisionState::Pending,
+            source,
+            topology: None,
+            confidence: None,
+            probabilities: Vec::new(),
+            size: None,
+            risk: None,
+            needs_tests: None,
+            model: None,
+            decided_by: None,
+            decided_at: None,
+        }
+    }
+}
+
+/// What a mission's prompt says beyond its goal: the checks that make it done, and what must hold throughout.
+/// Clients read it from the prompt; runner nodes put it in every brief.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionSpec {
+    pub done_when: Vec<String>,
+    pub constraints: Vec<String>,
+}
+
+impl MissionSpec {
+    pub fn is_empty(&self) -> bool {
+        self.done_when.is_empty() && self.constraints.is_empty()
+    }
+}
+
 /// A connected (or connectable) agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -339,6 +476,32 @@ pub struct Mission {
     /// When the owner archived it (hidden from the active lists, its agents stopped); null when active.
     #[serde(default)]
     pub archived_at: Option<String>,
+    /// The shape its agents work in. Null in a mission from before topologies (its `mode` and agents say), and
+    /// until the decision is made.
+    #[serde(default)]
+    pub topology: Option<Topology>,
+    /// How the topology was, or is being, decided. Null in a mission whose team a person set by hand.
+    #[serde(default)]
+    pub decision: Option<Decision>,
+    /// The checks and constraints read from the prompt, if it had any.
+    #[serde(default)]
+    pub spec: Option<MissionSpec>,
+    /// What the agents a runner node seats for this mission may do (missing in older ops: build). A mission
+    /// agent's own `workMode` is what counts once it exists.
+    #[serde(default)]
+    pub work_mode: WorkMode,
+}
+
+impl Mission {
+    /// The shape this mission runs in: its topology, else what its mode and the number of its enabled agents
+    /// say (a mission from before topologies).
+    pub fn shape(&self, enabled_agents: usize) -> Topology {
+        self.topology.unwrap_or(match self.mode {
+            MissionMode::Race => Topology::Race,
+            MissionMode::Split if enabled_agents <= 1 => Topology::Solo,
+            MissionMode::Split => Topology::Pipeline,
+        })
+    }
 }
 
 /// An agent assigned to a mission with a role.

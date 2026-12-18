@@ -3,11 +3,12 @@ import {
   ASTRA_MEMBER,
   createMission,
   disconnectAgent,
-  type MissionMode,
   memberLevel,
   missionsUsingAgent,
   replyText,
+  rosterOf,
   runnerNodes,
+  specSummary,
   splitSimulations,
   type WorkMode,
   workModeInfo,
@@ -56,13 +57,21 @@ import {
   roleName,
   skills,
 } from '../select'
+import { DecisionBanner, shapeLabel } from '../shared/decision'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { PlanCards } from '../shared/plans'
 import { sendFromComposer } from '../shared/sideChat'
 import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
+import {
+  aTopology,
+  type Shape,
+  TopologyGlyph,
+  TopologySelect,
+  useDecider,
+  usePromptPreview,
+} from '../shared/topology'
 import { useWorkMode, workModeShort, workModes } from '../shared/workMode'
-import { defaultTeam } from '../team'
 import { BrandBar, MissionTopBar, MobileFrame, MobileTabs, useLinkRenderer } from './MobileShell'
 
 const rowLink =
@@ -119,17 +128,18 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const router = useRouter()
   const render = useLinkRenderer()
   const [goal, setGoal] = useState(initialGoal)
-  const [mode, setMode] = useState<MissionMode>('split')
+  const [shape, setShape] = useState<Shape>('auto')
   const [workMode, setWorkMode] = useState<WorkMode>('build')
+  const decider = useDecider()
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const me = s.people[s.me]
-
-  const team = defaultTeam(s, mode)
+  // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
+  const roster = rosterOf(s)
+  const preview = usePromptPreview(s, goal, shape)
 
   const start = async () => {
-    // A mission with no agent would start and do nothing.
-    if (team.length === 0) return
+    if (roster.length === 0) return
     const repo = s.repositories[ui.repoId]
     if (!goal.trim() || !repo) {
       document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Goal"]')?.focus()
@@ -137,11 +147,11 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
     }
     const id = await createMission(client, {
       goal: goal.trim(),
-      mode,
+      topology: shape,
+      decide: decider.decide,
       workMode,
       repoId: repo.id,
       baseBranch: repo.defaultBranch,
-      agents: team.map((t) => ({ agentId: t.agent.id, role: t.role, enabled: true })),
     })
     ui.setLastMissionId(id)
     router.history.push(`/missions/${id}`)
@@ -186,15 +196,12 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           className="box-border min-h-24 resize-none border-0 bg-transparent p-3 text-[16px] leading-6 text-ink -outline-offset-2"
         />
         <div className="flex items-center gap-2 border-t border-line p-2">
-          <select
-            aria-label="How the agents work"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as MissionMode)}
-            className="h-11 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink"
-          >
-            <option value="split">Split the work</option>
-            <option value="race">Race</option>
-          </select>
+          <TopologySelect
+            short
+            value={shape}
+            onChange={setShape}
+            className="h-11 min-w-0 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink"
+          />
           <select
             aria-label="What the agents may do"
             value={workMode}
@@ -208,11 +215,23 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
             ))}
           </select>
           <div className="grow" />
-          <Button type="submit" size="touchSm" disabled={team.length === 0}>
+          <Button type="submit" size="touchSm" disabled={roster.length === 0}>
             Start →
           </Button>
         </div>
-        {team.length === 0 ? (
+        {preview && roster.length > 0 ? (
+          <p
+            className="m-0 flex items-center gap-2 border-t border-line px-3 py-2 text-ink-muted"
+            aria-live="polite"
+          >
+            <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
+            <Spec>
+              {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)}
+              {preview.spec ? ` · ${specSummary(preview.spec)}` : ''}
+            </Spec>
+          </p>
+        ) : null}
+        {roster.length === 0 ? (
           <div role="status" className="flex flex-col gap-1 border-t border-line bg-surface-alt p-3">
             <Status tone="needsYou">No agent is connected</Status>
             <span className="text-[13px] text-ink-muted">
@@ -319,6 +338,7 @@ export function MobileThread({ missionId }: { missionId: string }) {
         </form>
       }
     >
+      <DecisionBanner missionId={missionId} mobile />
       <div className="flex flex-col gap-2 border-b border-line px-4 pt-2 pb-4">
         <h1 className="m-0 text-title">{mission.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -413,7 +433,7 @@ export function MobileReview({ missionId }: { missionId: string }) {
     >
       <div className="flex flex-col gap-2">
         <Eyebrow>
-          {mission.mode === 'race' ? 'Race' : 'Split'} · {results.length} results
+          {shapeLabel(s, mission)} · {results.length} results
         </Eyebrow>
         <h1 className="m-0 text-title">{mission.title}</h1>
       </div>

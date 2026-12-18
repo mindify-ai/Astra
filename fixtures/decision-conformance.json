@@ -1,0 +1,1252 @@
+{
+  "description": "The topology decision's rules scorer and team builder. The Rust core (crates/astra-protocol/src/decision.rs) and the TypeScript client (packages/client/src/decision.ts) must both give exactly these. `cases`: `answer` is the rules' answer to `input` (whole percent; `probabilities` most likely first, adding up to 100), and `team` seats that answer's roles on `roster`. `teams`: the roles a topology needs for the given signals and roster size, and their seats.",
+  "cases": [
+    {
+      "name": "a typo is a solo job",
+      "input": {
+        "goal": "Fix the typo in the README title",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 4
+      },
+      "answer": {
+        "topology": "solo",
+        "confidence": 56,
+        "probabilities": [
+          {
+            "topology": "solo",
+            "p": 56
+          },
+          {
+            "topology": "pipeline",
+            "p": 32
+          },
+          {
+            "topology": "loop",
+            "p": 4
+          },
+          {
+            "topology": "swarm",
+            "p": 4
+          },
+          {
+            "topology": "race",
+            "p": 4
+          }
+        ],
+        "size": 10,
+        "risk": 20,
+        "needsTests": 70,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "an ordinary feature is a pipeline",
+      "input": {
+        "goal": "Add token-bucket rate limiting to the gateway so that a single client cannot starve the others, and return 429 with a Retry-After header once a bucket is empty. Keep the public API unchanged.",
+        "doneWhen": ["The gateway tests pass"],
+        "constraints": [],
+        "agents": 4
+      },
+      "answer": {
+        "topology": "pipeline",
+        "confidence": 79,
+        "probabilities": [
+          {
+            "topology": "pipeline",
+            "p": 79
+          },
+          {
+            "topology": "loop",
+            "p": 7
+          },
+          {
+            "topology": "swarm",
+            "p": 7
+          },
+          {
+            "topology": "race",
+            "p": 7
+          },
+          {
+            "topology": "solo",
+            "p": 0
+          }
+        ],
+        "size": 40,
+        "risk": 65,
+        "needsTests": 55,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "tester",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "a list of separable parts is a swarm",
+      "input": {
+        "goal": "Add pagination to every list endpoint:\n- /v1/users\n- /v1/orders\n- /v1/invoices\n- /v1/products\nEach takes limit and cursor and returns nextCursor.",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 4
+      },
+      "answer": {
+        "topology": "swarm",
+        "confidence": 55,
+        "probabilities": [
+          {
+            "topology": "swarm",
+            "p": 55
+          },
+          {
+            "topology": "pipeline",
+            "p": 36
+          },
+          {
+            "topology": "solo",
+            "p": 3
+          },
+          {
+            "topology": "loop",
+            "p": 3
+          },
+          {
+            "topology": "race",
+            "p": 3
+          }
+        ],
+        "size": 35,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "comparing approaches is a race",
+      "input": {
+        "goal": "Find the fastest way to cache the pricing endpoint: compare an in-memory LRU with Redis and pick the best way.",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 4
+      },
+      "answer": {
+        "topology": "race",
+        "confidence": 54,
+        "probabilities": [
+          {
+            "topology": "race",
+            "p": 54
+          },
+          {
+            "topology": "pipeline",
+            "p": 30
+          },
+          {
+            "topology": "solo",
+            "p": 12
+          },
+          {
+            "topology": "loop",
+            "p": 2
+          },
+          {
+            "topology": "swarm",
+            "p": 2
+          }
+        ],
+        "size": 35,
+        "risk": 20,
+        "needsTests": 70,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "a small risky change with constraints is a review loop",
+      "input": {
+        "goal": "Harden the password reset flow: tokens must expire after 15 minutes.",
+        "doneWhen": ["Expired tokens are refused"],
+        "constraints": ["Do not change the login API", "No new dependencies", "Keep the audit log format"],
+        "agents": 2
+      },
+      "answer": {
+        "topology": "loop",
+        "confidence": 54,
+        "probabilities": [
+          {
+            "topology": "loop",
+            "p": 54
+          },
+          {
+            "topology": "solo",
+            "p": 23
+          },
+          {
+            "topology": "pipeline",
+            "p": 17
+          },
+          {
+            "topology": "swarm",
+            "p": 3
+          },
+          {
+            "topology": "race",
+            "p": 3
+          }
+        ],
+        "size": 15,
+        "risk": 70,
+        "needsTests": 55,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-zed"
+        }
+      ]
+    },
+    {
+      "name": "uppercase and non-ASCII text is read the same way",
+      "input": {
+        "goal": "REFACTOR the Größe module ACROSS the ENTIRE codebase — naïve café",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 1
+      },
+      "answer": {
+        "topology": "pipeline",
+        "confidence": 58,
+        "probabilities": [
+          {
+            "topology": "pipeline",
+            "p": 58
+          },
+          {
+            "topology": "swarm",
+            "p": 21
+          },
+          {
+            "topology": "solo",
+            "p": 11
+          },
+          {
+            "topology": "loop",
+            "p": 5
+          },
+          {
+            "topology": "race",
+            "p": 5
+          }
+        ],
+        "size": 60,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "an empty goal still answers",
+      "input": {
+        "goal": "",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 0
+      },
+      "answer": {
+        "topology": "solo",
+        "confidence": 61,
+        "probabilities": [
+          {
+            "topology": "solo",
+            "p": 61
+          },
+          {
+            "topology": "pipeline",
+            "p": 26
+          },
+          {
+            "topology": "loop",
+            "p": 5
+          },
+          {
+            "topology": "swarm",
+            "p": 4
+          },
+          {
+            "topology": "race",
+            "p": 4
+          }
+        ],
+        "size": 10,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null
+      },
+      "roster": [],
+      "team": []
+    },
+    {
+      "name": "numbered lists count as parts",
+      "input": {
+        "goal": "Do these:\n1. Add a dark theme to the settings page\n2) Add a compact density option\n 3. Persist both in local storage\nnot a list: 100. things",
+        "doneWhen": [],
+        "constraints": [],
+        "agents": 3
+      },
+      "answer": {
+        "topology": "swarm",
+        "confidence": 52,
+        "probabilities": [
+          {
+            "topology": "swarm",
+            "p": 52
+          },
+          {
+            "topology": "pipeline",
+            "p": 38
+          },
+          {
+            "topology": "solo",
+            "p": 4
+          },
+          {
+            "topology": "loop",
+            "p": 3
+          },
+          {
+            "topology": "race",
+            "p": 3
+          }
+        ],
+        "size": 35,
+        "risk": 20,
+        "needsTests": 30,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "a long prompt is large",
+      "input": {
+        "goal": "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129",
+        "doneWhen": ["a", "b", "c", "d"],
+        "constraints": ["x"],
+        "agents": 4
+      },
+      "answer": {
+        "topology": "pipeline",
+        "confidence": 50,
+        "probabilities": [
+          {
+            "topology": "pipeline",
+            "p": 50
+          },
+          {
+            "topology": "swarm",
+            "p": 25
+          },
+          {
+            "topology": "solo",
+            "p": 13
+          },
+          {
+            "topology": "loop",
+            "p": 6
+          },
+          {
+            "topology": "race",
+            "p": 6
+          }
+        ],
+        "size": 95,
+        "risk": 30,
+        "needsTests": 45,
+        "model": null
+      },
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    }
+  ],
+  "teams": [
+    {
+      "name": "solo: size 10, risk 20, tests 30, 1 connected",
+      "topology": "solo",
+      "size": 10,
+      "risk": 20,
+      "needsTests": 30,
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "roles": ["builder"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "solo: size 60, risk 50, tests 80, 4 connected",
+      "topology": "solo",
+      "size": 60,
+      "risk": 50,
+      "needsTests": 80,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "roles": ["builder"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "solo: size 80, risk 30, tests 40, 2 connected",
+      "topology": "solo",
+      "size": 80,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "roles": ["builder"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "solo: size 40, risk 30, tests 40, 3 connected",
+      "topology": "solo",
+      "size": 40,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "roles": ["builder"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "pipeline: size 10, risk 20, tests 30, 1 connected",
+      "topology": "pipeline",
+      "size": 10,
+      "risk": 20,
+      "needsTests": 30,
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "roles": ["builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "pipeline: size 60, risk 50, tests 80, 4 connected",
+      "topology": "pipeline",
+      "size": 60,
+      "risk": 50,
+      "needsTests": 80,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "roles": ["planner", "builder", "tester", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "tester",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "pipeline: size 80, risk 30, tests 40, 2 connected",
+      "topology": "pipeline",
+      "size": 80,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "roles": ["planner", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-zed"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "pipeline: size 40, risk 30, tests 40, 3 connected",
+      "topology": "pipeline",
+      "size": 40,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "roles": ["planner", "builder"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "swarm: size 10, risk 20, tests 30, 1 connected",
+      "topology": "swarm",
+      "size": 10,
+      "risk": 20,
+      "needsTests": 30,
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "roles": ["planner", "builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "swarm: size 60, risk 50, tests 80, 4 connected",
+      "topology": "swarm",
+      "size": 60,
+      "risk": 50,
+      "needsTests": 80,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "roles": ["planner", "builder", "builder", "tester", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "tester",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "swarm: size 80, risk 30, tests 40, 2 connected",
+      "topology": "swarm",
+      "size": 80,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "roles": ["planner", "builder", "builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-zed"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-zed"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-codex"
+        }
+      ]
+    },
+    {
+      "name": "swarm: size 40, risk 30, tests 40, 3 connected",
+      "topology": "swarm",
+      "size": 40,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "roles": ["planner", "builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "planner",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "race: size 10, risk 20, tests 30, 1 connected",
+      "topology": "race",
+      "size": 10,
+      "risk": 20,
+      "needsTests": 30,
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "roles": ["builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "race: size 60, risk 50, tests 80, 4 connected",
+      "topology": "race",
+      "size": 60,
+      "risk": 50,
+      "needsTests": 80,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "roles": ["builder", "builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-langgraph"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "race: size 80, risk 30, tests 40, 2 connected",
+      "topology": "race",
+      "size": 80,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "roles": ["builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-zed"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-zed"
+        }
+      ]
+    },
+    {
+      "name": "race: size 40, risk 30, tests 40, 3 connected",
+      "topology": "race",
+      "size": 40,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "roles": ["builder", "builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "builder",
+          "agentId": "a-claude-code"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "loop: size 10, risk 20, tests 30, 1 connected",
+      "topology": "loop",
+      "size": 10,
+      "risk": 20,
+      "needsTests": 30,
+      "roster": [
+        {
+          "id": "a-astra",
+          "name": "Astra local"
+        }
+      ],
+      "roles": ["builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-astra"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-astra"
+        }
+      ]
+    },
+    {
+      "name": "loop: size 60, risk 50, tests 80, 4 connected",
+      "topology": "loop",
+      "size": 60,
+      "risk": 50,
+      "needsTests": 80,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        },
+        {
+          "id": "a-langgraph",
+          "name": "LangGraph"
+        }
+      ],
+      "roles": ["builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    },
+    {
+      "name": "loop: size 80, risk 30, tests 40, 2 connected",
+      "topology": "loop",
+      "size": 80,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-zed",
+          "name": "Zed agent"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        }
+      ],
+      "roles": ["builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-zed"
+        }
+      ]
+    },
+    {
+      "name": "loop: size 40, risk 30, tests 40, 3 connected",
+      "topology": "loop",
+      "size": 40,
+      "risk": 30,
+      "needsTests": 40,
+      "roster": [
+        {
+          "id": "a-claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "id": "a-codex",
+          "name": "Codex"
+        },
+        {
+          "id": "a-gemini-cli",
+          "name": "Gemini CLI"
+        }
+      ],
+      "roles": ["builder", "reviewer"],
+      "team": [
+        {
+          "role": "builder",
+          "agentId": "a-codex"
+        },
+        {
+          "role": "reviewer",
+          "agentId": "a-gemini-cli"
+        }
+      ]
+    }
+  ]
+}

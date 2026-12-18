@@ -55,6 +55,8 @@ export interface CreditOffer {
   levels?: Record<PlanLevel, { monthlyMicros: number }>
   /** Astra Agent on Astra Cloud is offered here, for Astra Members and their free trial. */
   astraAgent?: boolean
+  /** The relay asks a decision model how to organise a mission's agents, for Astra Members. */
+  decisions?: boolean
   models: CreditModel[]
 }
 
@@ -159,9 +161,12 @@ function levels(v: unknown): CreditOffer['levels'] {
 export function parseCreditOffer(json: unknown): CreditOffer {
   const o = (json ?? {}) as Record<string, unknown>
   const astraAgent = o.astraAgent === true
+  const decisions = o.decisions === true
   if (o.enabled !== true) {
-    // Astra Agent can be on where Claude credit is not.
-    return astraAgent ? { ...NO_OFFER, astraAgent } : NO_OFFER
+    // Astra Agent and topology decisions can be on where Claude credit is not.
+    return astraAgent || decisions
+      ? { ...NO_OFFER, ...(astraAgent ? { astraAgent } : {}), ...(decisions ? { decisions } : {}) }
+      : NO_OFFER
   }
   const lv = levels(o.levels)
   return {
@@ -170,6 +175,7 @@ export function parseCreditOffer(json: unknown): CreditOffer {
     memberMonthlyMicros: Math.max(0, micros(o.memberMonthlyMicros)),
     ...(lv ? { levels: lv } : {}),
     ...(astraAgent ? { astraAgent } : {}),
+    ...(decisions ? { decisions } : {}),
     models: models(o.models),
   }
 }

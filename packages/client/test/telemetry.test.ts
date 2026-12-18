@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MockClient } from '../src/mock'
 import { demoSeed } from '../src/seed'
 import {
@@ -137,9 +137,12 @@ describe('PostHogTelemetry', () => {
     const ph = new FakePostHog()
     const t = new PostHogTelemetry({ key: 'k', load: async () => ph })
     t.identify('p-mark')
-    await flush()
-    await flush()
-    const id = ph.calls.find((c) => c[0] === 'identify')?.[1]
+    // The id is hashed first, which takes as long as the machine takes: wait for the call, not for two ticks.
+    const id = await vi.waitFor(() => {
+      const call = ph.calls.find((c) => c[0] === 'identify')
+      if (!call) throw new Error('not identified yet')
+      return call[1]
+    })
     expect(id).toBe(await hashedPersonId('p-mark'))
     expect(id).toMatch(/^[0-9a-f]{32}$/)
     expect(String(id)).not.toContain('mark')
