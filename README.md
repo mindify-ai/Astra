@@ -50,7 +50,8 @@ Or download the `.dmg` from [the latest release](https://github.com/mindify-ai/A
 says the app is damaged, see [Troubleshooting](#troubleshooting).
 
 **Other platforms.** Windows, Linux and Android builds come from the same
-[release workflow](.github/workflows/release.yml); until they are attached to a release, build from source
+[release workflow](.github/workflows/release.yml), which attaches them to each tagged release; if the latest
+release doesn't have them yet, build from source
 ([Development](#development)). iOS needs Xcode (see [Phones](#phones)).
 
 **Web.** Open the hosted app at [goastra.cloud.run](https://goastra.cloud.run), or host the relay and web app

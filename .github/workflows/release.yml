@@ -2,7 +2,8 @@ name: Release apps
 
 # Builds installers for every platform. Run by hand, or push a tag like v0.1.0.
 # Every run uploads the installers as workflow artifacts: open the run in the Actions tab and download them under
-# "Artifacts" (kept 30 days). A tag also attaches the desktop installers to a draft GitHub release.
+# "Artifacts" (kept 30 days). A tag also attaches every installer (desktop, Android, iOS simulator) to a draft
+# GitHub release; once a maintainer publishes it, anyone can download them without signing in.
 on:
   workflow_dispatch:
     inputs:
@@ -244,6 +245,28 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           { name: ios-simulator, path: "${{ runner.temp }}/astra-ios-simulator.tar.gz", retention-days: 30 }
+
+  # Workflow artifacts need a GitHub sign-in to download; release assets don't. On a tag, gather every installer
+  # (desktop, Android, iOS simulator) and attach it to the tag's release so anyone can download it from the
+  # Releases page. tauri-action already attached the desktop ones; --clobber just replaces them with the same files.
+  publish:
+    name: Attach installers to the release
+    if: github.ref_type == 'tag'
+    needs: [desktop, android, ios]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/installers
+          merge-multiple: true
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INSTALLERS: ${{ runner.temp }}/installers
+        run: |
+          set -euo pipefail
+          find "$INSTALLERS" -type f -print0 | xargs -0 gh release upload "$GITHUB_REF_NAME" --clobber --repo "$GITHUB_REPOSITORY"
 
   server-image:
     name: Server container
