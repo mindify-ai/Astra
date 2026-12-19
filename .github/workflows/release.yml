@@ -2,8 +2,8 @@ name: Release apps
 
 # Builds installers for every platform. Run by hand, or push a tag like v0.1.0.
 # Every run uploads the installers as workflow artifacts: open the run in the Actions tab and download them under
-# "Artifacts" (kept 30 days). A tag also attaches every installer (desktop, Android, iOS simulator) to a draft
-# GitHub release; once a maintainer publishes it, anyone can download them without signing in.
+# "Artifacts" (kept 30 days). Every run also attaches the installers (desktop, Android, iOS simulator) to a GitHub
+# release (see the publish job), where anyone can download them without signing in once the release is published.
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +11,10 @@ on:
         description: Sign the macOS app with the Developer ID secrets (off = ad-hoc signed test build)
         type: boolean
         default: true
+      release_tag:
+        description: Release to attach the installers to (blank = the app version, e.g. 0.4.1; made as a draft if missing)
+        type: string
+        default: ""
   push:
     tags: ["v*"]
 
@@ -246,12 +250,13 @@ jobs:
         with:
           { name: ios-simulator, path: "${{ runner.temp }}/astra-ios-simulator.tar.gz", retention-days: 30 }
 
-  # Workflow artifacts need a GitHub sign-in to download; release assets don't. On a tag, gather every installer
-  # (desktop, Android, iOS simulator) and attach it to the tag's release so anyone can download it from the
-  # Releases page. tauri-action already attached the desktop ones; --clobber just replaces them with the same files.
+  # Workflow artifacts need a GitHub sign-in to download; release assets don't. Gather every installer (desktop,
+  # Android, iOS simulator) and attach it to a release so anyone can download it from the Releases page.
+  # Which release: the pushed tag; on a run by hand, the release_tag input, else the app version in
+  # tauri.conf.json (releases are tagged like 0.4.1). If that release doesn't exist yet, a draft is made for it.
+  # A file already on the release (say a .dmg uploaded by hand) is kept, not replaced.
   publish:
     name: Attach installers to the release
-    if: github.ref_type == 'tag'
     needs: [desktop, android, ios]
     runs-on: ubuntu-latest
     permissions: { contents: write }
@@ -264,9 +269,39 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INSTALLERS: ${{ runner.temp }}/installers
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          find "$INSTALLERS" -type f -print0 | xargs -0 gh release upload "$GITHUB_REF_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+          else
+            tag=$(gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/apps/desktop/src-tauri/tauri.conf.json?ref=$GITHUB_SHA" | jq -r .version)
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "::error::Not a release tag: $tag"
+            exit 1
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "No release $tag yet: making a draft for it."
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Astra $tag" \
+              --notes "Installers built by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+          fi
+          existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          uploaded=0
+          while IFS= read -r -d '' file; do
+            name=$(basename "$file")
+            if printf '%s\n' "$existing" | grep -Fxq "$name"; then
+              echo "Already on $tag, kept: $name"
+            else
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+              echo "Attached to $tag: $name"
+              uploaded=$((uploaded + 1))
+            fi
+          done < <(find "$INSTALLERS" -type f -print0)
+          echo "### Release $tag: $uploaded installer(s) attached" >> "$GITHUB_STEP_SUMMARY"
 
   server-image:
     name: Server container
