@@ -54,6 +54,20 @@ export const ArrowUpIcon = ({ size = 20, ...p }: IconProps) => (
     <path d="M12 19V5M5 12l7-7 7 7" />
   </svg>
 )
+export const FolderIcon = ({ size = 20, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M3 6.5V19h18V8.5h-9L9.5 6.5z" />
+  </svg>
+)
+/** A branch leaving a trunk: cloning, repositories on a git host. */
+export const GitBranchIcon = ({ size = 20, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M6 8v8M18 8v1.5a3.5 3.5 0 0 1-3.5 3.5H9.5A3.5 3.5 0 0 0 6 16.5" />
+    <circle cx="6" cy="5.5" r="2.5" />
+    <circle cx="6" cy="18.5" r="2.5" />
+    <circle cx="18" cy="5.5" r="2.5" />
+  </svg>
+)
 export const HomeIcon = ({ size = 20, ...p }: IconProps) => (
   <svg {...stroke(size, p)}>
     <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />

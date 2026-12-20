@@ -1,13 +1,14 @@
 import {
   AstraApp,
+  accountLead,
   explainSignInError,
   type HostAccount,
   type HostBilling,
   type HostCapabilities,
   type HostCredit,
-  PlanCards,
   type Platform,
   SignIn,
+  TrialPerks,
   type WorkspacesHost,
 } from '@astra/app'
 import {
@@ -36,6 +37,7 @@ import {
   MockAuth,
   MockClient,
   MockCredit,
+  MockGithub,
   MockGpuHost,
   MockRemoteAccess,
   MockSshHost,
@@ -59,6 +61,7 @@ import {
   starterSeed,
   type Telemetry,
   takePendingInvite,
+  trialLevelOf,
   WebRemoteAccess,
   workspacesHost,
 } from '@astra/client'
@@ -221,14 +224,14 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     working: false,
     error: null,
   })
-  // What this sync server sells, and its no-card trial, to say so on the sign-in page.
+  // This sync server's no-card trial, and whether it runs Astra Agent, to say so on the sign-in page.
   const [members, setMembers] = useState<MemberOffer | null>(null)
-  const [credits, setCredits] = useState<CreditOffer | null>(null)
+  const [astraAgent, setAstraAgent] = useState(false)
   useEffect(() => {
     if (session) return
     let live = true
     void memberOfferOf(relay).then((m) => live && setMembers(m.enabled ? m : null))
-    void creditOffer(relay).then((o) => live && setCredits(o.enabled ? o : null))
+    void creditOffer(relay).then((o) => live && setAstraAgent(o.astraAgent === true))
     return () => {
       live = false
     }
@@ -420,15 +423,22 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
             : undefined
         }
         onSignedIn={(s) => signedIn(s, 'github')}
+        title="Welcome to Astra."
+        onEvent={(event, props) => telemetry.capture(event, props)}
         trialDays={members?.trialDays ?? 0}
+        // Only an Astra account starts a trial: a server with GitHub sign-in alone keeps the plain sentence.
         lead={
-          members && members.trialDays > 0
-            ? `Sign up and your first ${members.trialDays} days of Pro are free, no card: Astra Agent on Astra Cloud works on your code at once, and your workspace syncs across your devices and your team.`
+          membership
+            ? accountLead({
+                trialDays: members?.trialDays ?? 0,
+                trialLevel: trialLevelOf(members),
+                astraAgent,
+              })
             : undefined
         }
-        plans={
-          members ? (
-            <PlanCards compact offer={credits} offered={members.levels} credit={credits?.enabled === true} />
+        perks={
+          membership && members && members.trialDays > 0 ? (
+            <TrialPerks days={members.trialDays} level={trialLevelOf(members)} astraAgent={astraAgent} />
           ) : undefined
         }
       />
@@ -548,12 +558,24 @@ function demoDecisionModel(input: DecisionInput): DecisionAnswer {
   return { ...answer, confidence: Math.min(99, answer.confidence + lead), model: 'demo' }
 }
 
-/** The demo sync server sells all three memberships, with the no-card trial. */
-const DEMO_MEMBERS: MemberOffer = { enabled: true, levels: ['sync', 'pro', 'max'], trialDays: 7 }
+/** The demo sync server sells all three memberships, with the no-card trial of Sync. */
+const DEMO_MEMBERS: MemberOffer = {
+  enabled: true,
+  levels: ['sync', 'pro', 'max'],
+  trialDays: 7,
+  trialLevel: 'sync',
+}
 
-/** A first launch that starts signed in is on day one of the trial, as the relay records it at sign-up. */
+/**
+ * A first launch that starts signed in is on day one of the trial, as the relay records it at sign-up.
+ * `&trial=3` puts it three days from its end instead (`&trial=1`: its last day), to see the reminder to set up
+ * billing.
+ */
 function trialPlan(personId: string): Entity {
-  const ends = new Date(Date.now() + 7 * 86_400_000).toISOString()
+  const left = Number(params.get('trial'))
+  const ends = new Date(
+    Date.now() + (left >= 1 && left < 7 ? left * 86_400_000 - 6 * 3_600_000 : 7 * 86_400_000),
+  ).toISOString()
   return {
     kind: 'plan',
     id: personId,
@@ -561,7 +583,7 @@ function trialPlan(personId: string): Entity {
     tier: 'pro',
     renewsAt: ends,
     cancelAtPeriodEnd: true,
-    level: 'pro',
+    level: 'sync',
     trialEndsAt: ends,
   }
 }
@@ -588,32 +610,49 @@ const firstRunSeed: SeedFile = {
  * `?firstrun=in` starts signed in.
  */
 const startsSignedIn = params.get('firstrun') === 'in'
+const DEMO_PERSON = { name: 'Ada Lovelace', initials: 'AL' }
 
 function FirstRun() {
   const [signedIn, setSignedIn] = useState(startsSignedIn)
+  // Signing in reopens the app on the account's workspace, where the relay has started the trial.
   const client = useMemo(
     () =>
       new MockClient({
-        seed: startsSignedIn
-          ? { ...firstRunSeed, entities: [...firstRunSeed.entities, trialPlan(firstRunSeed.me)] }
+        seed: signedIn
+          ? {
+              ...firstRunSeed,
+              entities: [
+                // The account's own name, as the sync server would have it.
+                ...firstRunSeed.entities.map((e) =>
+                  e.kind === 'person' && e.id === firstRunSeed.me ? { ...e, ...DEMO_PERSON } : e,
+                ),
+                trialPlan(firstRunSeed.me),
+              ],
+            }
           : firstRunSeed,
         latency: params.has('instant') ? 0 : 600,
         decisionModel: demoDecisionModel,
       }),
-    [],
+    [signedIn],
   )
   const mock = useMemo(() => new MockCredit(), [])
+  // GitHub on this machine, signed out: approving the code (a moment, here) signs it in.
+  const github = useMemo(() => {
+    const gh = new MockGithub(null, new MockAuth(undefined, params.has('instant') ? 1 : 3))
+    gh.afterSignIn = () => gh.signedInAs('octocat')
+    return gh
+  }, [])
   const host = useMemo<HostCapabilities>(() => {
     const account: HostAccount = {
       server: 'goastra.cloud.run',
-      person: signedIn ? { kind: 'person', id: starterSeed.me, name: 'You', initials: 'ME' } : null,
+      person: signedIn ? { kind: 'person', id: starterSeed.me, ...DEMO_PERSON } : null,
       // An Astra account, as on goastra.cloud.run: SIGN UP opens the account page; here it signs in at once.
       auth: () =>
         Object.assign(new MockAuth(), {
           memberSignIn: async () => ({
             token: 'demo',
             workspaceId: firstRunSeed.workspaceId,
-            person: { kind: 'person' as const, id: starterSeed.me, name: 'You', initials: 'ME' },
+            person: { kind: 'person' as const, id: starterSeed.me, ...DEMO_PERSON },
             expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
           }),
         }),
@@ -621,8 +660,11 @@ function FirstRun() {
     }
     return {
       account,
+      github,
       pickFolder: async () => '/Users/you/code/gateway',
       agentSecrets: new MockAgentSecrets(),
+      // Stripe's page would open in the browser; here nothing opens, and the app says where to look.
+      billing: signedIn ? { upgrade: async () => {}, manage: async () => {}, elsewhere: true } : undefined,
       credit: {
         balance: signedIn ? () => mock.balance() : undefined,
         offer: async () => DEMO_OFFER,
@@ -630,8 +672,17 @@ function FirstRun() {
       },
       appVersion: __ASTRA_VERSION__,
     }
-  }, [signedIn, mock])
-  return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
+  }, [signedIn, mock, github])
+  return (
+    <AstraApp
+      // A different workspace: nothing on screen carries over.
+      key={signedIn ? 'in' : 'out'}
+      client={client}
+      platform={platformFromUrl()}
+      host={host}
+      telemetry={telemetry}
+    />
+  )
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

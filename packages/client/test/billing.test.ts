@@ -20,11 +20,16 @@ import {
   planLevel,
   planName,
   planPrice,
+  planStatus,
   RelayBilling,
   savePendingBilling,
   starterSeed,
   tauriBilling,
   trialDaysLeft,
+  trialEndsWords,
+  trialLevelOf,
+  trialOffer,
+  trialReminder,
 } from '../src'
 
 const invoke = vi.hoisted(() => vi.fn())
@@ -252,12 +257,87 @@ describe('membership levels', () => {
     expect(onTrial(plan({ tier: 'free', trialEndsAt: ends, renewsAt: null }), now)).toBe(false)
   })
 
+  it('reminds a person on the trial to set up billing from three days out, and says when they would pay', () => {
+    const trialEnding = (ms: number) => {
+      const ends = new Date(now + ms).toISOString()
+      return plan({ trialEndsAt: ends, renewsAt: ends, cancelAtPeriodEnd: true })
+    }
+    const hour = 3_600_000
+    // Early in the trial there is nothing to say yet.
+    expect(trialReminder(trialEnding(5 * 24 * hour), now)).toBeNull()
+    // Three days out: subscribing now keeps the days left, and the first payment waits for the trial to end.
+    expect(trialReminder(trialEnding(60 * hour), now)).toMatchObject({
+      stage: 'soon',
+      daysLeft: 3,
+      level: 'sync',
+      paysLater: true,
+    })
+    // Under two days: Stripe cannot hold the first payment that briefly, so the membership starts on the day.
+    expect(trialReminder(trialEnding(40 * hour), now)).toMatchObject({
+      stage: 'soon',
+      daysLeft: 2,
+      paysLater: false,
+    })
+    expect(trialReminder(trialEnding(5 * hour), now)).toMatchObject({
+      stage: 'last',
+      daysLeft: 1,
+      paysLater: false,
+    })
+    // Over, paid for, or never on one: no reminder.
+    expect(trialReminder(trialEnding(-hour), now)).toBeNull()
+    expect(trialReminder(plan({ trialEndsAt: '2026-12-15T00:00:00Z' }), now)).toBeNull()
+    expect(trialReminder(plan({ tier: 'free', level: null }), now)).toBeNull()
+    expect(trialReminder(null, now)).toBeNull()
+  })
+
+  it('says when the trial ends in words, by the calendar in its last day', () => {
+    const noon = new Date(2026, 11, 14, 12, 0).getTime()
+    const at = (y: number, m: number, d: number, h: number) => new Date(y, m, d, h).toISOString()
+    expect(trialEndsWords({ daysLeft: 3, endsAt: at(2026, 11, 17, 9) }, noon)).toBe('in 3 days')
+    expect(trialEndsWords({ daysLeft: 2, endsAt: at(2026, 11, 16, 9) }, noon)).toBe('in 2 days')
+    expect(trialEndsWords({ daysLeft: 1, endsAt: at(2026, 11, 15, 9) }, noon)).toBe('tomorrow')
+    expect(trialEndsWords({ daysLeft: 1, endsAt: at(2026, 11, 14, 18) }, noon)).toBe('today')
+  })
+
+  it('puts a plan in one word for cohorts: free, trial, or the level paid for', () => {
+    const ends = '2026-12-17T09:00:00Z'
+    const trial = plan({ level: 'sync', trialEndsAt: ends, renewsAt: ends, cancelAtPeriodEnd: true })
+    expect(planStatus(trial, now)).toBe('trial')
+    // Its time is up, and the sync server has not said so yet.
+    expect(planStatus(trial, Date.parse(ends) + 1)).toBe('free')
+    expect(planStatus(plan({ tier: 'free', level: null, trialEndsAt: ends, renewsAt: null }), now)).toBe(
+      'free',
+    )
+    expect(planStatus(plan({ level: 'pro', trialEndsAt: ends, renewsAt: '2027-01-17T09:00:00Z' }), now)).toBe(
+      'pro',
+    )
+    // A paid plan that is ending keeps its level until it has ended.
+    expect(planStatus(plan({ level: 'max', cancelAtPeriodEnd: true }), now)).toBe('max')
+    expect(planStatus(null, now)).toBe('free')
+  })
+
   it('reads what a relay sells, and nothing from one before levels', async () => {
     expect(parseMemberOffer({ enabled: true, levels: ['max', 'sync', 'gold'], trialDays: 7.9 })).toEqual({
       enabled: true,
       levels: ['sync', 'max'],
       trialDays: 7,
     })
+    // The trial is of the plan the relay names; one that names none, or one unknown here, is read as Sync.
+    const named = parseMemberOffer({
+      enabled: true,
+      levels: ['sync', 'pro'],
+      trialDays: 7,
+      trialLevel: 'pro',
+    })
+    expect(named.trialLevel).toBe('pro')
+    expect(trialLevelOf(named)).toBe('pro')
+    expect(trialLevelOf(parseMemberOffer({ enabled: true, levels: ['sync'], trialDays: 7 }))).toBe('sync')
+    expect(
+      trialLevelOf(parseMemberOffer({ enabled: true, levels: ['sync'], trialDays: 7, trialLevel: 'gold' })),
+    ).toBe('sync')
+    expect(trialLevelOf(null)).toBe('sync')
+    expect(trialOffer()).toBe('Start with 7 days of Sync, free. No card.')
+    expect(trialOffer(14, 'pro')).toBe('Start with 14 days of Pro, free. No card.')
     expect(parseMemberOffer({ enabled: true, levels: [] }).enabled).toBe(false)
     expect(parseMemberOffer({ enabled: false, levels: ['sync'] }).enabled).toBe(false)
     expect(parseMemberOffer(null).enabled).toBe(false)

@@ -191,8 +191,10 @@ describe('Astra Member on the phone', () => {
     const card = await screen.findByLabelText('Astra Member')
     const start = await within(card).findByRole('link', { name: 'Start 7-day free trial →' })
     expect(start.getAttribute('href')).toMatch(/\/signin$/)
-    expect(within(card).getByRole('link', { name: 'Log in' })).toBeTruthy()
-    expect(within(card).getByRole('list', { name: 'Astra Member plans' })).toBeTruthy()
+    expect(within(card).getByText(/starts with 7 days of Sync, free, with no card/)).toBeTruthy()
+    // One button, and no price list to read first: the plans are in Settings.
+    expect(within(card).getAllByRole('link')).toHaveLength(1)
+    expect(within(card).queryByRole('list', { name: 'Astra Member plans' })).toBeNull()
   })
 
   it('says nothing about membership once signed in', async () => {

@@ -143,12 +143,16 @@ async function main() {
       deviceScaleFactor: shots ? 2 : 1,
     })
     const page = await context.newPage()
-    await page.addInitScript(() => localStorage.setItem('astra.repo', 'r-e2e'))
+    await page.addInitScript(() => {
+      localStorage.setItem('astra.repo', 'r-e2e')
+      // One of the agents is named Claude Code, which would otherwise seat it in every role.
+      localStorage.setItem('astra.claudeCodeOnly', 'off')
+    })
     await page.goto(`${WEB}/?platform=mac`)
     await page.getByLabel('Developer name').fill('Mark')
     await page.getByRole('button', { name: 'Dev sign-in' }).click()
-    // A new workspace has no repository yet, so it opens on Welcome, which says who signed in.
-    await page.getByText('Signed in to sync as Mark').waitFor()
+    // A new workspace has no project yet, so it opens on choosing one, which says who signed in.
+    await page.getByText('Signed in as Mark').waitFor()
     check(true, 'signed in through the relay')
 
     const agent = (id, name, script) => ({

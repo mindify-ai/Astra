@@ -79,11 +79,14 @@ export function tauriGithub(login: string | null): GithubHost {
   }
 }
 
-/** A GitHub for tests and design review: a few repositories; cloning "succeeds" under `/Users/you/Astra`. */
+/**
+ * A GitHub for tests and design review: a few repositories; cloning "succeeds" under `/Users/you/Astra`. Signed
+ * out (`login: null`), `signedInAs` is what approving the device code does on a real machine.
+ */
 export class MockGithub implements GithubHost {
   cloned: string[] = []
   constructor(
-    readonly login: string | null = 'octocat',
+    public login: string | null = 'octocat',
     readonly auth: Auth = {
       start: () => Promise.reject(new AuthError('network')),
       poll: () => Promise.reject(new AuthError('network')),
@@ -124,7 +127,14 @@ export class MockGithub implements GithubHost {
     return `${parent ?? '/Users/you/Astra'}/${fullName.split('/')[1]}`
   }
 
-  async signOut() {}
+  async signOut() {
+    this.login = null
+  }
+
+  /** The device code was approved: this machine now holds the account's token. */
+  signedInAs(login: string) {
+    this.login = login
+  }
 
   afterSignIn?: () => void | Promise<void>
 }

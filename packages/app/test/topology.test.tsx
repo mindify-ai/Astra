@@ -214,7 +214,7 @@ describe('starting a mission from a prompt', () => {
 
   it('starts a race from the home screen without choosing agents', async () => {
     const { client, user } = mount('/')
-    const goal = await screen.findByPlaceholderText(/Describe the goal/)
+    const goal = await screen.findByPlaceholderText(/What should your agents do/)
     await user.type(goal, 'Compare two ways to cache prices')
     await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'race')
     await user.click(screen.getByRole('button', { name: /start mission/i }))
@@ -223,6 +223,38 @@ describe('starting a mission from a prompt', () => {
     const mission = missionWith(client, 'Compare two ways to cache prices')
     expect(mission).toMatchObject({ topology: 'race', mode: 'race' })
     expect(teamOf(client, mission?.id).filter((ma) => ma.role === 'builder').length).toBeGreaterThan(1)
+  })
+})
+
+describe('the prompt on Home', () => {
+  afterEach(() => localStorage.clear())
+
+  it('starts on Enter, and takes a new line on Shift+Enter, like a chat box', async () => {
+    const { client, user } = mount('/')
+    const goal = (await screen.findByRole('textbox', { name: 'Goal' })) as HTMLTextAreaElement
+    await user.type(goal, 'Cache the prices{Shift>}{Enter}{/Shift}Keep the API unchanged')
+    // A new line, and still on Home: nothing was started.
+    expect(goal.value).toBe('Cache the prices\nKeep the API unchanged')
+    expect(Object.values(client.getState().missions).some((m) => m.goal.startsWith('Cache the prices'))).toBe(
+      false,
+    )
+    expect(screen.getByText('Enter to start · Shift+Enter for a new line')).toBeTruthy()
+
+    await user.type(goal, '{Enter}')
+    await screen.findByRole('list', { name: 'Thread' })
+    expect(missionWith(client, 'Cache the prices\nKeep the API unchanged')).toBeTruthy()
+  })
+
+  it('does nothing on Enter with nothing typed, and keeps its choices in reach by name', async () => {
+    const { client, user } = mount('/')
+    const goal = await screen.findByRole('textbox', { name: 'Goal' })
+    const before = Object.keys(client.getState().missions).length
+    await user.type(goal, '{Enter}')
+    expect(Object.keys(client.getState().missions)).toHaveLength(before)
+    expect(document.activeElement).toBe(goal)
+    const box = within(goal.closest('form') as HTMLElement)
+    for (const name of ['Repository', 'Branch', 'How the agents are organised', 'What the agents may do'])
+      expect(box.getByRole('combobox', { name })).toBeTruthy()
   })
 })
 

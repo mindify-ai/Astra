@@ -125,12 +125,11 @@ describe('signing in to sync', () => {
       />,
     )
     const user = userEvent.setup()
-    // No GitHub on this device (a phone): signing in to sync comes first.
-    await user.click(await screen.findByRole('link', { name: 'Sign in to sync →' }))
-    expect(screen.getByLabelText('Sync server')).toHaveProperty('value', 'sync.example.com')
-    expect(screen.getByText(/Signing in with GitHub is separate/)).toBeTruthy()
+    // A first launch opens on the account: one button, and the server it signs in to in a line.
+    const button = await screen.findByRole('button', { name: 'Get started →' })
+    expect(screen.getByText('Syncs with sync.example.com')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Sign up or log in →' }))
+    await user.click(button)
 
     await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce(), { timeout: 3000 })
     expect(signIn.mock.calls[0]?.[0]).toBe('https://sync.example.com')
@@ -148,10 +147,15 @@ describe('signing in to sync', () => {
       />,
     )
     const user = userEvent.setup()
-    const field = await screen.findByLabelText('Sync server')
-    const button = () => screen.getByRole('button', { name: 'Sign up or log in →' })
-    expect(field).toHaveProperty('value', 'https://goastra.cloud.run')
+    const button = () => screen.getByRole('button', { name: 'Get started →' })
+    // The server is a detail: said in a line, and a field only when you ask to change it.
+    expect(await screen.findByText('Syncs with goastra.cloud.run')).toBeTruthy()
+    expect(screen.queryByLabelText('Sync server')).toBeNull()
     expect(button()).toHaveProperty('disabled', false)
+    await user.click(screen.getByRole('button', { name: 'Change' }))
+    const field = screen.getByLabelText('Sync server')
+    expect(field).toHaveProperty('value', 'https://goastra.cloud.run')
+    expect(document.activeElement).toBe(field)
     await user.clear(field)
     expect(button()).toHaveProperty('disabled', true)
     expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
@@ -160,16 +164,43 @@ describe('signing in to sync', () => {
     await user.type(field, 'sync.example.com')
     expect(button()).toHaveProperty('disabled', false)
 
-    await user.click(screen.getByRole('link', { name: 'Open a local folder' }))
-    expect((await screen.findAllByText(/local folder/i)).length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('link', { name: 'Use Astra without an account →' }))
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
     expect(screen.queryByLabelText('Sync server')).toBeNull()
   })
 
-  it('without the capability (web), Continue with GitHub goes straight to repositories', async () => {
+  it('without a folder picker (web), says where agents run instead of offering a dead end', async () => {
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(<AstraApp client={client} platform="mac" history={{ memory: '/' }} />)
-    const link = await screen.findByRole('link', { name: 'Continue with GitHub →' })
-    expect(link.getAttribute('href')).toContain('/setup/repo')
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
+    const panel = screen.getByRole('region', { name: 'Agents run on your computer' })
+    expect(within(panel).getByRole('link', { name: 'Get the desktop app →' }).getAttribute('href')).toMatch(
+      /^https:\/\/github\.com\/mindify-ai\/Astra\/releases/,
+    )
+    expect(screen.queryByRole('button', { name: /Open a folder/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Clone from GitHub/ })).toBeNull()
+  })
+
+  it('goes Home by itself when a project opened on a computer arrives (web)', async () => {
+    const client = new MockClient({ seed: starterSeed, latency: 0 })
+    render(<AstraApp client={client} platform="mac" history={{ memory: '/' }} />)
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
+    await client.submit([
+      {
+        type: 'put',
+        entity: {
+          kind: 'repository',
+          id: 'r-gateway',
+          name: 'you/gateway',
+          source: 'local',
+          defaultBranch: 'main',
+          path: '/Users/you/code/gateway',
+          remoteUrl: null,
+        },
+      },
+    ])
+    expect(await screen.findByLabelText('Goal')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Choose a project.' })).toBeNull()
   })
 })
 
@@ -181,33 +212,41 @@ describe('GitHub on this machine (desktop app)', () => {
     signIn,
   })
 
-  it('signs in with GitHub only, never to the sync server', async () => {
+  it('signs in with GitHub in place, never to the sync server, and lists your repositories', async () => {
     const signIn = vi.fn<(server: string, s: Session) => Promise<void>>(async () => {})
     const github = new MockGithub(null, new MockAuth(undefined, 1))
-    const afterSignIn = vi.fn()
+    // Approving the code leaves this machine signed in to GitHub.
+    const afterSignIn = vi.fn(() => github.signedInAs('octocat'))
     github.afterSignIn = afterSignIn
+    const copy = vi.fn(async () => {})
+    const openUrl = vi.fn()
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(
       <AstraApp
         client={client}
         platform="mac"
         history={{ memory: '/' }}
-        host={{ account: account(signIn), github }}
+        host={{ account: account(signIn), github, copy, openUrl, pickFolder: async () => null }}
       />,
     )
     const user = userEvent.setup()
-    // Both are offered, separately: the account first, GitHub (to clone) a line below.
-    expect((await screen.findByRole('link', { name: 'Sign in to sync →' })).getAttribute('href')).toMatch(
-      /\/signin$/,
-    )
-    await user.click(screen.getByRole('link', { name: 'Clone from GitHub' }))
+    // The account comes first; GitHub is one of the two ways to choose a project, a step later.
+    await user.click(await screen.findByRole('link', { name: 'Use Astra without an account →' }))
+    expect(screen.getByRole('button', { name: /Open a folder/ })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Clone from GitHub/ }))
+
+    // No other screen: the code is here, already copied, with GitHub open in the browser.
     expect(await screen.findByLabelText('Your code')).toBeTruthy()
     expect(
       screen.getByText(/to let Astra see your profile and list and clone your repositories/),
     ).toBeTruthy()
-    expect(screen.getByText(/does not sign you in to sync/)).toBeTruthy()
+    expect(copy).toHaveBeenCalledWith('WDJB-MJHT')
+    expect(openUrl).toHaveBeenCalledWith('https://github.com/login/device')
     expect(screen.queryByLabelText('Sync server')).toBeNull()
-    await vi.waitFor(() => expect(afterSignIn).toHaveBeenCalledOnce(), { timeout: 3000 })
+
+    const list = await screen.findByRole('list', { name: 'GitHub repositories' }, { timeout: 3000 })
+    expect(within(list).getByText('octocat/hello-world')).toBeTruthy()
+    expect(afterSignIn).toHaveBeenCalledOnce()
     expect(signIn).not.toHaveBeenCalled()
   })
 
@@ -228,12 +267,16 @@ describe('GitHub on this machine (desktop app)', () => {
     expect(within(list).getByText('PRIVATE')).toBeTruthy()
     expect(screen.getByText(/@octocat/)).toBeTruthy()
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search repositories' }), 'pay')
+    const search = screen.getByRole('searchbox', { name: 'Search GitHub repositories' })
+    expect(document.activeElement).toBe(search)
+    await user.type(search, 'pay')
     expect(within(list).queryByText('octocat/hello-world')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByText('Clones go to ~/Code')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Clone octo-org/payments' }))
-    expect(await screen.findByText('Cloned octo-org/payments into ~/Code/payments')).toBeTruthy()
+    // The first project goes straight on: no agent is connected here, so Connect is next.
+    expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
     expect(github.cloned).toEqual(['octo-org/payments'])
     const repo = client.getState().repositories['r-gh-octo-org-payments']
     expect(repo).toMatchObject({
@@ -243,22 +286,66 @@ describe('GitHub on this machine (desktop app)', () => {
       path: '/Users/you/Code/payments',
       remoteUrl: 'https://github.com/octo-org/payments.git',
     })
-    // Added and selected: on to connecting agents.
-    expect(screen.getByRole('button', { name: 'Selected' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Continue →' })).toHaveProperty('disabled', false)
   })
 
-  it('offers to sign in when GitHub is not signed in on this machine', async () => {
-    const client = new MockClient({ seed: starterSeed, latency: 0 })
+  it('adds a later repository and stays, so you can add more', async () => {
+    const github = new MockGithub('octocat')
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
     render(
       <AstraApp
         client={client}
         platform="mac"
         history={{ memory: '/setup/repo?source=github' }}
-        host={{ github: new MockGithub(null) }}
+        host={{ github }}
       />,
     )
-    const link = await screen.findByRole('link', { name: 'Sign in with GitHub →' })
-    expect(link.getAttribute('href')).toContain('/signin/github')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Clone octocat/hello-world' }))
+    expect(await screen.findByText('Cloned octocat/hello-world into ~/Astra/hello-world')).toBeTruthy()
+    expect(client.getState().repositories['r-gh-octocat-hello-world']?.defaultBranch).toBe('main')
+    // Cloned once: the row now selects it.
+    expect(screen.getByRole('button', { name: 'Select octocat/hello-world' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Select a repository' })).toBeTruthy()
+  })
+
+  it('says so when GitHub cannot be reached, and can try again', async () => {
+    const client = new MockClient({ seed: starterSeed, latency: 0 })
+    const github = new MockGithub(null)
+    const start = vi.spyOn(github.auth, 'start')
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/setup/repo?source=github' }}
+        host={{ github }}
+      />,
+    )
+    const user = userEvent.setup()
+    const alert = await screen.findByRole('alert')
+    expect(
+      within(alert).getByText('Astra could not reach GitHub. Check your connection and try again.'),
+    ).toBeTruthy()
+    const calls = start.mock.calls.length
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(start.mock.calls.length).toBe(calls + 1)
+    // Back to the two choices.
+    await user.click(screen.getByRole('button', { name: '← Back' }))
+    expect(screen.getByRole('button', { name: /Clone from GitHub/ })).toBeTruthy()
+  })
+
+  it('connects GitHub from Settings on its own page', async () => {
+    const github = new MockGithub(null, new MockAuth(undefined, 1))
+    const afterSignIn = vi.fn()
+    github.afterSignIn = afterSignIn
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    render(
+      <AstraApp client={client} platform="mac" history={{ memory: '/signin/github' }} host={{ github }} />,
+    )
+    expect(await screen.findByRole('heading', { name: 'Connect GitHub.' })).toBeTruthy()
+    expect(await screen.findByLabelText('Your code')).toBeTruthy()
+    expect(screen.getByText(/does not sign you in to sync/)).toBeTruthy()
+    // Not a step of the way in.
+    expect(screen.queryByRole('list', { name: 'Getting started' })).toBeNull()
+    await vi.waitFor(() => expect(afterSignIn).toHaveBeenCalledOnce(), { timeout: 3000 })
   })
 })

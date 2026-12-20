@@ -17,9 +17,12 @@ export const ASTRA_MEMBER = {
   price: '$10',
   currency: 'USD',
   interval: 'month',
-  /** The no-card trial a new account starts with (`STRIPE_TRIAL_DAYS` on the relay), of `trialLevel`. */
+  /**
+   * The no-card trial a new account starts with (`STRIPE_TRIAL_DAYS` on the relay), of `trialLevel`: Sync, which
+   * has every feature. A sync server says which level its own trial is of (`MemberOffer.trialLevel`).
+   */
   trialDays: 7,
-  trialLevel: 'pro' as PlanLevel,
+  trialLevel: 'sync' as PlanLevel,
   /** What every membership includes. */
   includes: [
     'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
@@ -112,13 +115,74 @@ export const trialDaysLeft = (plan: Plan | null | undefined, now: number = Date.
     ? Math.max(1, Math.ceil((Date.parse(plan.trialEndsAt) - now) / 86_400_000))
     : 0
 
+/** How a plan stands, in a word (usage data and cohorts): free, on the no-card trial, or the paid level. */
+export type PlanStatus = 'free' | 'trial' | PlanLevel
+
+export const planStatus = (plan: Plan | null | undefined, now: number = Date.now()): PlanStatus => {
+  if (onTrial(plan, now)) return 'trial'
+  const level = planLevel(plan)
+  if (!plan || !level) return 'free'
+  // A trial whose time is up, before the sync server has put the plan as free.
+  const lapsed = plan.trialEndsAt !== null && plan.cancelAtPeriodEnd && plan.renewsAt === plan.trialEndsAt
+  return lapsed ? 'free' : level
+}
+
+/** The app reminds a person on the trial to set up billing from this many days before it ends. */
+export const TRIAL_REMINDER_DAYS = 3
+
+/**
+ * Checkout keeps a trial's remaining days (the first payment is taken when it ends) only while its end is this
+ * far off; nearer, the membership starts the day you subscribe. `MIN_CHECKOUT_TRIAL_SECS` in the relay's
+ * `billing.rs`, with a margin for the time Stripe's page stays open.
+ */
+const CHECKOUT_KEEPS_TRIAL_MS = 48 * 3_600_000 + 30 * 60_000
+
+export interface TrialReminder {
+  /** `soon` from three days out, `last` in the final day: putting one away does not put away the next. */
+  stage: 'soon' | 'last'
+  daysLeft: number
+  /** The plan the trial is of, which is the one billing carries on. */
+  level: PlanLevel
+  endsAt: string
+  /** Subscribing now takes the first payment when the trial ends; false when it would start today. */
+  paysLater: boolean
+}
+
+/** What to remind a person on the trial of, once its end is near; null before that, after it, or off the trial. */
+export const trialReminder = (
+  plan: Plan | null | undefined,
+  now: number = Date.now(),
+): TrialReminder | null => {
+  const daysLeft = trialDaysLeft(plan, now)
+  const level = planLevel(plan)
+  if (!plan?.trialEndsAt || !level || daysLeft === 0 || daysLeft > TRIAL_REMINDER_DAYS) return null
+  return {
+    stage: daysLeft === 1 ? 'last' : 'soon',
+    daysLeft,
+    level,
+    endsAt: plan.trialEndsAt,
+    paysLater: Date.parse(plan.trialEndsAt) - now >= CHECKOUT_KEEPS_TRIAL_MS,
+  }
+}
+
+/** "in 3 days", "tomorrow", "today": when a trial ends, by the calendar where the person is in its last day. */
+export const trialEndsWords = (
+  reminder: Pick<TrialReminder, 'daysLeft' | 'endsAt'>,
+  now: number = Date.now(),
+): string => {
+  if (reminder.daysLeft > 1) return `in ${reminder.daysLeft} days`
+  return new Date(reminder.endsAt).getDate() === new Date(now).getDate() ? 'today' : 'tomorrow'
+}
+
 /** "7 days free, then $10 a month". */
 export const memberOffer = (): string =>
   `${ASTRA_MEMBER.trialDays} days free, then ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
 
-/** "Start with 7 days of Pro, free. No card." */
-export const trialOffer = (days: number = ASTRA_MEMBER.trialDays): string =>
-  `Start with ${days} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name}, free. No card.`
+/** "Start with 7 days of Sync, free. No card." */
+export const trialOffer = (
+  days: number = ASTRA_MEMBER.trialDays,
+  level: PlanLevel = ASTRA_MEMBER.trialLevel,
+): string => `Start with ${days} days of ${memberLevel(level).name}, free. No card.`
 
 /** What a sync server sells, before anyone signs in (`GET /v1/billing/offer`). */
 export interface MemberOffer {
@@ -127,9 +191,15 @@ export interface MemberOffer {
   levels: PlanLevel[]
   /** The no-card trial a new account starts with; 0 when there is none. */
   trialDays: number
+  /** The membership the trial is of; absent from a sync server that does not say (read it with `trialLevelOf`). */
+  trialLevel?: PlanLevel
 }
 
 const NO_MEMBER_OFFER: MemberOffer = { enabled: false, levels: [], trialDays: 0 }
+
+/** The membership a sync server's trial is of: what it says, else Sync. */
+export const trialLevelOf = (offer: MemberOffer | null | undefined): PlanLevel =>
+  offer?.trialLevel ?? ASTRA_MEMBER.trialLevel
 
 /** A membership offer from the relay's JSON; nothing on offer when it is not one. */
 export function parseMemberOffer(json: unknown): MemberOffer {
@@ -138,7 +208,11 @@ export function parseMemberOffer(json: unknown): MemberOffer {
   const levels = MEMBER_LEVELS.map((l) => l.level).filter((l) => (o.levels as unknown[]).includes(l))
   const days =
     typeof o.trialDays === 'number' && Number.isFinite(o.trialDays) ? Math.max(0, Math.trunc(o.trialDays)) : 0
-  return levels.length ? { enabled: true, levels, trialDays: days } : NO_MEMBER_OFFER
+  if (!levels.length) return NO_MEMBER_OFFER
+  const trialLevel = MEMBER_LEVELS.find((l) => l.level === o.trialLevel)?.level
+  return trialLevel
+    ? { enabled: true, levels, trialDays: days, trialLevel }
+    : { enabled: true, levels, trialDays: days }
 }
 
 /** What a relay sells. Never rejects: one that cannot be reached, or from before levels, offers nothing here. */

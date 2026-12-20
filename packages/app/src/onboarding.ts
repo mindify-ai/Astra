@@ -41,8 +41,8 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
     title: 'Add a repository',
     why: 'Agents work on a real repository. Astra never copies your code anywhere: each agent gets its own git worktree on the machine that runs it.',
     how: [
-      'Choose GitHub to pick one of your repositories, or open a local folder.',
-      'Astra detects the default branch. Missions branch from it.',
+      'Open a folder that git manages, or choose Clone from GitHub and pick one of your repositories.',
+      'Astra reads the branch the repository has. Missions branch from it.',
       'Switch repositories at any time from the selector in the top bar.',
     ],
     tip: 'Add every repository you work on. Each mission belongs to one.',
@@ -53,7 +53,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
     title: 'Connect an agent',
     why: 'Astra comes with its own agent, Astra Agent, and runs agents from any vendor or harness beside it: Claude Code, Codex, Gemini CLI, LangGraph, a local model, or your own command.',
     how: [
-      'Open Connect agents and pick an agent from the catalog. Astra Agent runs on Astra Cloud and comes with Astra Member and its free trial.',
+      'Open Connect agents and pick an agent from the catalog. Astra Agent runs on Astra Cloud and comes with Astra Member and its free trial, where it is connected for you with your first project.',
       'Choose where each agent runs: this machine, or a runner node on a server.',
       'Choose when each may run commands: Ask me, Ask anyone who can steer, or Run without asking.',
       'Connect Claude Code, then add design skills from the Skills tab. With Claude Code connected, every seat of a new mission runs on it; change that in Settings, under Agents.',
@@ -69,7 +69,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
       'Describe the goal in plain words, as you would to a teammate.',
       'Leave How on Auto and Astra picks the shape and the team, or pick Solo, Pipeline, Swarm, Race or Review loop yourself.',
       'Add Done when and Constraints lines if you want the agents held to them.',
-      'Press Start mission. On the keyboard, ⌘ Enter (Ctrl Enter) starts it from the goal box.',
+      'Press Start mission, or Enter in the goal box on Home (Shift+Enter starts a new line).',
     ],
     tip: 'Start small: a bug fix or a focused feature shows you the whole loop in a few minutes.',
     cta: 'Start a mission',

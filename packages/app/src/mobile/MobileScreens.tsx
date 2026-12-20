@@ -10,6 +10,7 @@ import {
   runnerNodes,
   specSummary,
   splitSimulations,
+  trialLevelOf,
   type WorkMode,
   workModeInfo,
 } from '@astra/client'
@@ -40,6 +41,7 @@ import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
 import { useNeedsYou } from '../screens/Home'
+import { firstName } from '../screens/Onboarding'
 import { checksStatus, resultsOf, useVerdict } from '../screens/Review'
 import { SuggestedSkills } from '../screens/Skills'
 import {
@@ -61,7 +63,6 @@ import {
 import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { DecisionBanner, shapeLabel } from '../shared/decision'
 import { MergeNotice, useResultMerge } from '../shared/git'
-import { PlanCards } from '../shared/plans'
 import { sendFromComposer } from '../shared/sideChat'
 import { SimulationPanel } from '../shared/simulation'
 import { latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
@@ -80,12 +81,12 @@ const rowLink =
   'flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1 text-ink no-underline'
 
 /**
- * The phone's form of Welcome's account-first entry: signed out of a sync server that has accounts, the Astra
- * Member account comes first, with the free trial where the server sells memberships.
+ * The phone's form of the account step: signed out of a sync server that has accounts, the Astra account comes
+ * first, in one button, with the free trial where the server sells memberships.
  */
 function MobileMemberCard() {
   const { account } = useHost()
-  const { astraAgent, members, offer } = useCredit()
+  const { astraAgent, members } = useCredit()
   const render = useLinkRenderer()
   if (!account || account.person !== null) return null
   const trialDays = members?.trialDays ?? 0
@@ -97,27 +98,20 @@ function MobileMemberCard() {
       <Eyebrow>{ASTRA_MEMBER.name}</Eyebrow>
       <p className="m-0 text-ink-muted">
         {trial
-          ? `Sign up and your first ${trialDays} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name} are free, no card: Astra Agent on Astra Cloud works on your code, and your workspace syncs to this phone.`
+          ? `Your account starts with ${trialDays} days of ${memberLevel(trialLevelOf(members)).name}, free, with no card: your workspace syncs to this phone, and Astra Agent works on your code.`
           : free
             ? 'Sign up free and Astra Agent on Astra Cloud works on your code, no key needed.'
             : 'Sign in to sync your workspace to this phone and follow your agents from anywhere.'}
       </p>
-      <div className="flex flex-col gap-2">
-        {render({
-          to: '/signin',
-          className: buttonClass('primary', 'touch'),
-          children: trial
-            ? `Start ${trialDays}-day free trial →`
-            : free
-              ? 'Start free →'
-              : 'Sign in to sync →',
-        })}
-        {trial || free
-          ? render({ to: '/signin', className: buttonClass('outline', 'touch'), children: 'Log in' })
-          : null}
-      </div>
-      {members ? (
-        <PlanCards mobile compact offer={offer} offered={members.levels} credit={offer?.enabled === true} />
+      {render({
+        to: '/signin',
+        className: buttonClass('primary', 'touch'),
+        children: trial ? `Start ${trialDays}-day free trial →` : free ? 'Start free →' : 'Sign in to sync →',
+      })}
+      {trial || free ? (
+        <p className="m-0 text-[13px] leading-5 text-ink-muted">
+          Already have an account? It logs you in too.
+        </p>
       ) : null}
     </Card>
   )
@@ -138,6 +132,8 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const me = s.people[s.me]
+  // Nobody has started a mission in this workspace yet.
+  const newHere = Object.keys(s.missions).length === 0
   // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
   const roster = rosterOf(s)
   const preview = usePromptPreview(s, goal, shape, only)
@@ -181,11 +177,12 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
         ))}
       </select>
       <div className="flex flex-col gap-3">
-        <Eyebrow>Welcome back, {me?.name}</Eyebrow>
-        <h1 className="m-0 text-display-sm uppercase">Start a mission.</h1>
+        <Eyebrow>{newHere ? `Welcome, ${firstName(me?.name)}` : `Welcome back, ${me?.name}`}</Eyebrow>
+        <h1 className="m-0 text-display-sm uppercase">
+          {newHere ? 'Start your first mission.' : 'Start a mission.'}
+        </h1>
       </div>
       <MobileMemberCard />
-      <GettingStartedCard mobile />
       <form
         className="flex flex-col rounded-sm border border-line-strong bg-surface-raised"
         onSubmit={(e) => {
@@ -197,7 +194,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           aria-label="Goal"
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
-          placeholder="Describe the goal for your agents."
+          placeholder="What should your agents do?"
           className="box-border min-h-24 resize-none border-0 bg-transparent p-3 text-[16px] leading-6 text-ink -outline-offset-2"
         />
         <div className="flex items-center gap-2 border-t border-line p-2">
@@ -246,6 +243,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           </div>
         ) : null}
       </form>
+      <GettingStartedCard mobile />
       <section className="flex flex-col gap-3">
         <SectionHeading tone={needs.length ? 'needsYou' : 'idle'}>Needs you · {needs.length}</SectionHeading>
         <div className="border-t border-line">

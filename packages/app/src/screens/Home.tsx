@@ -10,8 +10,8 @@ import {
   Status,
 } from '@astra/ui'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
-import { useAstraState, useClient, useUi } from '../context'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useAstraState, useClient, useTelemetry, useUi } from '../context'
 import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
@@ -27,9 +27,12 @@ import {
 import { workModes } from '../shared/workMode'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { GettingStartedCard } from './Guide'
+import { firstName } from './Onboarding'
 
 const rowLink = 'flex flex-col gap-0.5 border-b border-line-subtle py-3 text-ink no-underline'
-const selectCls = 'h-8 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink'
+/** A choice in the prompt's toolbar: quiet until you reach for it. */
+const chipCls =
+  'h-8 max-w-56 cursor-pointer rounded-sm border border-line bg-transparent px-2 text-[13px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink focus:text-ink'
 
 export function useNeedsYou() {
   const s = useAstraState()
@@ -73,9 +76,12 @@ export function useNeedsYou() {
 
 /** Goals that show the whole loop on any repository, offered until you have started a mission of your own. */
 const EXAMPLE_GOALS = [
-  'Explain how this repository is organised and write it up in ARCHITECTURE.md',
-  'Find a function with no tests and add tests for it',
-  'Read the README, follow its setup steps, and fix whatever is out of date',
+  {
+    label: 'Understand',
+    goal: 'Explain how this repository is organised and write it up in ARCHITECTURE.md',
+  },
+  { label: 'Test', goal: 'Find a function with no tests and add tests for it' },
+  { label: 'Tidy', goal: 'Read the README, follow its setup steps, and fix whatever is out of date' },
 ]
 
 /** Under the goal box while no agent is connected: a mission needs one. */
@@ -102,6 +108,7 @@ export function Home() {
   const client = useClient()
   const ui = useUi()
   const navigate = useNavigate()
+  const telemetry = useTelemetry()
   const [goal, setGoal] = useState('')
   const [shape, setShape] = useState<Shape>('auto')
   const [workMode, setWorkMode] = useState<WorkMode>('build')
@@ -124,9 +131,19 @@ export function Home() {
   // A first visit (no mission in this repository yet) starts in the goal box: typing is all that is left.
   const firstVisit = missions.length === 0
   const startHere = useRef(firstVisit)
+  // Nobody has started a mission in this workspace: the last step of the way in, not a return.
+  const newHere = Object.keys(s.missions).length === 0
   useEffect(() => {
     if (startHere.current) goalBox.current?.focus()
   }, [])
+  // The box grows with what is typed, up to its cap, like a chat box: nothing to drag.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again whenever the text changes
+  useLayoutEffect(() => {
+    const box = goalBox.current
+    if (!box) return
+    box.style.height = 'auto'
+    if (box.scrollHeight > 0) box.style.height = `${box.scrollHeight}px`
+  }, [goal])
 
   const start = async () => {
     if (roster.length === 0) return
@@ -169,30 +186,47 @@ export function Home() {
       }
     >
       <main className="mx-auto box-border flex w-full max-w-[1056px] flex-col px-6 pt-24 pb-12 sm:px-12">
-        <Eyebrow>Welcome back, {me?.name ?? ''}</Eyebrow>
-        <h1 className="m-0 mt-6 text-display-md uppercase">Start a mission.</h1>
+        <Eyebrow>{newHere ? `Welcome, ${firstName(me?.name)}` : `Welcome back, ${me?.name ?? ''}`}</Eyebrow>
+        <h1 className="m-0 mt-6 text-display-md uppercase">
+          {newHere ? 'Start your first mission.' : 'Start a mission.'}
+        </h1>
         <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
-          Give one goal to every agent you have connected, from any vendor or harness.
+          {newHere
+            ? 'Describe what you want done. Your agents get to work, each on its own branch, and you choose what to merge.'
+            : 'Give one goal to every agent you have connected, from any vendor or harness.'}
         </p>
 
-        <GettingStartedCard />
-
+        {/* The prompt comes first: one box, what to do in it, and everything else a quiet choice under it. */}
         <form
-          className="mt-8 flex flex-col rounded-sm border border-line-strong bg-surface-raised"
+          className="mt-8 flex flex-col rounded-sm border border-line-strong bg-surface-raised transition-colors focus-within:border-signal"
           onSubmit={(e) => {
             e.preventDefault()
             void start()
           }}
         >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
-            <label htmlFor="home-repo" className="text-kicker uppercase text-ink-muted">
-              Repository
-            </label>
+          <textarea
+            ref={goalBox}
+            aria-label="Goal"
+            aria-describedby="home-goal-keys"
+            rows={2}
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter starts, as in every chat box; Shift+Enter is a new line. Never mid-composition (IME).
+              // The box shows focus itself (its border turns to the signal), so the field draws no second ring.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey || e.altKey) return
+              e.preventDefault()
+              void start()
+            }}
+            placeholder="What should your agents do? For example: add rate limiting to the gateway and keep the public API unchanged."
+            className="box-border max-h-80 min-h-24 resize-none border-0 bg-transparent px-5 pt-5 pb-3 text-lead text-ink focus-visible:shadow-none placeholder:text-ink-muted"
+          />
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
             <select
-              id="home-repo"
+              aria-label="Repository"
               value={ui.repoId}
               onChange={(e) => ui.setRepoId(e.target.value)}
-              className={`${selectCls} font-mono text-data`}
+              className={`${chipCls} font-mono text-data`}
             >
               {Object.values(s.repositories).map((r) => (
                 <option key={r.id} value={r.id}>
@@ -200,57 +234,22 @@ export function Home() {
                 </option>
               ))}
             </select>
-            <label htmlFor="home-branch" className="ml-3 text-kicker uppercase text-ink-muted">
-              Branch
-            </label>
             <select
-              id="home-branch"
+              aria-label="Branch"
               value={branch || repo?.defaultBranch}
               onChange={(e) => setBranch(e.target.value)}
-              className={`${selectCls} font-mono text-data`}
+              className={`${chipCls} font-mono text-data`}
             >
               {[...new Set([repo?.defaultBranch ?? 'main', 'develop'])].map((b) => (
                 <option key={b}>{b}</option>
               ))}
             </select>
-            <div className="grow" />
-            <Link to="/setup/repo" className={inlineLinkClass}>
-              + Add a repository
-            </Link>
-          </div>
-          <textarea
-            ref={goalBox}
-            aria-label="Goal"
-            rows={3}
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void start()
-            }}
-            placeholder="Describe the goal. For example: add rate limiting to the gateway and keep the public API unchanged."
-            className="box-border min-h-26 resize-y border-0 bg-transparent p-4 text-body text-ink -outline-offset-2"
-          />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3">
-            <SpecChips prompt={goal} onChange={setGoal} focus={() => goalBox.current?.focus()} />
-            <div className="grow" />
-            {preview && roster.length > 0 ? (
-              <span className="flex items-center gap-2 text-ink-muted" aria-live="polite">
-                <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
-                <Spec>
-                  {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)} ·{' '}
-                  {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on{' '}
-                  {only ? only.name : `${roster.length} ${roster.length === 1 ? 'agent' : 'agents'}`}
-                </Spec>
-              </span>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line px-4 py-3">
-            <TopologySelect value={shape} onChange={setShape} className={selectCls} />
+            <TopologySelect value={shape} onChange={setShape} className={chipCls} />
             <select
               aria-label="What the agents may do"
               value={workMode}
               onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-              className={selectCls}
+              className={chipCls}
             >
               {workModes.map((w) => (
                 <option key={w} value={w}>
@@ -258,9 +257,6 @@ export function Home() {
                 </option>
               ))}
             </select>
-            <Link to="/missions/new" search={{ goal: goal || undefined }} className={inlineLinkClass}>
-              More options
-            </Link>
             <div className="grow" />
             <Button
               type="submit"
@@ -274,27 +270,56 @@ export function Home() {
           {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
           {roster.length === 0 ? <NoAgent /> : null}
         </form>
+        {/* What the prompt adds up to, as it is typed; then the quiet extras. */}
+        <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
+          <SpecChips prompt={goal} onChange={setGoal} focus={() => goalBox.current?.focus()} />
+          <div className="grow" />
+          {preview && roster.length > 0 ? (
+            <span className="flex items-center gap-2 text-ink-muted" aria-live="polite">
+              <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
+              <Spec>
+                {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)} ·{' '}
+                {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on{' '}
+                {only ? only.name : `${roster.length} ${roster.length === 1 ? 'agent' : 'agents'}`}
+              </Spec>
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Spec id="home-goal-keys">Enter to start · Shift+Enter for a new line</Spec>
+          <div className="grow" />
+          <Link to="/missions/new" search={{ goal: goal || undefined }} className={inlineLinkClass}>
+            More options
+          </Link>
+          <Link to="/setup/repo" className={inlineLinkClass}>
+            + Add a repository
+          </Link>
+        </div>
         {firstVisit ? (
-          <div className="mt-4 flex flex-col gap-2">
-            <Spec>Or try one of these</Spec>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {EXAMPLE_GOALS.map((g) => (
-                <li key={g}>
+          <section aria-label="Ideas for a first mission" className="mt-8 flex flex-col gap-3">
+            <Spec>Not sure where to start? Pick one, then make it yours</Spec>
+            <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-3">
+              {EXAMPLE_GOALS.map((g, i) => (
+                <li key={g.goal} className="flex">
                   <button
                     type="button"
-                    className="border-0 bg-transparent p-0 text-left text-ink-muted hover:text-ink"
+                    className="flex w-full cursor-pointer flex-col gap-2 rounded-sm border border-line bg-transparent p-4 text-left text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
                     onClick={() => {
-                      setGoal(g)
+                      setGoal(g.goal)
                       goalBox.current?.focus()
+                      telemetry.capture('example_goal_used', { index: i })
                     }}
                   >
-                    {g}
+                    <span className="text-kicker uppercase text-ink">{g.label}</span>
+                    <span className="text-[13px] leading-5">{g.goal}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          </div>
+          </section>
         ) : null}
+
+        <GettingStartedCard />
 
         <div className="mt-16 flex flex-wrap gap-x-12 gap-y-8">
           <section className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">

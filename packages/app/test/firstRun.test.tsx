@@ -6,11 +6,14 @@ import {
   CreditError,
   DEFAULT_CREDIT_MODELS,
   demoSeed,
+  type GitHost,
+  MemoryTelemetry,
   MockAgentSecrets,
   MockAuth,
   MockClient,
   MockCredit,
   type Op,
+  type PlanLevel,
   type SeedFile,
   starterSeed,
 } from '@astra/client'
@@ -58,8 +61,12 @@ interface Setup {
   signedIn?: boolean
   /** The sync server gives new accounts credit. */
   offer?: boolean
+  /** The sync server runs Astra Agent on Astra Cloud. */
+  astraAgent?: boolean
   /** The sync server sells memberships, with a no-card trial of this many days. */
   trialDays?: number
+  /** The membership the sync server says its trial is of. */
+  trialLevel?: PlanLevel
   balance?: Partial<CreditBalance>
   /** Keys already saved on this machine. */
   keys?: Partial<Record<AgentSecretName, string>>
@@ -68,6 +75,10 @@ interface Setup {
   path?: string
   seed?: SeedFile
   folder?: string | null
+  /** Git on this machine, to ask what the chosen folder is. */
+  git?: Partial<GitHost>
+  /** Collects usage events. */
+  telemetry?: MemoryTelemetry
 }
 
 function mount(setup: Setup = {}) {
@@ -78,28 +89,54 @@ function mount(setup: Setup = {}) {
   const pickFolder = vi.fn(async () =>
     setup.folder === undefined ? '/Users/you/code/gateway' : setup.folder,
   )
+  const signIn = vi.fn(async () => {})
   const host: HostCapabilities = {
     account: {
       server: 'goastra.cloud.run',
       person: setup.signedIn ? { kind: 'person', id: 'p-me', name: 'Ada', initials: 'AD' } : null,
-      auth: () => new MockAuth(),
-      signIn: async () => {},
+      // A sync server with Astra accounts: sign up or log in, in the browser.
+      auth: () =>
+        Object.assign(new MockAuth(), {
+          memberSignIn: async () => ({
+            token: 'demo',
+            workspaceId: 'ws-ada',
+            person: { kind: 'person' as const, id: 'p-me', name: 'Ada', initials: 'AD' },
+            expiresAt: '2027-01-01T00:00:00Z',
+          }),
+        }),
+      signIn,
     },
     pickFolder,
+    git: setup.git as GitHost | undefined,
     agentSecrets,
     credit: {
       balance: setup.signedIn ? () => credit.balance() : undefined,
-      offer: async () => (setup.offer === false ? { ...OFFER, enabled: false } : OFFER),
+      offer: async () => ({
+        ...OFFER,
+        enabled: setup.offer !== false,
+        astraAgent: setup.astraAgent === true,
+      }),
       members:
         setup.trialDays === undefined
           ? undefined
-          : async () => ({ enabled: true, levels: ['sync', 'pro', 'max'], trialDays: setup.trialDays ?? 0 }),
+          : async () => ({
+              enabled: true,
+              levels: ['sync', 'pro', 'max'],
+              trialDays: setup.trialDays ?? 0,
+              ...(setup.trialLevel ? { trialLevel: setup.trialLevel } : {}),
+            }),
     },
   }
   const { unmount } = render(
-    <AstraApp client={client} platform="mac" history={{ memory: setup.path ?? '/' }} host={host} />,
+    <AstraApp
+      client={client}
+      platform="mac"
+      history={{ memory: setup.path ?? '/' }}
+      host={host}
+      telemetry={setup.telemetry}
+    />,
   )
-  return { client, credit, agentSecrets, pickFolder, unmount, user: userEvent.setup() }
+  return { client, credit, agentSecrets, pickFolder, signIn, unmount, user: userEvent.setup() }
 }
 
 /** A workspace with an agent connected on this machine. */
@@ -112,62 +149,192 @@ const oneAgentSeed: SeedFile = {
   ),
 }
 
-describe('first launch', () => {
-  it('opens on signing in to sync, with no credit to promise', async () => {
-    mount()
-    const signIn = await screen.findByRole('link', { name: 'Sign in to sync →' })
-    expect(signIn.getAttribute('href')).toMatch(/\/signin$/)
-    expect(screen.queryByText(/Start free/)).toBeNull()
-    expect(screen.queryByText(/Claude credit/)).toBeNull()
-    // A folder without an account is still one click away, and GitHub is not the headline.
-    expect(screen.getByRole('button', { name: 'Open a local folder' })).toBeTruthy()
+// A trial ends the moment it would renew, so both dates are one instant.
+const trialEnds = new Date(Date.now() + 7 * 86_400_000).toISOString()
+
+/** The workspace of a new account: the relay started the no-card trial of Sync when it signed up. */
+const trialSeed: SeedFile = {
+  ...firstRunSeed,
+  entities: [
+    ...firstRunSeed.entities,
+    {
+      kind: 'plan',
+      id: firstRunSeed.me,
+      personId: firstRunSeed.me,
+      tier: 'pro',
+      renewsAt: trialEnds,
+      cancelAtPeriodEnd: true,
+      level: 'sync',
+      trialEndsAt: trialEnds,
+    },
+  ],
+}
+
+const steps = () => within(screen.getByRole('list', { name: 'Getting started' })).getAllByRole('listitem')
+const currentStep = () => steps().find((li) => li.getAttribute('aria-current') === 'step')?.textContent
+
+describe('first launch, step 1: the account', () => {
+  it('opens on one question: sign up or log in', async () => {
+    const { signIn, user } = mount()
+    const button = await screen.findByRole('button', { name: 'Get started →' })
+    // A welcome, and how short the way in is.
+    expect(screen.getByRole('heading', { name: 'Welcome to Astra.' })).toBeTruthy()
+    expect(screen.getByText('Three steps to your first mission')).toBeTruthy()
+    expect(
+      screen.getByText('Sign up or log in, in your browser. Astra comes back here by itself.'),
+    ).toBeTruthy()
+    expect(currentStep()).toMatch(/Account/)
+    // Nothing else to decide first: no plans to compare, no server to type, no GitHub.
+    expect(screen.queryByRole('list', { name: 'Astra Member plans' })).toBeNull()
+    expect(screen.queryByLabelText('Sync server')).toBeNull()
+    expect(screen.getByText('Syncs with goastra.cloud.run')).toBeTruthy()
     expect(screen.queryByText(/Continue with GitHub/)).toBeNull()
-  })
-
-  it('puts the Astra Member account first: signing up starts the free trial, then three plans', async () => {
-    mount({ trialDays: 7 })
-    const start = await screen.findByRole('link', { name: 'Start 7-day free trial →' })
-    expect(start.getAttribute('href')).toMatch(/\/signin$/)
-    expect(screen.getByRole('link', { name: 'Log in' }).getAttribute('href')).toMatch(/\/signin$/)
-    expect(screen.getByText(/Your first 7 days of Pro are free, with no card/)).toBeTruthy()
-    const plans = screen.getByRole('list', { name: 'Astra Member plans' })
-    expect(within(plans).getByLabelText('Astra Member Sync, $10 a month (USD)')).toBeTruthy()
-    expect(within(plans).getByLabelText('Astra Member Pro, $20 a month (USD)')).toBeTruthy()
-    expect(within(plans).getByLabelText('Astra Member Max, $100 a month (USD)')).toBeTruthy()
-    expect(within(plans).getByText('Free for 7 days')).toBeTruthy()
-    // Before signing in the cards only describe the plans.
-    expect(within(plans).queryByRole('button')).toBeNull()
-    // Astra without an account is still a line below.
-    expect(screen.getByRole('button', { name: 'Open a local folder' })).toBeTruthy()
-  })
-
-  it('promises no credit on a sync server that gives none', async () => {
-    mount({ offer: false })
-    await screen.findByRole('link', { name: 'Sign in to sync →' })
-    expect(screen.queryByText('Start free →')).toBeNull()
+    // No trial or credit is promised where the sync server gives none.
+    expect(screen.queryByText(/free/i)).toBeNull()
     expect(screen.queryByText(/Claude credit/)).toBeNull()
+
+    await user.click(button)
+    await waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    expect(await screen.findByText('Signed in as Ada. Opening your workspace…')).toBeTruthy()
   })
 
-  it('names no agent on the sign-in screen', async () => {
-    mount({ path: '/signin' })
-    expect(await screen.findByText(/Sign in with your Astra account to sync this workspace/)).toBeTruthy()
+  it('says what the free trial is, once: seven days of Sync, no card, and what follows', async () => {
+    mount({ trialDays: 7, astraAgent: true })
+    expect(
+      await screen.findByText(
+        'Your team of coding agents, on your own repository. Start with 7 days of Sync, free. No card.',
+      ),
+    ).toBeTruthy()
+    const trial = screen.getByRole('region', { name: '7-day free trial' })
+    expect(within(trial).getByRole('heading', { name: '7 days of Sync, free' })).toBeTruthy()
+    expect(
+      within(trial)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Astra Agent works on your code right away, with no API key',
+      'Your workspace on every device, the web app and your phone',
+      'Follow your agents and approve their commands from anywhere',
+    ])
+    expect(within(trial).getByText(/keep Sync for \$10 a month, or carry on without syncing/)).toBeTruthy()
+    expect(within(trial).getByText(/Nothing is charged unless you choose a plan/)).toBeTruthy()
+    // The price list waits in Settings, where a plan is chosen.
+    expect(screen.queryByRole('list', { name: 'Astra Member plans' })).toBeNull()
+  })
+
+  it('names the plan the sync server says its trial is of, and no agent it does not run', async () => {
+    mount({ trialDays: 14, trialLevel: 'pro' })
+    expect(
+      await screen.findByText(
+        'Your team of coding agents, on your own repository. Start with 14 days of Pro, free. No card.',
+      ),
+    ).toBeTruthy()
+    const trial = screen.getByRole('region', { name: '14-day free trial' })
+    expect(within(trial).getByText(/keep Pro for \$20 a month/)).toBeTruthy()
+    expect(within(trial).queryByText(/Astra Agent/)).toBeNull()
+  })
+
+  it('promises nothing on a sync server that sells no membership', async () => {
+    mount({ offer: false, path: '/signin' })
+    expect(
+      await screen.findByText(
+        'Sign in to sync your workspace across your devices, the web app and your team.',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /free trial/ })).toBeNull()
     expect(screen.queryByText(/built-in agent/)).toBeNull()
   })
 
-  it('signed in: a folder leads to Connect, with Astra Agent open', async () => {
-    const { client, pickFolder, user } = mount({ signedIn: true })
-    await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
+  it('can go on without an account, and says where the trial is', async () => {
+    const { user } = mount({ trialDays: 7 })
+    await user.click(await screen.findByRole('link', { name: 'Use Astra without an account →' }))
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
+    expect(currentStep()).toMatch(/Project/)
+    expect(screen.getByText('Not signed in')).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: 'Sign in for 7 days of Sync, free →' }).getAttribute('href'),
+    ).toMatch(/\/signin$/)
+  })
+})
+
+describe('first launch, step 2: the project', () => {
+  it('signed in on the trial: a folder is all it takes, and Astra Agent is connected on the way', async () => {
+    const { client, pickFolder, user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true })
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
+    expect(steps()[0]?.textContent).toMatch(/Account.*done/)
+    expect(screen.getByText('Signed in as Ada')).toBeTruthy()
+    expect(screen.getByText('Sync trial, 7 days left')).toBeTruthy()
+    // Wait for the sync server to say it runs Astra Agent, as the app does before you can click.
+    await screen.findByRole('button', { name: /^AI usage/ })
+
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
+    expect(pickFolder).toHaveBeenCalledOnce()
+
+    const goal = await screen.findByRole('textbox', { name: 'Goal' })
+    await waitFor(() => expect(document.activeElement).toBe(goal))
+    expect(screen.queryByText('No agent is connected')).toBeNull()
+    expect(Object.values(client.getState().repositories).map((r) => r.name)).toEqual(['~/code/gateway'])
+    expect(client.getState().agents['a-astra-agent']).toMatchObject({
+      status: 'connected',
+      nodeId: 'n-browser',
+      adapter: { type: 'astraAgent' },
+    })
+    // Nothing else was connected on your behalf.
+    expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(1)
+  })
+
+  it('greets the person by their first name, and welcomes them to their first mission', async () => {
+    const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true })
+    expect(await screen.findByText('Welcome, Ada')).toBeTruthy()
+    await screen.findByRole('button', { name: /^AI usage/ })
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
+    expect(await screen.findByRole('heading', { name: 'Start your first mission.' })).toBeTruthy()
+    expect(screen.queryByText(/Welcome back/)).toBeNull()
+  })
+
+  it('reports each step of the way in, by name only', async () => {
+    const telemetry = new MemoryTelemetry()
+    const out = mount({ telemetry, trialDays: 7 })
+    await out.user.click(await screen.findByRole('button', { name: 'Get started →' }))
+    out.unmount()
+    const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true, telemetry })
+    await screen.findByRole('button', { name: /^AI usage/ })
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
+    await screen.findByRole('textbox', { name: 'Goal' })
+
+    const funnel = [
+      'signin_viewed',
+      'signup_started',
+      'project_step_viewed',
+      'project_source_chosen',
+      'project_added',
+      'onboarding_agent_connected',
+    ]
+    const seen = telemetry.events.map((e) => e.event).filter((e) => funnel.includes(e))
+    expect(seen).toEqual(funnel)
+    const props = (event: string) => telemetry.events.find((e) => e.event === event)?.props
+    expect(props('signin_viewed')).toEqual({ first_run: true })
+    expect(props('signup_started')).toEqual({ method: 'astra', intent: null })
+    expect(props('project_added')).toEqual({ source: 'folder', first: true, anyway: false })
+    expect(props('onboarding_agent_connected')).toEqual({ agent: 'astraAgent', ok: true })
+    // Never the folder, the repository or the person.
+    expect(JSON.stringify(telemetry.events)).not.toMatch(/gateway|Ada|\/Users/)
+  })
+
+  it('without the membership, a folder leads to Connect, with Astra Agent open and nothing connected', async () => {
+    const { client, pickFolder, user } = mount({ signedIn: true, astraAgent: true })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
     expect(pickFolder).toHaveBeenCalledOnce()
 
     expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
     expect(Object.values(client.getState().repositories).map((r) => r.name)).toEqual(['~/code/gateway'])
-    // Nothing is connected for you: an agent is yours to pick.
+    // An agent that costs money, or needs a key, is yours to pick.
     expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(0)
   })
 
   it('with an agent already connected, a folder leads to the goal box', async () => {
     const { client, user } = mount({ signedIn: true, seed: oneAgentSeed })
-    await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
 
     const goal = await screen.findByRole('textbox', { name: 'Goal' })
     await waitFor(() => expect(document.activeElement).toBe(goal))
@@ -183,16 +350,77 @@ describe('first launch', () => {
 
   it('closing the folder dialog changes nothing', async () => {
     const { client, user } = mount({ signedIn: true, folder: null })
-    await user.click(await screen.findByRole('button', { name: 'Open a local folder →' }))
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
     expect(Object.keys(client.getState().repositories)).toHaveLength(0)
-    expect(screen.getByRole('button', { name: 'Open a local folder →' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Open a folder/ })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('choosing a repository from the list goes on the same way', async () => {
+  it('takes the branch the repository really has', async () => {
+    const git = {
+      status: async () => ({ branch: 'fix/login', upstream: null, ahead: 0, behind: 0, changed: [] }),
+      branches: async () => ['fix/login', 'master'],
+    }
+    const { client, user } = mount({ signedIn: true, seed: oneAgentSeed, git })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
+    await screen.findByRole('textbox', { name: 'Goal' })
+    expect(Object.values(client.getState().repositories)[0]?.defaultBranch).toBe('master')
+  })
+
+  it('starts from the checked-out branch where there is no main or master', async () => {
+    const git = {
+      status: async () => ({ branch: 'trunk', upstream: null, ahead: 0, behind: 0, changed: [] }),
+      branches: async () => ['trunk', 'next'],
+    }
+    const { client, user } = mount({ signedIn: true, seed: oneAgentSeed, git })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
+    await screen.findByRole('textbox', { name: 'Goal' })
+    expect(Object.values(client.getState().repositories)[0]?.defaultBranch).toBe('trunk')
+  })
+
+  it('says so when the folder is not a git repository, before a mission could fail on it', async () => {
+    const git = {
+      status: vi.fn(async () => {
+        throw new Error('could not find repository')
+      }),
+      branches: async () => [],
+    }
+    const { client, pickFolder, user } = mount({ signedIn: true, seed: oneAgentSeed, git })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText('~/code/gateway is not a git repository')).toBeTruthy()
+    expect(within(alert).getByText('git init')).toBeTruthy()
+    expect(Object.keys(client.getState().repositories)).toHaveLength(0)
+
+    // Another folder is one click, and it is asked about the same way.
+    await user.click(within(alert).getByRole('button', { name: 'Choose another folder' }))
+    expect(pickFolder).toHaveBeenCalledTimes(2)
+    expect(git.status).toHaveBeenCalledTimes(2)
+
+    // It is your folder: opening it all the same stays possible.
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Open it anyway' }))
+    await screen.findByRole('textbox', { name: 'Goal' })
+    expect(pickFolder).toHaveBeenCalledTimes(2)
+    expect(Object.values(client.getState().repositories).map((r) => r.path)).toEqual([
+      '/Users/you/code/gateway',
+    ])
+  })
+
+  it('says so when the repository has no commit to branch from', async () => {
+    const git = {
+      status: async () => ({ branch: 'Unborn branch', upstream: null, ahead: 0, behind: 0, changed: [] }),
+      branches: async () => [],
+    }
+    const { client, user } = mount({ signedIn: true, seed: oneAgentSeed, git })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
+    expect(await screen.findByText('~/code/gateway has no commits yet')).toBeTruthy()
+    expect(Object.keys(client.getState().repositories)).toHaveLength(0)
+  })
+
+  it('is the same step from Repositories while there is none', async () => {
     const { user } = mount({ signedIn: true, path: '/setup/repo', seed: oneAgentSeed })
-    await screen.findByRole('heading', { name: 'Select a repository' })
-    expect(screen.queryByText(/STEP 1 OF 2/)).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Open a local folder' }))
+    await screen.findByRole('heading', { name: 'Choose a project.' })
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
     await screen.findByRole('textbox', { name: 'Goal' })
   })
 })
@@ -213,6 +441,28 @@ const repoOnlySeed: SeedFile = {
     },
   ],
 }
+
+describe('Repositories, once there is one', () => {
+  it('lists them, and adds another without leaving', async () => {
+    const { client, user } = mount({
+      signedIn: true,
+      seed: repoOnlySeed,
+      path: '/setup/repo',
+      folder: '/Users/you/code/api',
+    })
+    expect(await screen.findByRole('heading', { name: 'Select a repository' })).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Getting started' })).toBeNull()
+    const add = screen.getByRole('region', { name: 'Add a repository' })
+    await user.click(within(add).getByRole('button', { name: /Open a folder/ }))
+    expect(await within(add).findByText('Added ~/code/api')).toBeTruthy()
+    expect(Object.values(client.getState().repositories).map((r) => r.name)).toEqual([
+      '~/code/gateway',
+      '~/code/api',
+    ])
+    // The new one is selected, and Continue goes on with it.
+    expect(screen.getByRole('button', { name: /~\/code\/api/, pressed: true })).toBeTruthy()
+  })
+})
 
 describe('Home with no agent connected', () => {
   it('does not start a mission nobody would work on, and points at Connect', async () => {

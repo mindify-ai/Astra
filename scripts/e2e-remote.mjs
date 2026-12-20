@@ -83,11 +83,15 @@ async function signedIn(browser, name) {
     deviceScaleFactor: shots ? 2 : 1,
   })
   const page = await context.newPage()
-  await page.addInitScript(() => localStorage.setItem('astra.repo', 'r-e2e'))
+  await page.addInitScript(() => {
+    localStorage.setItem('astra.repo', 'r-e2e')
+    // One of the agents is named Claude Code, which would otherwise seat it in every role.
+    localStorage.setItem('astra.claudeCodeOnly', 'off')
+  })
   await page.goto(`${WEB}/?platform=mac`)
   await page.getByLabel('Developer name').fill(name)
   await page.getByRole('button', { name: 'Dev sign-in' }).click()
-  await page.getByText(`Signed in to sync as ${name}`).waitFor()
+  await page.getByText(`Signed in as ${name}`).waitFor()
   return page
 }
 
@@ -221,7 +225,9 @@ async function main() {
       remote.workspaceId === 'ws-laptop' && remote.me === 'p-mark-laptop',
       "paired with the key, and showing the computer's workspace",
     )
-    check(new URL(page.url()).pathname === '/', 'opened on its home')
+    // The computer has no project yet, so its workspace opens on choosing one.
+    await page.getByRole('heading', { name: 'Choose a project.' }).waitFor()
+    check(new URL(page.url()).pathname === '/welcome', 'opened on choosing a project')
     await shot(page, 'remote-browser-home')
 
     // Work there: a repository on the computer and three command-line agents it runs, then a race.
@@ -341,7 +347,7 @@ async function main() {
     await section.getByText('Remote access, encrypted end to end').waitFor()
     await shot(page, 'remote-browser-showing')
     await section.getByRole('button', { name: 'Back to this browser' }).click()
-    await page.getByText('Signed in to sync as Mark').waitFor()
+    await page.getByText('Signed in as Mark').waitFor()
     const back = await state(page)
     check(back.workspaceId === mark.workspaceId && back.missions === 0, "back on the browser's own workspace")
     section = await computers(page)

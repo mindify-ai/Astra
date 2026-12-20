@@ -227,7 +227,7 @@ variable "stripe_portal_configuration_id" {
 
 
 variable "stripe_trial_days" {
-  description = "The no-card free trial of Pro, in days, that a new account starts when it signs up. Choosing a plan during it pays from the day it ends. 0 turns the trial off."
+  description = "The no-card free trial of Sync, in days, that a new account starts when it signs up. Choosing a plan during it pays from the day it ends. 0 turns the trial off."
   type        = number
   default     = 7
 

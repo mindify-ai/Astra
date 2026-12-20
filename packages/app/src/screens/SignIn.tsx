@@ -4,10 +4,13 @@ import {
   type DeviceCode,
   type Provider,
   type Session,
+  type TelemetryProps,
   waitForApproval,
 } from '@astra/client'
-import { Button, buttonClass, Eyebrow, Field, LogoMark, Spec, Status, TextInput } from '@astra/ui'
+import { Button, Eyebrow, Field, inlineLinkClass, Spec, Status, TextInput } from '@astra/ui'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTelemetry } from '../context'
+import { OnboardingShell, type OnboardingStep } from './Onboarding'
 
 /** A sign-in provider, or `astra`: an Astra account (Clerk). */
 type Who = Provider | 'astra'
@@ -88,7 +91,10 @@ export interface SignInProps {
   openUrl?: (url: string) => void
   /** Copies the code; defaults to the browser clipboard. */
   copyText?: (text: string) => Promise<void>
-  /** An editable sync server address (the desktop app, which can sign in to any relay). */
+  /**
+   * The sync server to sign in to (the desktop app, which can sign in to any relay). It is said in a line under
+   * the buttons, and "Change" opens the field; an address that cannot be used opens it at once.
+   */
   server?: { value: string; onChange: (value: string) => void; valid?: boolean; optional?: boolean }
   /** What approving lets Astra do, after "to let Astra" (default: see your name and email). */
   purpose?: string
@@ -99,7 +105,10 @@ export interface SignInProps {
   openOnCode?: boolean
   /** Starts signing in with this provider right away (arriving from "Continue with GitHub"). */
   autoStart?: Provider
-  /** Replaces "Get the desktop app" (the desktop app offers to stay local instead). */
+  /**
+   * The quiet way on, a line under the buttons: the desktop app offers to go on without an account. Without it
+   * the line is "Get the desktop app" (the web app, which opens no local folders).
+   */
   localAction?: ReactNode
   /** Replaces the plain brand header (the desktop app needs its title bar and window controls). */
   header?: ReactNode
@@ -108,19 +117,31 @@ export interface SignInProps {
    * machine, for your repositories), so the providers are not offered beside an Astra account.
    */
   member?: MemberSignIn
-  /** Replaces the lead paragraph: what this sign-in is for (the desktop app's sync and GitHub sign-ins). */
+  /** The one thing this screen asks, as its headline. */
+  title?: string
+  /** A word of welcome above the headline, in capitals. */
+  eyebrow?: ReactNode
+  /** One sentence under the headline: what this sign-in is for. */
   lead?: ReactNode
-  /** The no-card trial a new Astra account starts with, in days: the sign-up button says so. 0: none. */
+  /** The no-card trial a new Astra account starts with, in days: the sign-up button says it is free. 0: none. */
   trialDays?: number
-  /** Shown under the buttons before signing in: the Astra Member plans the account leads to. */
-  plans?: ReactNode
+  /** Shown under the buttons before signing in: what the free trial includes (`TrialPerks`). */
+  perks?: ReactNode
+  /** The step of the way in this sign-in is; leave it out when it is not one (connecting GitHub from Settings). */
+  step?: OnboardingStep
+  /**
+   * Reports the steps of signing in as usage events (names and enums only). The web app passes its own, since it
+   * signs in before there is a workspace to take telemetry from; inside the app it is the app's.
+   */
+  onEvent?: (event: string, props?: TelemetryProps) => void
 }
 
 /**
- * Sign-in to a sync server: the Welcome artboard. With Astra accounts (Clerk) it is SIGN UP and LOG IN only; GitHub
- * sign-in is a separate thing (GitHub on this machine, `GithubSignIn`). A server without Astra accounts offers
- * "Continue with GitHub" through the relay instead: GitHub's sign-in page and back (the redirect flow, when the
- * relay has a client secret), else the OAuth device flow. No passwords or provider tokens ever reach the browser.
+ * Sign-in: the account step of the way in. One headline, one sentence and one button. With Astra accounts (Clerk)
+ * that button signs up or logs in; GitHub sign-in is a separate thing (GitHub on this machine, `GithubSignIn`). A
+ * server without Astra accounts offers "Continue with GitHub" through the relay instead: GitHub's sign-in page and
+ * back (the redirect flow, when the relay has a client secret), else the OAuth device flow. No passwords or
+ * provider tokens ever reach the browser.
  */
 export function SignIn({
   auth,
@@ -137,10 +158,22 @@ export function SignIn({
   localAction,
   header,
   member,
+  title = 'Sign in to Astra.',
+  eyebrow,
   lead = 'Run agents from any vendor or harness on the same repository, together with your team.',
   trialDays = 0,
-  plans,
+  perks,
+  step: onboardingStep,
+  onEvent,
 }: SignInProps) {
+  const telemetry = useTelemetry()
+  const track = onEvent ?? ((event: string, props?: TelemetryProps) => telemetry.capture(event, props))
+  const tracked = useRef(track)
+  tracked.current = track
+  const firstRun = onboardingStep === 'account'
+  useEffect(() => {
+    tracked.current('signin_viewed', { first_run: firstRun })
+  }, [firstRun])
   const [step, setStep] = useState<Step>(() =>
     auth.returning?.() ? { kind: 'returning' } : { kind: 'idle' },
   )
@@ -148,6 +181,10 @@ export function SignIn({
   const [now, setNow] = useState(() => Date.now())
   const [devName, setDevName] = useState('')
   const abort = useRef<AbortController | null>(null)
+  // The server is a detail: a line says which, and the field opens when asked for or when it cannot be used.
+  const noServer = server !== undefined && (server.valid === false || server.value.trim() === '')
+  const [editingServer, setEditingServer] = useState(false)
+  const serverOpen = server !== undefined && (editingServer || noServer)
 
   useEffect(() => () => abort.current?.abort(), [])
 
@@ -271,240 +308,262 @@ export function SignIn({
   const memberOffered = member?.kind === 'modal' || (member?.kind === 'browser' && !!auth.memberSignIn)
   const offered = memberOffered ? [] : providers
   const primary = offered[0]
-  const noServer = server !== undefined && (server.valid === false || server.value.trim() === '')
+  const asking = step.kind === 'idle' || step.kind === 'starting' || step.kind === 'error'
 
   return (
-    <div className="flex min-h-dvh flex-col bg-surface text-ink">
-      {header ?? (
-        <header className="flex min-h-14 items-center gap-x-6 box-border px-6">
-          <span className="flex items-center gap-3">
-            <LogoMark />
-            <span className="text-label tracking-[0.22em]">ASTRA</span>
-          </span>
-          <div className="grow" />
-          <Spec>By Mindify AI</Spec>
-        </header>
-      )}
-
-      <main className="relative flex grow items-end overflow-hidden box-border p-6 sm:p-12">
-        <div aria-hidden="true" className="pointer-events-none absolute top-6 -right-40 h-[540px] w-[760px]">
-          <div className="absolute -top-[72px] -left-24 box-border h-[684px] w-[952px] rounded-[50%] border border-line-subtle" />
-          <div className="absolute top-0 left-0 box-border h-[540px] w-[760px] rounded-[50%] border border-line" />
-          <div className="absolute top-[266px] -left-1 size-2 rounded-full bg-signal" />
-        </div>
-
-        <div className="relative flex max-w-[960px] flex-col">
-          <Eyebrow>Multiagent development environment</Eyebrow>
-          <h1 className="m-0 mt-6 text-display-md uppercase sm:text-display-lg">
-            Every agent. One workspace.
-          </h1>
-          <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">{lead}</p>
-
-          {step.kind === 'idle' || step.kind === 'starting' || step.kind === 'error' ? (
-            <>
-              {server ? (
-                <Field
-                  label={server.optional ? 'Sync server (optional)' : 'Sync server'}
-                  className="mt-8 max-w-[420px]"
+    <OnboardingShell header={header} step={onboardingStep} eyebrow={eyebrow} title={title} lead={lead}>
+      {asking ? (
+        <>
+          <div className="mt-8 flex flex-col gap-3">
+            {member?.kind === 'modal' ? (
+              <>
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={member.working || member.loading}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: 'signup' })
+                    member.signUp()
+                  }}
                 >
-                  {(id) => (
-                    <TextInput
-                      id={id}
-                      mono
-                      inputMode="url"
-                      placeholder={
-                        server.optional ? 'Leave empty to use this machine only' : 'https://sync.example.com'
-                      }
-                      value={server.value}
-                      onChange={(e) => server.onChange(e.target.value)}
-                    />
-                  )}
-                </Field>
-              ) : null}
-              <div className="mt-8 flex flex-wrap gap-3">
-                {member?.kind === 'modal' ? (
-                  <>
-                    <Button size="lg" disabled={member.working || member.loading} onClick={member.signUp}>
-                      {trialDays > 0 ? `Start ${trialDays}-day free trial →` : 'Sign up →'}
-                    </Button>
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      disabled={member.working || member.loading}
-                      onClick={member.logIn}
-                    >
-                      Log in
-                    </Button>
-                  </>
-                ) : null}
-                {member?.kind === 'browser' && auth.memberSignIn ? (
-                  <Button
-                    size="lg"
-                    disabled={step.kind === 'starting' || noServer}
-                    onClick={() => void beginMember()}
-                  >
-                    {step.kind === 'starting' && step.provider === 'astra'
-                      ? 'Opening your browser…'
-                      : trialDays > 0
-                        ? `Start ${trialDays}-day free trial or log in →`
-                        : 'Sign up or log in →'}
-                  </Button>
-                ) : null}
-                {offered.map((p) => {
-                  const busy = step.kind === 'starting' && step.provider === p
-                  const lead = p === primary
-                  return (
-                    <Button
-                      key={p}
-                      size="lg"
-                      variant={lead ? 'primary' : 'outline'}
-                      disabled={step.kind === 'starting' || noServer}
-                      onClick={() => void begin(p)}
-                    >
-                      {busy
-                        ? auth.redirect
-                          ? `Opening ${providerName[p]}…`
-                          : 'Connecting…'
-                        : `Continue with ${providerName[p]}${lead ? ' →' : ''}`}
-                    </Button>
-                  )
-                })}
-                {localAction ?? (
-                  <a
-                    href={desktopUrl}
-                    className={buttonClass('outline', 'lg')}
-                    title="Local folders open in the desktop app"
-                  >
-                    Get the desktop app
-                  </a>
-                )}
-              </div>
-              {step.kind === 'error' ? (
-                <p role="alert" className="m-0 mt-6">
-                  <Status tone="danger">{step.message}</Status>
-                </p>
-              ) : member?.kind === 'modal' && member.error ? (
-                <p role="alert" className="m-0 mt-6">
-                  <Status tone="danger">{member.error}</Status>
-                </p>
-              ) : member?.kind === 'modal' && member.working ? (
-                <p role="status" className="m-0 mt-6">
-                  <Status tone="working">Signing you in…</Status>
-                </p>
-              ) : null}
-              {plans ? <div className="mt-8">{plans}</div> : null}
-            </>
-          ) : null}
-
-          {step.kind === 'code' ? (
-            <DeviceStep
-              provider={step.provider}
-              purpose={purpose}
-              code={step.code}
-              secondsLeft={Math.max(0, Math.round(step.code.expiresIn - (now - step.issuedAt) / 1000))}
-              copied={copied}
-              onCopy={() => void copy(step.code.userCode)}
-              onOpen={() => {
-                void copy(step.code.userCode)
-                openUrl(step.code.verificationUriComplete ?? step.code.verificationUri)
-              }}
-              onCancel={cancel}
-            />
-          ) : null}
-
-          {step.kind === 'browser' ? (
-            <section
-              aria-labelledby="browser-step"
-              className="mt-8 flex max-w-[640px] flex-col gap-6 border border-line bg-surface-raised p-6"
-            >
-              <div className="flex flex-col gap-2">
-                <Eyebrow as="h2" id="browser-step">
-                  {step.provider === 'astra'
-                    ? 'Sign in to Astra'
-                    : `Sign in with ${providerName[step.provider]}`}
-                </Eyebrow>
-                <p className="m-0 text-ink-muted">
-                  {step.provider === 'astra'
-                    ? 'Finish in your browser: sign up or log in to your Astra account there. Astra comes back here by itself.'
-                    : `Finish in your browser. Astra comes back here by itself once ${providerName[step.provider]} lets it ${purpose}. Astra never sees your ${providerName[step.provider]} password.`}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                <Button variant="outline" onClick={() => openUrl(step.url)}>
-                  {step.provider === 'astra'
-                    ? 'Open the sign-in page again'
-                    : `Open ${providerName[step.provider]} again`}
+                  {trialDays > 0 ? 'Sign up free →' : 'Sign up →'}
                 </Button>
-                {step.provider !== 'astra' ? (
-                  <Button
-                    variant="text"
-                    size="md"
-                    onClick={() => step.provider !== 'astra' && void beginDevice(step.provider)}
-                  >
-                    Use a code instead
-                  </Button>
-                ) : null}
-                <Button variant="text" size="md" onClick={cancel}>
-                  Cancel
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="w-full"
+                  disabled={member.working || member.loading}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: 'login' })
+                    member.logIn()
+                  }}
+                >
+                  Log in
                 </Button>
-              </div>
-              <div className="border-t border-line pt-4">
-                <Status tone="working">
-                  {step.provider === 'astra'
-                    ? 'Waiting for you to sign in'
-                    : `Waiting for ${providerName[step.provider]}`}
-                </Status>
-              </div>
-            </section>
-          ) : null}
-
-          {step.kind === 'returning' ? (
-            <p role="status" className="m-0 mt-8">
+              </>
+            ) : null}
+            {member?.kind === 'browser' && auth.memberSignIn ? (
+              <>
+                <Button
+                  size="lg"
+                  className="w-full"
+                  disabled={step.kind === 'starting' || noServer}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: null })
+                    void beginMember()
+                  }}
+                >
+                  {step.kind === 'starting' && step.provider === 'astra'
+                    ? 'Opening your browser…'
+                    : firstRun
+                      ? 'Get started →'
+                      : 'Sign up or log in →'}
+                </Button>
+                <p className="m-0 text-[13px] leading-5 text-ink-muted">
+                  {firstRun
+                    ? 'Sign up or log in, in your browser. Astra comes back here by itself.'
+                    : 'Opens in your browser. Astra comes back here by itself.'}
+                </p>
+              </>
+            ) : null}
+            {offered.map((p) => {
+              const busy = step.kind === 'starting' && step.provider === p
+              const lead = p === primary
+              return (
+                <Button
+                  key={p}
+                  size="lg"
+                  className="w-full"
+                  variant={lead ? 'primary' : 'outline'}
+                  disabled={step.kind === 'starting' || noServer}
+                  onClick={() => {
+                    track('signup_started', { method: p, intent: null })
+                    void begin(p)
+                  }}
+                >
+                  {busy
+                    ? auth.redirect
+                      ? `Opening ${providerName[p]}…`
+                      : 'Connecting…'
+                    : `Continue with ${providerName[p]}${lead ? ' →' : ''}`}
+                </Button>
+              )
+            })}
+          </div>
+          {step.kind === 'error' ? (
+            <p role="alert" className="m-0 mt-4">
+              <Status tone="danger">{step.message}</Status>
+            </p>
+          ) : member?.kind === 'modal' && member.error ? (
+            <p role="alert" className="m-0 mt-4">
+              <Status tone="danger">{member.error}</Status>
+            </p>
+          ) : member?.kind === 'modal' && member.working ? (
+            <p role="status" className="m-0 mt-4">
               <Status tone="working">Signing you in…</Status>
             </p>
           ) : null}
+          {perks ? <div className="mt-8">{perks}</div> : null}
+        </>
+      ) : null}
 
-          {step.kind === 'done' ? (
-            <p role="status" className="m-0 mt-8">
-              <Status tone="success">Signed in as {step.session.person.name}. Opening your workspace…</Status>
+      {step.kind === 'code' ? (
+        <DeviceStep
+          provider={step.provider}
+          purpose={purpose}
+          code={step.code}
+          secondsLeft={Math.max(0, Math.round(step.code.expiresIn - (now - step.issuedAt) / 1000))}
+          copied={copied}
+          onCopy={() => void copy(step.code.userCode)}
+          onOpen={() => {
+            void copy(step.code.userCode)
+            openUrl(step.code.verificationUriComplete ?? step.code.verificationUri)
+          }}
+          onCancel={cancel}
+        />
+      ) : null}
+
+      {step.kind === 'browser' ? (
+        <section
+          aria-labelledby="browser-step"
+          className="mt-8 flex flex-col gap-6 border border-line bg-surface-raised p-6"
+        >
+          <div className="flex flex-col gap-2">
+            <Eyebrow as="h2" id="browser-step">
+              {step.provider === 'astra' ? 'Sign in to Astra' : `Sign in with ${providerName[step.provider]}`}
+            </Eyebrow>
+            <p className="m-0 text-ink-muted">
+              {step.provider === 'astra'
+                ? 'Finish in your browser: sign up or log in to your Astra account there. Astra comes back here by itself.'
+                : `Finish in your browser. Astra comes back here by itself once ${providerName[step.provider]} lets it ${purpose}. Astra never sees your ${providerName[step.provider]} password.`}
             </p>
-          ) : null}
-
-          {devAuth &&
-          auth.devToken &&
-          step.kind !== 'code' &&
-          step.kind !== 'done' &&
-          step.kind !== 'browser' &&
-          step.kind !== 'returning' ? (
-            <form
-              className="mt-8 flex flex-wrap items-center gap-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void signInDev()
-              }}
-            >
-              <TextInput
-                aria-label="Developer name"
-                placeholder="Your name (developer sign-in)"
-                value={devName}
-                onChange={(e) => setDevName(e.target.value)}
-              />
-              <Button type="submit" variant="outline">
-                Dev sign-in
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <Button variant="outline" onClick={() => openUrl(step.url)}>
+              {step.provider === 'astra'
+                ? 'Open the sign-in page again'
+                : `Open ${providerName[step.provider]} again`}
+            </Button>
+            {step.provider !== 'astra' ? (
+              <Button
+                variant="text"
+                size="md"
+                onClick={() => step.provider !== 'astra' && void beginDevice(step.provider)}
+              >
+                Use a code instead
               </Button>
-            </form>
-          ) : null}
+            ) : null}
+            <Button variant="text" size="md" onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+          <div className="border-t border-line pt-4">
+            <Status tone="working">
+              {step.provider === 'astra'
+                ? 'Waiting for you to sign in'
+                : `Waiting for ${providerName[step.provider]}`}
+            </Status>
+          </div>
+        </section>
+      ) : null}
 
-          <Spec as="p" className="m-0 mt-12">
-            Your code stays in your repository. Agents run where you put them.
-          </Spec>
+      {step.kind === 'returning' ? (
+        <p role="status" className="m-0 mt-8">
+          <Status tone="working">Signing you in…</Status>
+        </p>
+      ) : null}
+
+      {step.kind === 'done' ? (
+        <p role="status" className="m-0 mt-8">
+          <Status tone="success">Signed in as {step.session.person.name}. Opening your workspace…</Status>
+        </p>
+      ) : null}
+
+      {devAuth &&
+      auth.devToken &&
+      step.kind !== 'code' &&
+      step.kind !== 'done' &&
+      step.kind !== 'browser' &&
+      step.kind !== 'returning' ? (
+        <form
+          className="mt-8 flex flex-wrap items-center gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void signInDev()
+          }}
+        >
+          <TextInput
+            aria-label="Developer name"
+            placeholder="Your name (developer sign-in)"
+            className="min-w-0 grow"
+            value={devName}
+            onChange={(e) => setDevName(e.target.value)}
+          />
+          <Button type="submit" variant="outline">
+            Dev sign-in
+          </Button>
+        </form>
+      ) : null}
+
+      {asking ? (
+        <div className="mt-8 flex flex-col gap-4 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            {localAction ?? (
+              <a
+                href={desktopUrl}
+                className={inlineLinkClass}
+                title="Agents run on your computer, in the desktop app"
+              >
+                Get the desktop app →
+              </a>
+            )}
+            {server && !serverOpen ? (
+              <span className="flex items-baseline gap-2">
+                <span className="font-mono text-spec text-ink-muted">
+                  Syncs with {serverLabel(server.value)}
+                </span>
+                <Button variant="text" size="sm" onClick={() => setEditingServer(true)}>
+                  Change
+                </Button>
+              </span>
+            ) : null}
+          </div>
+          {server && serverOpen ? (
+            <Field label={server.optional ? 'Sync server (optional)' : 'Sync server'}>
+              {(id) => (
+                <TextInput
+                  id={id}
+                  mono
+                  inputMode="url"
+                  // Asked for with "Change": ready to type. Open because it is missing: the page keeps its focus.
+                  autoFocus={editingServer}
+                  placeholder={
+                    server.optional ? 'Leave empty to use this machine only' : 'https://sync.example.com'
+                  }
+                  value={server.value}
+                  onChange={(e) => server.onChange(e.target.value)}
+                />
+              )}
+            </Field>
+          ) : null}
         </div>
-      </main>
-    </div>
+      ) : null}
+
+      <Spec as="p" className="m-0 mt-10">
+        Your code stays in your repository. Agents run where you put them.
+      </Spec>
+    </OnboardingShell>
   )
 }
 
-function DeviceStep({
+/** A sync server's address as a short label: the host, without the scheme. */
+const serverLabel = (address: string) =>
+  address
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '')
+
+export function DeviceStep({
   provider,
   purpose,
   code,
@@ -513,6 +572,7 @@ function DeviceStep({
   onCopy,
   onOpen,
   onCancel,
+  className = 'mt-8',
 }: {
   provider: Provider
   purpose: string
@@ -522,12 +582,14 @@ function DeviceStep({
   onCopy: () => void
   onOpen: () => void
   onCancel: () => void
+  /** The space above it; the sign-in screen leaves room under its buttons. */
+  className?: string
 }) {
   const name = providerName[provider]
   return (
     <section
       aria-labelledby="device-step"
-      className="mt-8 flex max-w-[640px] flex-col gap-6 border border-line bg-surface-raised p-6"
+      className={`${className} flex flex-col gap-6 border border-line bg-surface-raised p-6`}
     >
       <div className="flex flex-col gap-2">
         <Eyebrow as="h2" id="device-step">
@@ -536,9 +598,7 @@ function DeviceStep({
         <p className="m-0 text-ink-muted">
           Open {name} and enter this code to let Astra {purpose}. Astra never sees your {name} password.
         </p>
-        <Spec as="p" className="m-0 break-all normal-case tracking-normal">
-          {code.verificationUri}
-        </Spec>
+        <p className="m-0 break-all font-mono text-spec text-ink-muted">{code.verificationUri}</p>
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <output aria-label="Your code" className="font-mono text-metric-sm tracking-[0.12em] tabular-nums">

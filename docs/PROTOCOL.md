@@ -493,7 +493,7 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
 
 | Request                                                          | Response                                                                                                                                                                                                                                                                                          |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/billing/offer` (no sign-in)                             | `200 {enabled, levels, trialDays, trialLevel}`: the levels sold here, cheapest first (`[]` and `enabled: false` when none), the no-card trial new accounts start with (`0` when off) and its level (`pro`)                                                                                        |
+| `GET /v1/billing/offer` (no sign-in)                             | `200 {enabled, levels, trialDays, trialLevel}`: the levels sold here, cheapest first (`[]` and `enabled: false` when none), the no-card trial new accounts start with (`0` when off) and its level (`sync`)                                                                                       |
 | `POST /v1/billing/checkout` `{returnUrl, level?}` (bearer token) | `200 {url}` (Stripe Checkout for the level's price; `level` defaults to `sync`); `401 {error: "unauthorized"}`; `400 {error: "badRedirect" \| "badLevel"}`; `409 {error: "alreadyPro"}`; `503 {error: "notConfigured"}` (also for a level whose price is not set); `502 {error: "providerError"}` |
 | `POST /v1/billing/portal` `{returnUrl, level?}` (bearer token)   | `200 {url}` (Stripe's billing portal; with `level`, a paying member on another level gets the portal's page to switch to it); `404 {error: "noSubscription"}` (never checked out); and checkout's `401`/`400`/`503`/`502`                                                                         |
 | `GET /v1/billing/begin?action=upgrade\|manage&level=?`           | `303` to `<web app>/settings?astraBilling=<action>` (with `&astraLevel=<level>` for an upgrade that names one; older desktop apps open it in the browser); `400 {error: "badAction"}`; `503 {error: "notConfigured"}`                                                                             |
@@ -534,8 +534,8 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
   membership price, first-time customers, a number of redemptions or an expiry date. A coupon's duration decides
   how many renewals it discounts (once, a number of months, or forever).
 - **Free trial, at sign-up.** Signing up starts it: when a person signs in and has never had a trial or a
-  subscription, the relay records a no-card trial of Pro for `STRIPE_TRIAL_DAYS` days (default `7`; `0` turns it
-  off; at most 730; only where a level is sold) and puts their `plan` (`tier: pro`, `level: pro`,
+  subscription, the relay records a no-card trial of Sync for `STRIPE_TRIAL_DAYS` days (default `7`; `0` turns it
+  off; at most 730; only where a level is sold) and puts their `plan` (`tier: pro`, `level: sync`,
   `cancelAtPeriodEnd: true`, `renewsAt` = `trialEndsAt` = its end). A person signed in before trials existed gets
   it the first time the relay looks at their membership. Nothing is asked of Stripe and no card is taken. While it
   runs the person is a member, syncs, and the Astra agent is paid from their one-time grant (a trial adds no
