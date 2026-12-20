@@ -4,12 +4,13 @@ import type { OpBody } from './types'
 // Product telemetry (PostHog). Opt-out per device from Settings; never sent when a build has no key.
 //
 // What is sent: event names, the route *template* (`/missions/$missionId`, never an id), the platform, the app
-// version, counts and enum values (a mission's mode, a command's type). What is never sent: code, diffs, goals,
-// messages, file or repository names, URLs, names, emails or keys. A signed-in person is identified by a SHA-256
+// version, counts and enum values (a mission's mode, a command's type), and uncaught errors (type, message, stack).
+// What is never sent: code, diffs, goals, messages, file or repository names, URLs, names, emails or keys. A signed-in person is identified by a SHA-256
 // of their Astra person id, so events can be grouped per person without saying who they are.
 
 export type TelemetryValue = string | number | boolean | null
 export type TelemetryProps = Readonly<Record<string, TelemetryValue>>
+export type TelemetryLogLevel = 'info' | 'warn' | 'error'
 
 export interface Telemetry {
   /** True when this build can send telemetry (a PostHog project key is configured). */
@@ -20,6 +21,8 @@ export interface Telemetry {
   /** Notifies when `enabled()` changes (for `useSyncExternalStore`). */
   subscribe(listener: () => void): () => void
   capture(event: string, props?: TelemetryProps): void
+  /** A structured log line to PostHog Logs (names and enums only, never content). Absent where logs aren't sent. */
+  log?(level: TelemetryLogLevel, body: string, props?: TelemetryProps): void
   /** A screen view; `route` is a route template, never a concrete path. */
   screen(route: string): void
   /** Ties later events to a signed-in person (hashed). */
@@ -75,6 +78,8 @@ export interface PostHogLike {
   init(key: string, config: Record<string, unknown>): unknown
   capture(event: string, props?: Record<string, unknown>): unknown
   register(props: Record<string, unknown>): unknown
+  /** PostHog Logs: structured records with a severity (posthog-js 1.368+). */
+  logger?: Record<TelemetryLogLevel, (body: string, attributes?: Record<string, unknown>) => unknown>
   identify(id: string): unknown
   reset(): unknown
   opt_in_capturing(): unknown
@@ -88,6 +93,8 @@ export interface PostHogOptions {
   host?: string
   /** Sent with every event: `app` (web, desktop), `platform`, `version`. */
   superProperties?: TelemetryProps
+  /** PostHog Logs resource identity; only `telemetry.log` lines are sent. */
+  logs?: { serviceName?: string; serviceVersion?: string; environment?: string }
   /** Loads the SDK; defaults to the bundle that never loads external scripts. */
   load?: () => Promise<PostHogLike>
 }
@@ -185,6 +192,10 @@ export class PostHogTelemetry implements Telemetry {
     this.run((ph) => ph.capture(event, { ...props }))
   }
 
+  log(level: TelemetryLogLevel, body: string, props: TelemetryProps = {}): void {
+    this.run((ph) => ph.logger?.[level](body, { ...props }))
+  }
+
   screen(route: string): void {
     this.run((ph) => ph.capture('$screen', { $screen_name: route, route }))
   }
@@ -230,7 +241,12 @@ export class PostHogTelemetry implements Telemetry {
           capture_pageview: false,
           capture_pageleave: false,
           capture_dead_clicks: false,
-          capture_exceptions: false,
+          // Uncaught errors and unhandled promise rejections, through the SDK's own global handlers (set up once, here).
+          capture_exceptions: {
+            capture_unhandled_errors: true,
+            capture_unhandled_rejections: true,
+            capture_console_errors: false,
+          },
           capture_performance: false,
           disable_session_recording: true,
           disable_surveys: true,
@@ -247,6 +263,8 @@ export class PostHogTelemetry implements Telemetry {
           person_profiles: 'identified_only',
           persistence: 'localStorage',
           ip: false,
+          // Logs: the console is never captured (no `captureConsoleLogs`), only lines sent through `log`.
+          ...(this.opts.logs ? { logs: this.opts.logs } : {}),
         })
         if (this.opts.superProperties) ph.register({ ...this.opts.superProperties })
         if (!this.on) ph.opt_out_capturing()
