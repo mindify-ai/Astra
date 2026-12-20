@@ -34,7 +34,7 @@ now.
   its old name), plus `STRIPE_MEMBER_PRO_PRICE_ID` (the $20 Pro price) and `STRIPE_MEMBER_MAX_PRICE_ID` (the $100
   Max price); a level whose price is unset is not sold (Terraform: `stripe_pro_price_id`,
   `stripe_member_pro_price_id`, `stripe_member_max_price_id`). The webhook turns a membership on at once; if it doesn't arrive, the relay reads the person's
-  subscriptions from Stripe when their app next tries to sync, so someone who paid or is on the trial still syncs. Welcome and Settings then show the three plans (CHOOSE SYNC, CHOOSE PRO, CHOOSE MAX) and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
+  subscriptions from Stripe when their app next tries to sync, so someone who paid or is on the trial still syncs. Signing in then says what the free trial includes, Settings shows the three plans (CHOOSE SYNC, CHOOSE PRO, CHOOSE MAX) and MANAGE BILLING, and remote access opens for members. For local testing, `stripe listen
 --forward-to localhost:8787/v1/billing/webhook` prints a signing secret to use.
   - **Invoices.** Checkout asks for a billing address and an optional tax ID, so every payment's invoice is
     complete. Stripe emails them once you turn on, in the Dashboard, **Settings → Business → Customer emails →
@@ -47,7 +47,7 @@ now.
   - **Tax.** Give the product a tax code and the price a tax behavior, complete **Settings → Tax** (head office and
     registrations), then start the relay with `STRIPE_AUTOMATIC_TAX=true` (Terraform: `stripe_automatic_tax`).
     Checkout fails if it is on before the tax settings are complete.
-  - **Free trial and promotion codes.** Signing up starts a 7-day free trial of Pro at once, with no card: the
+  - **Free trial and promotion codes.** Signing up starts a 7-day free trial of Sync at once, with no card (Sync has every feature; Pro and Max add credit): the
     relay records it and nothing is asked of Stripe. Someone who chooses a plan during it pays from the day it ends;
     otherwise it ends by itself. Change the length with `STRIPE_TRIAL_DAYS` (`0` turns it off; Terraform:
     `stripe_trial_days`). Checkout has an "Add promotion code" field: make codes in the Stripe Dashboard under
@@ -67,8 +67,8 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (Welcome, Settings, the app menu; Welcome puts it first, as **Start 7-day free trial** on a
-    sync server that sells memberships and **Start free** on one that only gives new accounts Astra credit): your Astra account, on a sync server, by default
+  - **Sign in to sync** (the first screen of a first launch, Settings, the app menu; one button, **Sign up or log
+    in**, which says what the free trial includes on a sync server that sells memberships): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
     _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
     back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not

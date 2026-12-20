@@ -25,6 +25,8 @@ import {
   starterSeed,
   tauriBilling,
   trialDaysLeft,
+  trialLevelOf,
+  trialOffer,
 } from '../src'
 
 const invoke = vi.hoisted(() => vi.fn())
@@ -258,6 +260,22 @@ describe('membership levels', () => {
       levels: ['sync', 'max'],
       trialDays: 7,
     })
+    // The trial is of the plan the relay names; one that names none, or one unknown here, is read as Sync.
+    const named = parseMemberOffer({
+      enabled: true,
+      levels: ['sync', 'pro'],
+      trialDays: 7,
+      trialLevel: 'pro',
+    })
+    expect(named.trialLevel).toBe('pro')
+    expect(trialLevelOf(named)).toBe('pro')
+    expect(trialLevelOf(parseMemberOffer({ enabled: true, levels: ['sync'], trialDays: 7 }))).toBe('sync')
+    expect(
+      trialLevelOf(parseMemberOffer({ enabled: true, levels: ['sync'], trialDays: 7, trialLevel: 'gold' })),
+    ).toBe('sync')
+    expect(trialLevelOf(null)).toBe('sync')
+    expect(trialOffer()).toBe('Start with 7 days of Sync, free. No card.')
+    expect(trialOffer(14, 'pro')).toBe('Start with 14 days of Pro, free. No card.')
     expect(parseMemberOffer({ enabled: true, levels: [] }).enabled).toBe(false)
     expect(parseMemberOffer({ enabled: false, levels: ['sync'] }).enabled).toBe(false)
     expect(parseMemberOffer(null).enabled).toBe(false)

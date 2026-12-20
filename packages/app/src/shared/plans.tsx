@@ -1,5 +1,5 @@
 // The Astra Member plans side by side: Sync ($10), Pro ($20) and Max ($100), each including the one before it.
-// Shown before signing in (Welcome, sign-in) to say what the free trial is of, and in Settings to choose or change.
+// Shown in Settings to choose or change a plan. The way in names the trial only (screens/Onboarding.tsx).
 
 import {
   ASTRA_MEMBER,
@@ -35,7 +35,7 @@ export interface PlanCardsProps {
   busy?: boolean
   /** Phone layout: one column, touch-sized buttons. */
   mobile?: boolean
-  /** Fewer words: the pitch and credit only (Welcome, sign-in). */
+  /** Fewer words: the pitch and credit only. */
   compact?: boolean
   /** The sync server gives Astra credit; without it, the cards say nothing about credit. */
   credit?: boolean

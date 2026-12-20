@@ -15,27 +15,32 @@ them, on any device, because they are read from your workspace rather than from 
 - **Phones** (iOS, Android) show the same workspace, so you can follow missions and approve commands away from
   your desk. They do not run agents either.
 
-## First launch: with an account, or without
+## First launch: three steps
 
-In the desktop app, Welcome gives you two ways to start:
+The desktop app opens on the way in, one question at a time:
 
-- **Sign in to sync** signs you in with an Astra account, in your browser. When you finish, the app reopens signed in.
-- **Open a local folder** works without an account. Connect an agent you already use, such as Claude Code or Codex.
+1. **Account.** Press **Sign up or log in**. It opens your browser; when you finish, the app reopens signed in.
+   A new account starts with 7 days of Sync, free, with no card: your workspace syncs across your devices, and
+   Astra Agent works on your code with no key of your own. **Use Astra without an account** skips this step.
+2. **Project.** **Open a folder** that git manages, or **Clone from GitHub** and pick one of your repositories.
+   Astra checks that the folder is a git repository and reads its branch.
+3. **First mission.** You land on Home with the goal box ready. On the trial Astra Agent is already connected, so
+   type a goal and press **Start mission**. Without the trial you stop at **Connect agents** first, to pick an agent
+   you already use, such as Claude Code or Codex.
 
-The short way to a first mission is: **Open a local folder**, pick an agent on **Connect agents**, type a goal on
-Home and press **Start mission**. Steps 1 to 3 below go through it.
-
-A free account does not sync: your work stays on this device. Syncing between devices, remote access and
-monitoring are part of Astra Member (US$10 a month), which also includes Astra Agent.
+After the trial, keep Sync for US$10 a month or carry on without syncing: your work stays on this device. Syncing
+between devices, remote access, monitoring and Astra Agent are part of Astra Member. Nothing is charged unless you
+choose a plan.
 
 ## 1. Add a repository
 
 Agents work on a real repository. Astra never copies your code anywhere: each agent gets its own git worktree on
 the machine that runs it.
 
-1. On Welcome, choose **Open a local folder** and pick the repository. To work on one of your GitHub
-   repositories instead, sign in to GitHub from Welcome and pick it; Astra clones it for you.
-2. Astra detects the default branch. Missions branch from it.
+1. Choose **Open a folder** and pick the repository. To work on one of your GitHub repositories instead, choose
+   **Clone from GitHub**: sign in with the code it shows, pick the repository, and Astra clones it for you.
+2. Astra reads the branch the repository has (`main` or `master` when there is one). Missions branch from it. A
+   folder git does not manage is not added until you say so.
 3. Switch repositories at any time from the selector in the top bar.
 
 ## 2. Connect an agent

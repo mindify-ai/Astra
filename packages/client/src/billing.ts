@@ -17,9 +17,12 @@ export const ASTRA_MEMBER = {
   price: '$10',
   currency: 'USD',
   interval: 'month',
-  /** The no-card trial a new account starts with (`STRIPE_TRIAL_DAYS` on the relay), of `trialLevel`. */
+  /**
+   * The no-card trial a new account starts with (`STRIPE_TRIAL_DAYS` on the relay), of `trialLevel`: Sync, which
+   * has every feature. A sync server says which level its own trial is of (`MemberOffer.trialLevel`).
+   */
   trialDays: 7,
-  trialLevel: 'pro' as PlanLevel,
+  trialLevel: 'sync' as PlanLevel,
   /** What every membership includes. */
   includes: [
     'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
@@ -116,9 +119,11 @@ export const trialDaysLeft = (plan: Plan | null | undefined, now: number = Date.
 export const memberOffer = (): string =>
   `${ASTRA_MEMBER.trialDays} days free, then ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`
 
-/** "Start with 7 days of Pro, free. No card." */
-export const trialOffer = (days: number = ASTRA_MEMBER.trialDays): string =>
-  `Start with ${days} days of ${memberLevel(ASTRA_MEMBER.trialLevel).name}, free. No card.`
+/** "Start with 7 days of Sync, free. No card." */
+export const trialOffer = (
+  days: number = ASTRA_MEMBER.trialDays,
+  level: PlanLevel = ASTRA_MEMBER.trialLevel,
+): string => `Start with ${days} days of ${memberLevel(level).name}, free. No card.`
 
 /** What a sync server sells, before anyone signs in (`GET /v1/billing/offer`). */
 export interface MemberOffer {
@@ -127,9 +132,15 @@ export interface MemberOffer {
   levels: PlanLevel[]
   /** The no-card trial a new account starts with; 0 when there is none. */
   trialDays: number
+  /** The membership the trial is of; absent from a sync server that does not say (read it with `trialLevelOf`). */
+  trialLevel?: PlanLevel
 }
 
 const NO_MEMBER_OFFER: MemberOffer = { enabled: false, levels: [], trialDays: 0 }
+
+/** The membership a sync server's trial is of: what it says, else Sync. */
+export const trialLevelOf = (offer: MemberOffer | null | undefined): PlanLevel =>
+  offer?.trialLevel ?? ASTRA_MEMBER.trialLevel
 
 /** A membership offer from the relay's JSON; nothing on offer when it is not one. */
 export function parseMemberOffer(json: unknown): MemberOffer {
@@ -138,7 +149,11 @@ export function parseMemberOffer(json: unknown): MemberOffer {
   const levels = MEMBER_LEVELS.map((l) => l.level).filter((l) => (o.levels as unknown[]).includes(l))
   const days =
     typeof o.trialDays === 'number' && Number.isFinite(o.trialDays) ? Math.max(0, Math.trunc(o.trialDays)) : 0
-  return levels.length ? { enabled: true, levels, trialDays: days } : NO_MEMBER_OFFER
+  if (!levels.length) return NO_MEMBER_OFFER
+  const trialLevel = MEMBER_LEVELS.find((l) => l.level === o.trialLevel)?.level
+  return trialLevel
+    ? { enabled: true, levels, trialDays: days, trialLevel }
+    : { enabled: true, levels, trialDays: days }
 }
 
 /** What a relay sells. Never rejects: one that cannot be reached, or from before levels, offers nothing here. */

@@ -5,6 +5,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Navigate,
   Outlet,
   type RouterHistory,
   useNavigate,
@@ -86,10 +87,13 @@ function Adaptive({ desktop, mobile }: { desktop: React.ReactNode; mobile: React
   return <>{layout === 'mobile' ? mobile : desktop}</>
 }
 
-/** A workspace with no repository yet (a first launch) starts at Welcome rather than an empty Home. */
+/**
+ * A workspace with no project yet (a first launch) starts on the way in rather than on an empty Home. It has its
+ * own address, so the step that adds the first project stays on screen until it has carried you to the goal box.
+ */
 function DesktopHome() {
   const s = useAstraState()
-  return Object.keys(s.repositories).length === 0 ? <Welcome /> : <Home />
+  return Object.keys(s.repositories).length === 0 ? <Navigate to="/welcome" replace /> : <Home />
 }
 
 const homeRoute = createRoute({

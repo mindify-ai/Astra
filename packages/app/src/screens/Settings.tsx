@@ -328,7 +328,7 @@ let continued = false
 /**
  * Astra Member: Sync ($10 a month), Pro ($20) or Max ($100) through Stripe. Every plan syncs through the sync
  * server and opens remote access and monitoring, and adds Astra credit each month where the
- * sync server gives credit (more with Pro and Max). New accounts start on a free trial of Pro, no card; choosing a
+ * sync server gives credit (more with Pro and Max). New accounts start on a free trial of Sync, no card; choosing a
  * plan during it pays from the day it ends.
  */
 function MembershipSection({ mobile }: { mobile?: boolean }) {

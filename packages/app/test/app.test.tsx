@@ -61,10 +61,10 @@ describe('desktop', () => {
     expect(dock.style.height).toBe('120px')
   })
 
-  it('a clean workspace starts at welcome with every agent ready to connect', async () => {
+  it('a clean workspace starts by choosing a project, with every agent ready to connect', async () => {
     const client = new MockClient({ seed: starterSeed, latency: 0 })
     render(<AstraApp client={client} platform="mac" history={{ memory: '/' }} />)
-    expect(await screen.findByRole('heading', { name: 'Every agent. One workspace.' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Choose a project.' })).toBeTruthy()
     const s = client.getState()
     expect(Object.keys(s.missions)).toHaveLength(0)
     expect(Object.keys(s.repositories)).toHaveLength(0)

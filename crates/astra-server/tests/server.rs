@@ -3382,7 +3382,7 @@ fn priced_subscription(id: &str, person: &str, price: &str, period_end: i64) -> 
     })
 }
 
-/// Signing up starts a 7-day trial of Pro with no card: syncing and the Astra agent work at once. Subscribing
+/// Signing up starts a 7-day trial of Sync with no card: syncing and the Astra agent work at once. Subscribing
 /// during it keeps the days left; Pro and Max come with larger monthly credit; a trial is once per person, and
 /// its end stops syncing.
 #[tokio::test]
@@ -3413,7 +3413,7 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     })
     .await;
 
-    // What is on offer, before anyone signs in: Sync and Pro (Max has no price here), and a 7-day trial of Pro.
+    // What is on offer, before anyone signs in: Sync and Pro (Max has no price here), and a 7-day trial of Sync.
     let offer: Value = reqwest::get(format!("{}/v1/billing/offer", s.http))
         .await
         .expect("send")
@@ -3422,7 +3422,7 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
         .expect("json");
     assert_eq!(
         offer,
-        json!({"enabled": true, "levels": ["sync", "pro"], "trialDays": 7, "trialLevel": "pro"})
+        json!({"enabled": true, "levels": ["sync", "pro"], "trialDays": 7, "trialLevel": "sync"})
     );
     let credit_offer: Value = reqwest::get(format!("{}/v1/credit/offer", s.http))
         .await
@@ -3439,7 +3439,7 @@ async fn signing_up_starts_a_no_card_trial_and_levels_set_the_allowance() {
     let token = session["token"].as_str().expect("token").to_string();
     let plan = plans_in(&s, "ws-dev").await.pop().expect("plan");
     assert_eq!(plan.tier, PlanTier::Pro);
-    assert_eq!(plan.level, Some(PlanLevel::Pro));
+    assert_eq!(plan.level, Some(PlanLevel::Sync));
     assert!(
         plan.cancel_at_period_end,
         "a trial ends unless they subscribe"

@@ -186,7 +186,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 
 **Desktop sign-in.** Two separate sign-ins, on separate screens; neither signs in to the other:
 
-- **GitHub on this machine** (_Continue with GitHub_ on Welcome, `/signin/github`): the app runs GitHub's device
+- **GitHub on this machine** (_Clone from GitHub_ when choosing a project, or `/signin/github` from Settings): the app runs GitHub's device
   flow itself, with its built-in OAuth client id (public; no client secret is used or shipped, which rules out
   GitHub's redirect flow here). It opens GitHub with the code copied and brings the window back to the front once
   you approve. You take your GitHub name in the local workspace, and GitHub's token goes to the OS keychain so the

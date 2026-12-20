@@ -13,5 +13,6 @@ export {
   type WorkspacesHost,
 } from './context'
 export { createAstraRouter } from './router'
+export { accountLead, TrialPerks } from './screens/Onboarding'
 export { explain as explainSignInError, type MemberSignIn, SignIn, type SignInProps } from './screens/SignIn'
 export { PlanCards, type PlanCardsProps } from './shared/plans'

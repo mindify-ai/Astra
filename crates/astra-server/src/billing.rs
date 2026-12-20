@@ -43,8 +43,9 @@ const PRO_STATUSES: [&str; 3] = ["active", "trialing", "past_due"];
 /// The free trial a new account gets unless `STRIPE_TRIAL_DAYS` says otherwise.
 pub const DEFAULT_TRIAL_DAYS: u32 = 7;
 
-/// The membership the free trial is of: everything in Pro, spent from the account's one-time credit grant.
-pub const TRIAL_LEVEL: PlanLevel = PlanLevel::Pro;
+/// The membership the free trial is of: Sync, which has every feature (the levels above it only add credit),
+/// spent from the account's one-time credit grant.
+pub const TRIAL_LEVEL: PlanLevel = PlanLevel::Sync;
 
 /// How far ahead Stripe Checkout needs a subscription's `trial_end` to be.
 const MIN_CHECKOUT_TRIAL_SECS: i64 = 48 * 60 * 60 + 5 * 60;
