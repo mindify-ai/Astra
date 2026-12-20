@@ -4,10 +4,12 @@ import {
   type DeviceCode,
   type Provider,
   type Session,
+  type TelemetryProps,
   waitForApproval,
 } from '@astra/client'
 import { Button, Eyebrow, Field, inlineLinkClass, Spec, Status, TextInput } from '@astra/ui'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTelemetry } from '../context'
 import { OnboardingShell, type OnboardingStep } from './Onboarding'
 
 /** A sign-in provider, or `astra`: an Astra account (Clerk). */
@@ -117,6 +119,8 @@ export interface SignInProps {
   member?: MemberSignIn
   /** The one thing this screen asks, as its headline. */
   title?: string
+  /** A word of welcome above the headline, in capitals. */
+  eyebrow?: ReactNode
   /** One sentence under the headline: what this sign-in is for. */
   lead?: ReactNode
   /** The no-card trial a new Astra account starts with, in days: the sign-up button says it is free. 0: none. */
@@ -125,6 +129,11 @@ export interface SignInProps {
   perks?: ReactNode
   /** The step of the way in this sign-in is; leave it out when it is not one (connecting GitHub from Settings). */
   step?: OnboardingStep
+  /**
+   * Reports the steps of signing in as usage events (names and enums only). The web app passes its own, since it
+   * signs in before there is a workspace to take telemetry from; inside the app it is the app's.
+   */
+  onEvent?: (event: string, props?: TelemetryProps) => void
 }
 
 /**
@@ -150,11 +159,21 @@ export function SignIn({
   header,
   member,
   title = 'Sign in to Astra.',
+  eyebrow,
   lead = 'Run agents from any vendor or harness on the same repository, together with your team.',
   trialDays = 0,
   perks,
   step: onboardingStep,
+  onEvent,
 }: SignInProps) {
+  const telemetry = useTelemetry()
+  const track = onEvent ?? ((event: string, props?: TelemetryProps) => telemetry.capture(event, props))
+  const tracked = useRef(track)
+  tracked.current = track
+  const firstRun = onboardingStep === 'account'
+  useEffect(() => {
+    tracked.current('signin_viewed', { first_run: firstRun })
+  }, [firstRun])
   const [step, setStep] = useState<Step>(() =>
     auth.returning?.() ? { kind: 'returning' } : { kind: 'idle' },
   )
@@ -292,7 +311,7 @@ export function SignIn({
   const asking = step.kind === 'idle' || step.kind === 'starting' || step.kind === 'error'
 
   return (
-    <OnboardingShell header={header} step={onboardingStep} title={title} lead={lead}>
+    <OnboardingShell header={header} step={onboardingStep} eyebrow={eyebrow} title={title} lead={lead}>
       {asking ? (
         <>
           <div className="mt-8 flex flex-col gap-3">
@@ -302,7 +321,10 @@ export function SignIn({
                   size="lg"
                   className="w-full"
                   disabled={member.working || member.loading}
-                  onClick={member.signUp}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: 'signup' })
+                    member.signUp()
+                  }}
                 >
                   {trialDays > 0 ? 'Sign up free →' : 'Sign up →'}
                 </Button>
@@ -311,7 +333,10 @@ export function SignIn({
                   variant="outline"
                   className="w-full"
                   disabled={member.working || member.loading}
-                  onClick={member.logIn}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: 'login' })
+                    member.logIn()
+                  }}
                 >
                   Log in
                 </Button>
@@ -323,14 +348,21 @@ export function SignIn({
                   size="lg"
                   className="w-full"
                   disabled={step.kind === 'starting' || noServer}
-                  onClick={() => void beginMember()}
+                  onClick={() => {
+                    track('signup_started', { method: 'astra', intent: null })
+                    void beginMember()
+                  }}
                 >
                   {step.kind === 'starting' && step.provider === 'astra'
                     ? 'Opening your browser…'
-                    : 'Sign up or log in →'}
+                    : firstRun
+                      ? 'Get started →'
+                      : 'Sign up or log in →'}
                 </Button>
                 <p className="m-0 text-[13px] leading-5 text-ink-muted">
-                  Opens in your browser. Astra comes back here by itself.
+                  {firstRun
+                    ? 'Sign up or log in, in your browser. Astra comes back here by itself.'
+                    : 'Opens in your browser. Astra comes back here by itself.'}
                 </p>
               </>
             ) : null}
@@ -344,7 +376,10 @@ export function SignIn({
                   className="w-full"
                   variant={lead ? 'primary' : 'outline'}
                   disabled={step.kind === 'starting' || noServer}
-                  onClick={() => void begin(p)}
+                  onClick={() => {
+                    track('signup_started', { method: p, intent: null })
+                    void begin(p)
+                  }}
                 >
                   {busy
                     ? auth.redirect

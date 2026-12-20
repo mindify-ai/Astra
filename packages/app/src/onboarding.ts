@@ -69,7 +69,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
       'Describe the goal in plain words, as you would to a teammate.',
       'Leave How on Auto and Astra picks the shape and the team, or pick Solo, Pipeline, Swarm, Race or Review loop yourself.',
       'Add Done when and Constraints lines if you want the agents held to them.',
-      'Press Start mission. On the keyboard, ⌘ Enter (Ctrl Enter) starts it from the goal box.',
+      'Press Start mission, or Enter in the goal box on Home (Shift+Enter starts a new line).',
     ],
     tip: 'Start small: a bug fix or a focused feature shows you the whole loop in a few minutes.',
     cta: 'Start a mission',

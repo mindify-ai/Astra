@@ -22,7 +22,7 @@ import {
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { useAstraState, useClient, useHost, useUi } from '../context'
+import { useAstraState, useClient, useHost, useTelemetry, useUi } from '../context'
 import { type FolderOutcome, repoName, useGetStarted } from '../getStarted'
 import { DeviceStep, explain } from './SignIn'
 
@@ -54,6 +54,7 @@ export function ProjectPicker({
 }) {
   const host = useHost()
   const { openFolder, begin, preparing } = useGetStarted()
+  const telemetry = useTelemetry()
   const github = host.github
   const [view, setView] = useState<'choose' | 'github'>(initial === 'github' && github ? 'github' : 'choose')
   const [opening, setOpening] = useState(false)
@@ -68,6 +69,7 @@ export function ProjectPicker({
 
   const folder = async (again?: { path: string; anyway: true }) => {
     if (!openFolder) return
+    if (!again) telemetry.capture('project_source_chosen', { source: 'folder', connected: null })
     setOpening(true)
     setNote(null)
     try {
@@ -160,6 +162,7 @@ export function ProjectPicker({
               setProblem(null)
               setNote(null)
               setView('github')
+              telemetry.capture('project_source_chosen', { source: 'github', connected: !!github.login })
             }}
           />
         ) : null}
@@ -263,6 +266,7 @@ function GithubPanel({
   const client = useClient()
   const host = useHost()
   const ui = useUi()
+  const telemetry = useTelemetry()
   const [signedIn, setSignedIn] = useState(github.login !== null)
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [query, setQuery] = useState('')
@@ -317,13 +321,18 @@ function GithubPanel({
     setCloning(repo.fullName)
     setOwn(null)
     try {
+      const first = Object.keys(client.getState().repositories).length === 0
       const path = await github.clone(repo.fullName, parent)
       const entity = repositoryFromGithub(repo, path)
       await addRepository(client, entity)
+      telemetry.capture('project_added', { source: 'github', first, anyway: false })
       ui.setRepoId(entity.id)
       setOwn({ tone: 'success', text: `Cloned ${repo.fullName} into ${repoName(path)}` })
       await onAdded(repo.fullName)
     } catch (e) {
+      telemetry.capture('project_clone_failed', {
+        reason: e instanceof AuthError && e.code === 'signedOut' ? 'signedOut' : 'failed',
+      })
       setOwn({
         tone: 'danger',
         text:
@@ -466,6 +475,7 @@ function GithubConnect({
   onCancel: () => void
 }) {
   const { openUrl, copy: hostCopy, focusWindow } = useHost()
+  const telemetry = useTelemetry()
   const [step, setStep] = useState<Connect>({ kind: 'starting' })
   const [copied, setCopied] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -501,6 +511,7 @@ function GithubConnect({
       if (ctrl.signal.aborted) return
       focusWindow?.()
       // The desktop app reopens on your repositories with the account loaded; anywhere else they load here.
+      telemetry.capture('github_connected', { from: 'projectPicker' })
       await github.afterSignIn?.()
       onConnected()
     } catch (e) {

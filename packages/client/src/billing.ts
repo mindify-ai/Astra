@@ -115,6 +115,65 @@ export const trialDaysLeft = (plan: Plan | null | undefined, now: number = Date.
     ? Math.max(1, Math.ceil((Date.parse(plan.trialEndsAt) - now) / 86_400_000))
     : 0
 
+/** How a plan stands, in a word (usage data and cohorts): free, on the no-card trial, or the paid level. */
+export type PlanStatus = 'free' | 'trial' | PlanLevel
+
+export const planStatus = (plan: Plan | null | undefined, now: number = Date.now()): PlanStatus => {
+  if (onTrial(plan, now)) return 'trial'
+  const level = planLevel(plan)
+  if (!plan || !level) return 'free'
+  // A trial whose time is up, before the sync server has put the plan as free.
+  const lapsed = plan.trialEndsAt !== null && plan.cancelAtPeriodEnd && plan.renewsAt === plan.trialEndsAt
+  return lapsed ? 'free' : level
+}
+
+/** The app reminds a person on the trial to set up billing from this many days before it ends. */
+export const TRIAL_REMINDER_DAYS = 3
+
+/**
+ * Checkout keeps a trial's remaining days (the first payment is taken when it ends) only while its end is this
+ * far off; nearer, the membership starts the day you subscribe. `MIN_CHECKOUT_TRIAL_SECS` in the relay's
+ * `billing.rs`, with a margin for the time Stripe's page stays open.
+ */
+const CHECKOUT_KEEPS_TRIAL_MS = 48 * 3_600_000 + 30 * 60_000
+
+export interface TrialReminder {
+  /** `soon` from three days out, `last` in the final day: putting one away does not put away the next. */
+  stage: 'soon' | 'last'
+  daysLeft: number
+  /** The plan the trial is of, which is the one billing carries on. */
+  level: PlanLevel
+  endsAt: string
+  /** Subscribing now takes the first payment when the trial ends; false when it would start today. */
+  paysLater: boolean
+}
+
+/** What to remind a person on the trial of, once its end is near; null before that, after it, or off the trial. */
+export const trialReminder = (
+  plan: Plan | null | undefined,
+  now: number = Date.now(),
+): TrialReminder | null => {
+  const daysLeft = trialDaysLeft(plan, now)
+  const level = planLevel(plan)
+  if (!plan?.trialEndsAt || !level || daysLeft === 0 || daysLeft > TRIAL_REMINDER_DAYS) return null
+  return {
+    stage: daysLeft === 1 ? 'last' : 'soon',
+    daysLeft,
+    level,
+    endsAt: plan.trialEndsAt,
+    paysLater: Date.parse(plan.trialEndsAt) - now >= CHECKOUT_KEEPS_TRIAL_MS,
+  }
+}
+
+/** "in 3 days", "tomorrow", "today": when a trial ends, by the calendar where the person is in its last day. */
+export const trialEndsWords = (
+  reminder: Pick<TrialReminder, 'daysLeft' | 'endsAt'>,
+  now: number = Date.now(),
+): string => {
+  if (reminder.daysLeft > 1) return `in ${reminder.daysLeft} days`
+  return new Date(reminder.endsAt).getDate() === new Date(now).getDate() ? 'today' : 'tomorrow'
+}
+
 /** "7 days free, then $10 a month". */
 export const memberOffer = (): string =>
   `${ASTRA_MEMBER.trialDays} days free, then ${ASTRA_MEMBER.price} a ${ASTRA_MEMBER.interval}`

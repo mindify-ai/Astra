@@ -58,8 +58,8 @@ release doesn't have them yet, build from source
 yourself ([Self-hosting](#self-hosting)).
 
 New here? [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) is a step-by-step tour from first launch to your first
-merge (the app has the same guide built in). In short: _Sign up or log in_ (a new account starts with 7 days of Sync, free, no card), _Open a folder_ or
-_Clone from GitHub_, then type a goal on Home and press _Start mission_: on the trial Astra Agent is connected for
+merge (the app has the same guide built in). In short: _Get started_ (a new account starts with 7 days of Sync, free, no card), _Open a folder_ or
+_Clone from GitHub_, then type what you want done on Home and press Enter: on the trial Astra Agent is connected for
 you. Signing in is optional; without an account, pick an agent you already use on _Connect agents_ (Claude Code,
 Codex, …).
 

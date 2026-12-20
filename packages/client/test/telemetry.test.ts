@@ -31,6 +31,9 @@ class FakePostHog implements PostHogLike {
   identify(id: string) {
     this.calls.push(['identify', id])
   }
+  setPersonProperties(set?: Record<string, unknown>, once?: Record<string, unknown>) {
+    this.calls.push(['person', set, once])
+  }
   reset() {
     this.calls.push(['reset'])
   }
@@ -146,6 +149,34 @@ describe('PostHogTelemetry', () => {
     expect(id).toBe(await hashedPersonId('p-mark'))
     expect(id).toMatch(/^[0-9a-f]{32}$/)
     expect(String(id)).not.toContain('mark')
+  })
+
+  it('says what plan a signed-in person is on, after identifying them, and nothing about an anonymous device', async () => {
+    const ph = new FakePostHog()
+    const t = new PostHogTelemetry({ key: 'k', load: async () => ph })
+    // Nobody is signed in: a device has no profile to put a plan on.
+    t.person({ plan: 'free' })
+    await flush()
+    expect(ph.calls.some((c) => c[0] === 'person')).toBe(false)
+
+    t.identify('p-mark')
+    t.person({ plan: 'trial' }, { first_plan: 'trial', first_seen_on: '2026-12-20' })
+    await vi.waitFor(() => {
+      if (!ph.calls.some((c) => c[0] === 'person')) throw new Error('not yet')
+    })
+    const names = ph.calls.map((c) => c[0])
+    expect(names.indexOf('identify')).toBeLessThan(names.indexOf('person'))
+    expect(ph.calls.find((c) => c[0] === 'person')).toEqual([
+      'person',
+      { plan: 'trial' },
+      { first_plan: 'trial', first_seen_on: '2026-12-20' },
+    ])
+
+    // Signed out: the next person's plan is not put on this one.
+    t.reset()
+    t.person({ plan: 'pro' })
+    await flush()
+    expect(ph.calls.filter((c) => c[0] === 'person')).toHaveLength(1)
   })
 
   it('drops events when the SDK cannot load', async () => {

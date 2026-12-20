@@ -1,4 +1,4 @@
-import { demoSeed, MemoryTelemetry, MockClient, MockGithub, type Telemetry } from '@astra/client'
+import { demoSeed, MemoryTelemetry, MockAuth, MockClient, MockGithub, type Telemetry } from '@astra/client'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -342,6 +342,60 @@ describe('usage data', () => {
     expect(screens).toContain('/missions/$missionId')
     expect(JSON.stringify(t.events)).not.toContain(missionId)
   })
+
+  it('counts a device as active once a day, however often the app is opened', async () => {
+    const t = new MemoryTelemetry()
+    const first = mount('/', {}, 'mac', t)
+    await waitFor(() => expect(t.events.some((e) => e.event === 'app_active')).toBe(true))
+    first.unmount()
+    const second = mount('/', {}, 'mac', t)
+    await waitFor(() => expect(t.events.filter((e) => e.event === 'app_opened')).toHaveLength(2))
+    // Looked at again the same day: still one.
+    window.dispatchEvent(new Event('focus'))
+    expect(t.events.filter((e) => e.event === 'app_active')).toEqual([
+      { event: 'app_active', props: { client: 'mock', layout: 'desktop' } },
+    ])
+    second.unmount()
+
+    // The next day it counts again: the event retention is read from.
+    localStorage.setItem('astra.telemetry.activeDay', '2020-01-01')
+    mount('/', {}, 'mac', t)
+    await waitFor(() => expect(t.events.filter((e) => e.event === 'app_active')).toHaveLength(2))
+  })
+
+  it('says which plan a signed-in person is on, and when it changes, for cohorts', async () => {
+    const t = new MemoryTelemetry()
+    const account = {
+      server: 'sync.example.com',
+      person: { kind: 'person' as const, id: demoSeed.me, name: 'Mark', initials: 'MC' },
+      auth: () => new MockAuth(),
+      signIn: async () => {},
+    }
+    // This device last saw them on the trial; the demo workspace's plan is a paid Pro.
+    localStorage.setItem('astra.telemetry.plan', JSON.stringify({ person: demoSeed.me, status: 'trial' }))
+    mount('/', { account }, 'mac', t)
+    await waitFor(() => expect(t.events.some((e) => e.event === 'plan_changed')).toBe(true), {
+      timeout: 6000,
+    })
+    expect(t.events.filter((e) => e.event === 'plan_changed')).toEqual([
+      { event: 'plan_changed', props: { from: 'trial', to: 'pro' } },
+    ])
+    expect(t.identity).toBe(demoSeed.me)
+    expect(t.profile.set).toEqual({ plan: 'pro' })
+    expect(t.profile.once).toMatchObject({ first_plan: 'pro' })
+    expect(t.profile.once.first_seen_on).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    // Nothing that says who they are.
+    expect(JSON.stringify([t.events, t.profile])).not.toContain('Mark')
+  }, 10_000)
+
+  it('says nothing about a plan while nobody is signed in', async () => {
+    const t = new MemoryTelemetry()
+    mount('/', {}, 'mac', t)
+    await waitFor(() => expect(t.events.some((e) => e.event === 'app_active')).toBe(true))
+    await new Promise((r) => setTimeout(r, 3300))
+    expect(t.profile).toEqual({ set: {}, once: {} })
+    expect(t.events.some((e) => e.event === 'plan_changed' || e.event === 'trial_started')).toBe(false)
+  }, 10_000)
 
   it('reports a new mission with its mode only', async () => {
     const t = new MemoryTelemetry()

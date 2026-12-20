@@ -4,7 +4,7 @@
 import { addRepository, connectAgent, type GitHost, isMember, slugify } from '@astra/client'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useAstraState, useClient, useHost, useUi } from './context'
+import { useAstraState, useClient, useHost, useTelemetry, useUi } from './context'
 import { useCredit } from './credit'
 import { ASTRA_CLOUD_AGENT_ID, agentCatalog, connectedAgents } from './select'
 
@@ -77,6 +77,7 @@ export function useGetStarted(): GetStarted {
   const { astraAgent: astraAgentOffered } = useCredit()
   const [preparing, setPreparing] = useState(false)
   const { pickFolder, git } = host
+  const telemetry = useTelemetry()
   const { setRepoId } = ui
 
   const connected = connectedAgents(state).length > 0
@@ -110,11 +111,12 @@ export function useGetStarted(): GetStarted {
         agent,
       ).catch(() => null)
       setPreparing(false)
+      telemetry.capture('onboarding_agent_connected', { agent: 'astraAgent', ok: outcome?.ok === true })
       if (outcome?.ok) return void navigate({ to: '/', replace: true })
     }
     // Nothing to connect for you, or it did not connect: Connect says why and offers every agent.
     void navigate({ to: '/setup/agents' })
-  }, [navigate, client])
+  }, [navigate, client, telemetry])
 
   const openFolder = useMemo(
     () =>
@@ -125,7 +127,11 @@ export function useGetStarted(): GetStarted {
             const name = repoName(path)
             // Without git on this host there is nothing to ask: the folder is taken as it was before.
             const branch = again?.anyway || !git ? 'main' : await baseBranch(git, path)
-            if (branch === 'notGit' || branch === 'noCommits') return { kind: branch, path, name }
+            if (branch === 'notGit' || branch === 'noCommits') {
+              telemetry.capture('project_blocked', { reason: branch })
+              return { kind: branch, path, name }
+            }
+            const first = Object.keys(client.getState().repositories).length === 0
             const id = `r-${slugify(name)}`
             await addRepository(client, {
               kind: 'repository',
@@ -137,10 +143,11 @@ export function useGetStarted(): GetStarted {
               remoteUrl: null,
             })
             setRepoId(id)
+            telemetry.capture('project_added', { source: 'folder', first, anyway: again?.anyway === true })
             return { kind: 'added', id, name }
           }
         : null,
-    [pickFolder, git, client, setRepoId],
+    [pickFolder, git, client, setRepoId, telemetry],
   )
   return { openFolder, begin, preparing, next }
 }

@@ -871,7 +871,7 @@ function PrivacySection({ mobile }: { mobile?: boolean }) {
             items={[
               {
                 k: 'Sent',
-                v: 'Screens opened, actions taken (mission created, command sent), platform and version',
+                v: 'Screens opened, actions taken (mission created, command sent), the days the app is used, the plan you are on, platform and version',
               },
               {
                 k: 'Never sent',

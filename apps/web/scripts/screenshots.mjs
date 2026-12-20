@@ -94,10 +94,10 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   // step by step: the account, the project (its two choices, then GitHub in place), and Home's goal box, where
   // the trial has connected Astra Agent on the way.
   await page.goto(`${base}/?firstrun&platform=${platform}&instant`)
-  await page.getByRole('button', { name: 'Sign up or log in →' }).waitFor()
+  await page.getByRole('button', { name: 'Get started →' }).waitFor()
   await page.getByText('Astra Agent works on your code right away').waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-20-first-account.png`, fullPage: true })
-  await page.getByRole('button', { name: 'Sign up or log in →' }).click()
+  await page.getByRole('button', { name: 'Get started →' }).click()
   await page.getByRole('button', { name: /Open a folder/ }).waitFor()
   await page.getByText('Sync trial, 7 days left').waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-21-first-project.png`, fullPage: true })
@@ -109,8 +109,11 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page.getByRole('button', { name: '← Back' }).click()
   await page.getByTitle(/^Astra credit:/).waitFor()
   await page.getByRole('button', { name: /Open a folder/ }).click()
-  await page.getByRole('textbox', { name: 'Goal' }).waitFor()
+  await page.getByRole('heading', { name: 'Start your first mission.' }).waitFor()
   await page.screenshot({ path: `${out}/desktop-${platform}-24-first-mission.png`, fullPage: true })
+  // A goal picked from the ideas under the prompt, ready to start with Enter.
+  await page.getByRole('button', { name: /Find a function with no tests/ }).click()
+  await page.screenshot({ path: `${out}/desktop-${platform}-26-first-mission-goal.png`, fullPage: true })
   // The trial in Settings: days left, and the three plans to keep after it.
   await page.goto(`${base}/settings?firstrun=in&platform=${platform}&instant#membership`)
   await page.getByText('Astra Member Sync trial').waitFor()
@@ -118,6 +121,12 @@ for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   await page
     .locator('#membership')
     .screenshot({ path: `${out}/desktop-${platform}-25-first-trial-settings.png` })
+  // Three days before the trial ends, and on its last day: the reminder to set up billing, under the header.
+  for (const left of [3, 1]) {
+    await page.goto(`${base}/?firstrun=in&trial=${left}&platform=${platform}&instant`)
+    await page.getByRole('button', { name: 'Set up billing →' }).waitFor()
+    await page.screenshot({ path: `${out}/desktop-${platform}-27-trial-reminder-${left}.png` })
+  }
   await page.close()
 }
 for (const platform of ['ios', 'android']) {

@@ -41,6 +41,7 @@ import { useMissionPresence } from '../screens/common'
 import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
 import { useNeedsYou } from '../screens/Home'
+import { firstName } from '../screens/Onboarding'
 import { checksStatus, resultsOf, useVerdict } from '../screens/Review'
 import { SuggestedSkills } from '../screens/Skills'
 import {
@@ -131,6 +132,8 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const me = s.people[s.me]
+  // Nobody has started a mission in this workspace yet.
+  const newHere = Object.keys(s.missions).length === 0
   // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
   const roster = rosterOf(s)
   const preview = usePromptPreview(s, goal, shape, only)
@@ -174,11 +177,12 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
         ))}
       </select>
       <div className="flex flex-col gap-3">
-        <Eyebrow>Welcome back, {me?.name}</Eyebrow>
-        <h1 className="m-0 text-display-sm uppercase">Start a mission.</h1>
+        <Eyebrow>{newHere ? `Welcome, ${firstName(me?.name)}` : `Welcome back, ${me?.name}`}</Eyebrow>
+        <h1 className="m-0 text-display-sm uppercase">
+          {newHere ? 'Start your first mission.' : 'Start a mission.'}
+        </h1>
       </div>
       <MobileMemberCard />
-      <GettingStartedCard mobile />
       <form
         className="flex flex-col rounded-sm border border-line-strong bg-surface-raised"
         onSubmit={(e) => {
@@ -190,7 +194,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           aria-label="Goal"
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
-          placeholder="Describe the goal for your agents."
+          placeholder="What should your agents do?"
           className="box-border min-h-24 resize-none border-0 bg-transparent p-3 text-[16px] leading-6 text-ink -outline-offset-2"
         />
         <div className="flex items-center gap-2 border-t border-line p-2">
@@ -239,6 +243,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           </div>
         ) : null}
       </form>
+      <GettingStartedCard mobile />
       <section className="flex flex-col gap-3">
         <SectionHeading tone={needs.length ? 'needsYou' : 'idle'}>Needs you · {needs.length}</SectionHeading>
         <div className="border-t border-line">

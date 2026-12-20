@@ -15,7 +15,7 @@ now.
 | `VITE_ASTRA_RELAY_URL`       | Relay base URL, e.g. `https://sync.example.com`. Unset: the in-browser demo workspace, no sign-in.                                     |
 | `VITE_ASTRA_DEV_AUTH=1`      | Also shows a developer sign-in form (relay started with `ASTRA_DEV_AUTH=1`).                                                           |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key: Astra accounts (SIGN UP / LOG IN) on the web, and the desktop's browser sign-in through it. Unset: GitHub only. |
-| `VITE_POSTHOG_KEY`           | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security.                           |
+| `VITE_POSTHOG_KEY`           | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security, and docs/ANALYTICS.md.    |
 | `VITE_POSTHOG_HOST`          | PostHog ingestion host. Default `https://us.i.posthog.com` (use `https://eu.i.posthog.com` for EU).                                    |
 
 - **Astra accounts (Clerk).** Build the web app with `VITE_CLERK_PUBLISHABLE_KEY` and start the relay with the
@@ -67,10 +67,11 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (the first screen of a first launch, Settings, the app menu; one button, **Sign up or log
-    in**, which says what the free trial includes on a sync server that sells memberships): your Astra account, on a sync server, by default
+  - **Sign in to sync** (the first screen of a first launch, Settings, the app menu; one button, **Get started** on
+    a first launch and **Sign up or log in** after it, which says what the free trial includes on a sync server
+    that sells memberships): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).
-    _Sign up or log in_ opens the Astra account page in your default browser; when you finish, the browser comes
+    The button opens the Astra account page in your default browser; when you finish, the browser comes
     back to a loopback port the app listens on, and Astra returns to the front on that workspace. GitHub is not
     offered here. (Only a self-hosted server without Astra accounts falls back to GitHub through the relay.)
   - **Continue with GitHub** (GitHub on this machine, to list and clone repositories): it talks to GitHub itself,

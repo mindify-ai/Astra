@@ -9,7 +9,7 @@ import {
 import { inlineLinkClass } from '@astra/ui'
 import { Link, Navigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
-import { useAstraState, useHost, usePlatform } from '../context'
+import { useAstraState, useHost, usePlatform, useTelemetry } from '../context'
 import { useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
 import { accountLead, TrialPerks } from './Onboarding'
@@ -31,6 +31,7 @@ export const noServer: Auth = {
  */
 export function AccountSignIn({ provider }: { provider?: Provider }) {
   const { account, openUrl, copy, focusWindow } = useHost()
+  const telemetry = useTelemetry()
   const state = useAstraState()
   const { layout } = usePlatform()
   // What the sync server this app would sign in to sells, and whether it runs Astra Agent.
@@ -48,6 +49,9 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
       auth={auth ?? noServer}
       server={{ value: server, onChange: setServer, valid: auth !== null }}
       step={firstRun ? 'account' : undefined}
+      // The first thing a new person reads: a welcome, and how short the way in is.
+      title={firstRun ? 'Welcome to Astra.' : undefined}
+      eyebrow={firstRun ? 'Three steps to your first mission' : undefined}
       lead={accountLead({ trialDays, trialLevel: trialLevelOf(members), astraAgent })}
       trialDays={trialDays}
       perks={
@@ -66,7 +70,11 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
       member={{ kind: 'browser' }}
       localAction={
         firstRun ? (
-          <Link to="/setup/repo" className={inlineLinkClass}>
+          <Link
+            to="/setup/repo"
+            className={inlineLinkClass}
+            onClick={() => telemetry.capture('onboarding_account_skipped')}
+          >
             Use Astra without an account →
           </Link>
         ) : (

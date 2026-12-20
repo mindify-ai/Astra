@@ -126,7 +126,7 @@ describe('signing in to sync', () => {
     )
     const user = userEvent.setup()
     // A first launch opens on the account: one button, and the server it signs in to in a line.
-    const button = await screen.findByRole('button', { name: 'Sign up or log in →' })
+    const button = await screen.findByRole('button', { name: 'Get started →' })
     expect(screen.getByText('Syncs with sync.example.com')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Continue with GitHub/ })).toBeNull()
     await user.click(button)
@@ -147,7 +147,7 @@ describe('signing in to sync', () => {
       />,
     )
     const user = userEvent.setup()
-    const button = () => screen.getByRole('button', { name: 'Sign up or log in →' })
+    const button = () => screen.getByRole('button', { name: 'Get started →' })
     // The server is a detail: said in a line, and a field only when you ask to change it.
     expect(await screen.findByText('Syncs with goastra.cloud.run')).toBeTruthy()
     expect(screen.queryByLabelText('Sync server')).toBeNull()

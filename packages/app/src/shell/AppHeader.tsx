@@ -10,6 +10,7 @@ import { BrowserButton } from './MiniBrowser'
 import { RemoteIndicator } from './RemoteIndicator'
 import { SyncPaused } from './SyncPaused'
 import { TerminalButton } from './Terminal'
+import { TrialReminder } from './TrialReminder'
 import { UsageMeter } from './UsageMeter'
 
 export type View = 'thread' | 'map' | 'board' | 'git'
@@ -367,6 +368,7 @@ export function Page({
     <div className={cx('flex min-h-dvh flex-col bg-surface text-ink', className)}>
       {header}
       <SyncPaused />
+      <TrialReminder />
       {children}
     </div>
   )

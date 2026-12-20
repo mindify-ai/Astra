@@ -7,6 +7,7 @@ import {
   DEFAULT_CREDIT_MODELS,
   demoSeed,
   type GitHost,
+  MemoryTelemetry,
   MockAgentSecrets,
   MockAuth,
   MockClient,
@@ -76,6 +77,8 @@ interface Setup {
   folder?: string | null
   /** Git on this machine, to ask what the chosen folder is. */
   git?: Partial<GitHost>
+  /** Collects usage events. */
+  telemetry?: MemoryTelemetry
 }
 
 function mount(setup: Setup = {}) {
@@ -125,7 +128,13 @@ function mount(setup: Setup = {}) {
     },
   }
   const { unmount } = render(
-    <AstraApp client={client} platform="mac" history={{ memory: setup.path ?? '/' }} host={host} />,
+    <AstraApp
+      client={client}
+      platform="mac"
+      history={{ memory: setup.path ?? '/' }}
+      host={host}
+      telemetry={setup.telemetry}
+    />,
   )
   return { client, credit, agentSecrets, pickFolder, signIn, unmount, user: userEvent.setup() }
 }
@@ -167,8 +176,13 @@ const currentStep = () => steps().find((li) => li.getAttribute('aria-current') =
 describe('first launch, step 1: the account', () => {
   it('opens on one question: sign up or log in', async () => {
     const { signIn, user } = mount()
-    const button = await screen.findByRole('button', { name: 'Sign up or log in →' })
-    expect(screen.getByRole('heading', { name: 'Sign in to Astra.' })).toBeTruthy()
+    const button = await screen.findByRole('button', { name: 'Get started →' })
+    // A welcome, and how short the way in is.
+    expect(screen.getByRole('heading', { name: 'Welcome to Astra.' })).toBeTruthy()
+    expect(screen.getByText('Three steps to your first mission')).toBeTruthy()
+    expect(
+      screen.getByText('Sign up or log in, in your browser. Astra comes back here by itself.'),
+    ).toBeTruthy()
     expect(currentStep()).toMatch(/Account/)
     // Nothing else to decide first: no plans to compare, no server to type, no GitHub.
     expect(screen.queryByRole('list', { name: 'Astra Member plans' })).toBeNull()
@@ -187,7 +201,9 @@ describe('first launch, step 1: the account', () => {
   it('says what the free trial is, once: seven days of Sync, no card, and what follows', async () => {
     mount({ trialDays: 7, astraAgent: true })
     expect(
-      await screen.findByText('New here? Your account starts with 7 days of Sync, free. No card.'),
+      await screen.findByText(
+        'Your team of coding agents, on your own repository. Start with 7 days of Sync, free. No card.',
+      ),
     ).toBeTruthy()
     const trial = screen.getByRole('region', { name: '7-day free trial' })
     expect(within(trial).getByRole('heading', { name: '7 days of Sync, free' })).toBeTruthy()
@@ -209,7 +225,9 @@ describe('first launch, step 1: the account', () => {
   it('names the plan the sync server says its trial is of, and no agent it does not run', async () => {
     mount({ trialDays: 14, trialLevel: 'pro' })
     expect(
-      await screen.findByText('New here? Your account starts with 14 days of Pro, free. No card.'),
+      await screen.findByText(
+        'Your team of coding agents, on your own repository. Start with 14 days of Pro, free. No card.',
+      ),
     ).toBeTruthy()
     const trial = screen.getByRole('region', { name: '14-day free trial' })
     expect(within(trial).getByText(/keep Pro for \$20 a month/)).toBeTruthy()
@@ -263,6 +281,44 @@ describe('first launch, step 2: the project', () => {
     })
     // Nothing else was connected on your behalf.
     expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(1)
+  })
+
+  it('greets the person by their first name, and welcomes them to their first mission', async () => {
+    const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true })
+    expect(await screen.findByText('Welcome, Ada')).toBeTruthy()
+    await screen.findByRole('button', { name: /^AI usage/ })
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
+    expect(await screen.findByRole('heading', { name: 'Start your first mission.' })).toBeTruthy()
+    expect(screen.queryByText(/Welcome back/)).toBeNull()
+  })
+
+  it('reports each step of the way in, by name only', async () => {
+    const telemetry = new MemoryTelemetry()
+    const out = mount({ telemetry, trialDays: 7 })
+    await out.user.click(await screen.findByRole('button', { name: 'Get started →' }))
+    out.unmount()
+    const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true, telemetry })
+    await screen.findByRole('button', { name: /^AI usage/ })
+    await user.click(screen.getByRole('button', { name: /Open a folder/ }))
+    await screen.findByRole('textbox', { name: 'Goal' })
+
+    const funnel = [
+      'signin_viewed',
+      'signup_started',
+      'project_step_viewed',
+      'project_source_chosen',
+      'project_added',
+      'onboarding_agent_connected',
+    ]
+    const seen = telemetry.events.map((e) => e.event).filter((e) => funnel.includes(e))
+    expect(seen).toEqual(funnel)
+    const props = (event: string) => telemetry.events.find((e) => e.event === event)?.props
+    expect(props('signin_viewed')).toEqual({ first_run: true })
+    expect(props('signup_started')).toEqual({ method: 'astra', intent: null })
+    expect(props('project_added')).toEqual({ source: 'folder', first: true, anyway: false })
+    expect(props('onboarding_agent_connected')).toEqual({ agent: 'astraAgent', ok: true })
+    // Never the folder, the repository or the person.
+    expect(JSON.stringify(telemetry.events)).not.toMatch(/gateway|Ada|\/Users/)
   })
 
   it('without the membership, a folder leads to Connect, with Astra Agent open and nothing connected', async () => {

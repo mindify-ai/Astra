@@ -19,18 +19,26 @@ them, on any device, because they are read from your workspace rather than from 
 
 The desktop app opens on the way in, one question at a time:
 
-1. **Account.** Press **Sign up or log in**. It opens your browser; when you finish, the app reopens signed in.
-   A new account starts with 7 days of Sync, free, with no card: your workspace syncs across your devices, and
-   Astra Agent works on your code with no key of your own. **Use Astra without an account** skips this step.
-2. **Project.** **Open a folder** that git manages, or **Clone from GitHub** and pick one of your repositories.
-   Astra checks that the folder is a git repository and reads its branch.
-3. **First mission.** You land on Home with the goal box ready. On the trial Astra Agent is already connected, so
-   type a goal and press **Start mission**. Without the trial you stop at **Connect agents** first, to pick an agent
-   you already use, such as Claude Code or Codex.
+1. **Account.** _Welcome to Astra._ Press **Get started**. It opens your browser to sign up or log in; when you
+   finish, the app reopens signed in. A new account starts with 7 days of Sync, free, with no card: your workspace
+   syncs across your devices, and Astra Agent works on your code with no key of your own. **Use Astra without an
+   account** skips this step.
+2. **Project.** Astra greets you by name. **Open a folder** that git manages, or **Clone from GitHub** and pick one
+   of your repositories. Astra checks that the folder is a git repository and reads its branch.
+3. **First mission.** You land on Home at _Start your first mission_, with the prompt ready. On the trial Astra
+   Agent is already connected, so type what you want done and press Enter, or pick one of the three ideas under
+   the prompt and make it yours. Without the trial you stop at **Connect agents** first, to pick an agent you
+   already use, such as Claude Code or Codex.
 
 After the trial, keep Sync for US$10 a month or carry on without syncing: your work stays on this device. Syncing
 between devices, remote access, monitoring and Astra Agent are part of Astra Member. Nothing is charged unless you
 choose a plan.
+
+The trial has no card behind it, so Astra reminds you before it ends. From three days out a line under the header
+says when the trial ends, with **Set up billing**, which opens Stripe's checkout for the plan you are trying. With
+more than two days left the first payment is taken when the trial ends; nearer than that, the membership starts
+the day you subscribe. **Later** puts the reminder away until the last day. Once the trial is over the line says
+sync is paused, with **Choose a plan**.
 
 ## 1. Add a repository
 
@@ -105,7 +113,8 @@ one.
 
 3. Leave **How** on **Auto**. Astra reads the goal, picks one of five shapes (Solo, Pipeline, Swarm, Race, Review
    loop) and seats the team from your connected agents. To choose yourself, pick a shape.
-4. Press **Start mission**, or ⌘ Enter (Ctrl Enter) from the goal box. **More options** opens the full launch
+4. Press **Start mission**, or Enter in the prompt on Home (Shift+Enter starts a new line; ⌘ Enter or Ctrl Enter
+   starts it from the full launch screen too). **More options** opens the full launch
    screen, where **Customize** lets you choose the team by hand and **Options** holds the work mode and branch.
 
 On Astra Cloud, Auto asks a decision model (Jev) and shows how sure it was. When it is not sure, the mission waits

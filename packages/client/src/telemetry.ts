@@ -24,6 +24,11 @@ export interface Telemetry {
   screen(route: string): void
   /** Ties later events to a signed-in person (hashed). */
   identify(personId: string): void
+  /**
+   * What is known about the signed-in person, for cohorts: enums and dates only (their plan, the day they were
+   * first seen). `once` keeps the first value it was given.
+   */
+  person(set: TelemetryProps, once?: TelemetryProps): void
   /** Forgets the identity on this device (sign out). */
   reset(): void
 }
@@ -37,6 +42,7 @@ export const noTelemetry: Telemetry = {
   capture: () => {},
   screen: () => {},
   identify: () => {},
+  person: () => {},
   reset: () => {},
 }
 
@@ -76,6 +82,7 @@ export interface PostHogLike {
   capture(event: string, props?: Record<string, unknown>): unknown
   register(props: Record<string, unknown>): unknown
   identify(id: string): unknown
+  setPersonProperties(set?: Record<string, unknown>, once?: Record<string, unknown>): unknown
   reset(): unknown
   opt_in_capturing(): unknown
   opt_out_capturing(): unknown
@@ -155,6 +162,8 @@ export class PostHogTelemetry implements Telemetry {
   private loading: Promise<PostHogLike | null> | null = null
   private queue: ((ph: PostHogLike) => void)[] = []
   private identified: string | null = null
+  /** Settles once the person is identified, so what is said about them lands on their profile. */
+  private identifying: Promise<void> = Promise.resolve()
 
   constructor(private readonly opts: PostHogOptions) {
     this.on = telemetryConsent()
@@ -192,7 +201,7 @@ export class PostHogTelemetry implements Telemetry {
   identify(personId: string): void {
     if (!this.on || this.identified === personId) return
     this.identified = personId
-    void hashedPersonId(personId).then(
+    this.identifying = hashedPersonId(personId).then(
       (id) => this.run((ph) => ph.identify(id)),
       () => {
         /* no WebCrypto: stay anonymous */
@@ -200,8 +209,18 @@ export class PostHogTelemetry implements Telemetry {
     )
   }
 
+  person(set: TelemetryProps, once: TelemetryProps = {}): void {
+    // Only someone signed in has a profile: an anonymous device stays a device.
+    const who = this.identified
+    if (!this.on || who === null) return
+    void this.identifying.then(() => {
+      if (this.identified === who) this.run((ph) => ph.setPersonProperties({ ...set }, { ...once }))
+    })
+  }
+
   reset(): void {
     this.identified = null
+    this.identifying = Promise.resolve()
     this.client?.reset()
   }
 
@@ -269,6 +288,11 @@ export class MemoryTelemetry implements Telemetry {
   readonly available = true
   readonly events: { event: string; props: TelemetryProps }[] = []
   identity: string | null = null
+  /** What `person` was told, merged: `once` keeps its first values. */
+  profile: { set: Record<string, TelemetryValue>; once: Record<string, TelemetryValue> } = {
+    set: {},
+    once: {},
+  }
   private on: boolean
   private listeners = new Set<() => void>()
 
@@ -294,8 +318,13 @@ export class MemoryTelemetry implements Telemetry {
   identify(personId: string): void {
     if (this.on) this.identity = personId
   }
+  person(set: TelemetryProps, once: TelemetryProps = {}): void {
+    if (!this.on || this.identity === null) return
+    this.profile = { set: { ...this.profile.set, ...set }, once: { ...once, ...this.profile.once } }
+  }
   reset(): void {
     this.identity = null
+    this.profile = { set: {}, once: {} }
   }
 }
 

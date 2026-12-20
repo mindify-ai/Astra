@@ -1,12 +1,14 @@
 import { memberLevel, onTrial, planLevel, trialDaysLeft, trialLevelOf } from '@astra/client'
 import { inlineLinkClass, Status } from '@astra/ui'
 import { Link, Navigate } from '@tanstack/react-router'
-import { useAstraState, useHost } from '../context'
+import { useEffect } from 'react'
+import { useAstraState, useHost, useTelemetry } from '../context'
 import { useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
 import { SyncPaused } from '../shell/SyncPaused'
+import { TrialReminder } from '../shell/TrialReminder'
 import { AccountSignIn } from './AccountSignIn'
-import { OnboardingShell } from './Onboarding'
+import { firstName, OnboardingShell } from './Onboarding'
 import { ProjectPicker } from './ProjectPicker'
 
 /**
@@ -27,9 +29,15 @@ export function Welcome() {
 
 /** Step 2: the project agents work on. `source` opens it on GitHub. */
 export function ProjectStep({ source }: { source?: 'github' | 'gitlab' | 'local' }) {
-  const { pickFolder, github } = useHost()
+  const { pickFolder, github, account, signOut } = useHost()
   const s = useAstraState()
+  // The desktop app says who signed in; the web app is signed in before it opens, as the person in the workspace.
+  const who = firstName(account ? account.person?.name : signOut ? s.people[s.me]?.name : undefined)
   const here = pickFolder !== undefined || github !== undefined
+  const telemetry = useTelemetry()
+  useEffect(() => {
+    telemetry.capture('project_step_viewed', { can_open: here })
+  }, [telemetry, here])
   // An app that cannot open a project waits for one opened elsewhere, and goes Home when it arrives.
   if (!here && Object.keys(s.repositories).length > 0) return <Navigate to="/" replace />
   return (
@@ -38,14 +46,16 @@ export function ProjectStep({ source }: { source?: 'github' | 'gitlab' | 'local'
         <>
           <AppHeader border={false} byline="BY MINDIFY AI" />
           <SyncPaused />
+          <TrialReminder />
         </>
       }
       step="project"
       wide
+      eyebrow={who ? `Welcome, ${who}` : undefined}
       title="Choose a project."
       lead={
         here
-          ? 'Agents work on a git repository, each on its own branch. Your code stays on this computer.'
+          ? 'Pick what your agents will work on. Each one gets its own branch, and your code stays on this computer.'
           : 'Agents work on a git repository, on the computer that holds it.'
       }
     >

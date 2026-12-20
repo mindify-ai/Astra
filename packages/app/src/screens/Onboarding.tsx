@@ -3,7 +3,7 @@
 // before there is a workspace to open.
 
 import { ASTRA_MEMBER, memberLevel, type PlanLevel } from '@astra/client'
-import { Badge, CheckIcon, cx, LogoMark, Spec } from '@astra/ui'
+import { Badge, CheckIcon, cx, Eyebrow, LogoMark, Spec } from '@astra/ui'
 import type { ReactNode } from 'react'
 
 export type OnboardingStep = 'account' | 'project' | 'mission'
@@ -55,7 +55,7 @@ function Orbit() {
     >
       <div className="absolute -top-[72px] -left-24 box-border h-[784px] w-[1092px] rounded-[50%] border border-line-subtle" />
       <div className="absolute inset-0 box-border rounded-[50%] border border-line" />
-      <div className="absolute top-[316px] -left-1 size-2 rounded-full bg-signal" />
+      <div className="astra-pulse absolute top-[316px] -left-1 size-2 rounded-full bg-signal" />
     </div>
   )
 }
@@ -79,7 +79,9 @@ export interface OnboardingShellProps {
   header?: ReactNode
   /** The step this screen is; leave it out for a screen that is not on the way in (connecting GitHub later). */
   step?: OnboardingStep
-  /** One short imperative line: the only thing this screen asks. */
+  /** A word of welcome above the title, in capitals: who this is for, or how far there is to go. */
+  eyebrow?: ReactNode
+  /** One short line: the only thing this screen asks. */
   title: string
   lead?: ReactNode
   /** Room for a list (the project step); the account step stays narrow. */
@@ -88,7 +90,15 @@ export interface OnboardingShellProps {
 }
 
 /** One step: a single column in the middle of the window, with one thing to do. */
-export function OnboardingShell({ header, step, title, lead, wide = false, children }: OnboardingShellProps) {
+export function OnboardingShell({
+  header,
+  step,
+  eyebrow,
+  title,
+  lead,
+  wide = false,
+  children,
+}: OnboardingShellProps) {
   return (
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       {header ?? <BrandHeader />}
@@ -96,18 +106,23 @@ export function OnboardingShell({ header, step, title, lead, wide = false, child
         <Orbit />
         <div className={cx('relative flex w-full flex-col', wide ? 'max-w-[720px]' : 'max-w-[560px]')}>
           {step ? <Steps current={step} /> : null}
-          <h1 className={cx('m-0 text-display-sm uppercase sm:text-display-md', step ? 'mt-10' : 'mt-0')}>
-            {title}
-          </h1>
-          {lead ? <p className="m-0 mt-4 text-lead text-ink-muted">{lead}</p> : null}
-          {children}
+          {/* Each step arrives: keyed, so the next one does too. */}
+          <div key={step ?? 'none'} className={cx('astra-pop flex flex-col', step ? 'mt-10' : 'mt-0')}>
+            {eyebrow ? <Eyebrow className="mb-4">{eyebrow}</Eyebrow> : null}
+            <h1 className="m-0 text-display-sm uppercase sm:text-display-md">{title}</h1>
+            {lead ? <p className="m-0 mt-4 text-lead text-ink-muted">{lead}</p> : null}
+            {children}
+          </div>
         </div>
       </main>
     </div>
   )
 }
 
-/** What the account step promises, in one sentence under its title. */
+/** A first name to greet someone by: "Ada" of "Ada Lovelace". Nothing when there is no name to go by. */
+export const firstName = (name: string | null | undefined): string => name?.trim().split(/\s+/)[0] ?? ''
+
+/** What the account step promises, under its title: what Astra is, and what a new account starts with. */
 export function accountLead(opts: {
   trialDays: number
   trialLevel?: PlanLevel
@@ -115,9 +130,9 @@ export function accountLead(opts: {
   astraAgent?: boolean
 }): string {
   if (opts.trialDays > 0)
-    return `New here? Your account starts with ${opts.trialDays} days of ${memberLevel(opts.trialLevel ?? ASTRA_MEMBER.trialLevel).name}, free. No card.`
+    return `Your team of coding agents, on your own repository. Start with ${opts.trialDays} days of ${memberLevel(opts.trialLevel ?? ASTRA_MEMBER.trialLevel).name}, free. No card.`
   if (opts.astraAgent)
-    return 'Your account is free, and Astra Agent works on your code right away, with no API key.'
+    return 'Your team of coding agents, on your own repository. Your account is free, and Astra Agent works on your code right away, with no API key.'
   return 'Sign in to sync your workspace across your devices, the web app and your team.'
 }
 

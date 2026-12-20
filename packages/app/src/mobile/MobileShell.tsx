@@ -15,6 +15,7 @@ import type { ReactNode } from 'react'
 import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../context'
 import { currentMissionId } from '../select'
 import { SyncPaused } from '../shell/SyncPaused'
+import { TrialReminder } from '../shell/TrialReminder'
 
 /** Anchor that navigates through the router with a plain path (works with hash or browser history). */
 export function useLinkRenderer(): LinkRenderer {
@@ -83,6 +84,7 @@ export function MobileFrame({
     <div className="flex h-dvh flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] text-ink">
       {top}
       <SyncPaused />
+      <TrialReminder />
       <div className={cx('min-h-0 flex-[1_1_0] overflow-y-auto', className)}>{children}</div>
       {bottom}
     </div>
