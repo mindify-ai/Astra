@@ -141,6 +141,11 @@ const telemetry: Telemetry = import.meta.env.VITE_POSTHOG_KEY
       key: import.meta.env.VITE_POSTHOG_KEY,
       host: import.meta.env.VITE_POSTHOG_HOST,
       superProperties: { app: 'web', platform: platformFromUrl(), version: __ASTRA_VERSION__ },
+      logs: {
+        serviceName: 'astra-web',
+        serviceVersion: __ASTRA_VERSION__,
+        environment: import.meta.env.MODE,
+      },
     })
   : noTelemetry
 
@@ -254,6 +259,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
   )
   const signedIn = (s: Session, method: 'github' | 'member') => {
     telemetry.capture('signed_in', { app: 'web', method })
+    telemetry.log?.('info', 'web sign-in completed', { method })
     // Sign-in opens your own workspace; go back to the one you had open last, if you still belong to it.
     const last = lastWorkspace(s.person.id)
     // Membership belongs to the account, not to a workspace: a waiting link continues in whichever opens.
@@ -272,9 +278,13 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     new RelayWorkspaces(relay, session.token).accept(code).then(
       (joined) => {
         telemetry.capture('workspace_joined', { app: 'web' })
+        telemetry.log?.('info', 'workspace invite accepted')
         open(joined)
       },
-      (e: unknown) => window.alert(explainWorkspaceError(e)),
+      (e: unknown) => {
+        telemetry.log?.('warn', 'workspace invite could not be accepted')
+        window.alert(explainWorkspaceError(e))
+      },
     )
   }, [session, relay, open])
   // Signed in to an Astra account (now, or still from before): trade its token for an Astra session.
@@ -295,7 +305,11 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
           setMember({ working: false, error: null })
           signedIn(s, 'member')
         },
-        (e: unknown) => live && setMember({ working: false, error: explainSignInError(e, 'astra') }),
+        (e: unknown) => {
+          if (!live) return
+          telemetry.log?.('error', 'astra account sign-in exchange failed')
+          setMember({ working: false, error: explainSignInError(e, 'astra') })
+        },
       )
     return () => {
       live = false
