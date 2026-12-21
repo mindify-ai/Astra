@@ -25,6 +25,7 @@ import {
   tauriRemoteAccess,
   tauriSsh,
   tauriTerminal,
+  tauriUpdates,
   tauriWorkspaces,
 } from '@astra/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -192,6 +193,8 @@ function startNode() {
                   : null,
               ),
               appVersion: __ASTRA_VERSION__,
+              // Updating in place from GitHub releases, verified against the build's key (phones use their stores).
+              updates: desktop ? tauriUpdates : undefined,
             }}
           />
         </StrictMode>,

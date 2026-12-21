@@ -30,6 +30,8 @@ mod secrets;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod ssh;
 mod terminal;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod updates;
 mod workspaces;
 
 /// A first launch starts with only you and the catalog of agents you can connect: no demo data.
@@ -856,11 +858,17 @@ fn oauth_loopback(app: AppHandle) -> Result<u16, String> {
 pub fn run() {
     #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
     extend_path();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // Updating the app in place (desktop only: phones update through their stores).
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default());
+    builder
         .manage(terminal::Terminals::default())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
@@ -923,6 +931,10 @@ pub fn run() {
             files::files_read_bytes,
             files::files_write,
             files::files_write_bytes,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updates::update_check,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updates::update_install,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             git::git_status,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

@@ -7,6 +7,7 @@ import { features } from '../features'
 import { currentMissionId, missionNo, missionRoute, missionStatus, orderedMissions } from '../select'
 import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 import type { ToolId } from '../tools'
+import { useUpdates } from '../updates'
 
 interface Item {
   id: string
@@ -167,6 +168,7 @@ export function CommandPalette() {
   const host = useHost()
   const s = useAstraState()
   const ssh = useSsh()
+  const updates = useUpdates()
   const { platform, layout } = usePlatform()
   const navigate = useNavigate()
   const ref = useRef<HTMLDialogElement>(null)
@@ -345,6 +347,31 @@ export function CommandPalette() {
       })
     }
     if (ssh && ui.tools.remotes) out.push(...remoteItems(ssh, query, go('/remotes')))
+    if (updates.supported && !updates.unavailable && !updates.installing)
+      out.push(
+        updates.update
+          ? {
+              id: 'update',
+              group: 'Actions',
+              label:
+                updates.kind === 'reload' || updates.update.version === updates.update.currentVersion
+                  ? 'Update Astra to the new version'
+                  : `Update Astra to ${updates.update.version}`,
+              hint: updates.kind === 'reload' ? 'RELOAD' : 'RESTARTS',
+              keywords: 'update upgrade new version release install',
+              run: () => updates.install('palette'),
+            }
+          : {
+              id: 'check-updates',
+              group: 'Actions',
+              label: 'Check for updates',
+              keywords: 'update upgrade new version release',
+              run: () => {
+                updates.check(true)
+                void navigate({ to: '/settings', hash: 'about' })
+              },
+            },
+      )
     if (host.terminal)
       out.push({
         id: 'terminal',
@@ -444,7 +471,7 @@ export function CommandPalette() {
       const tool = paletteTools[item.id]
       return !tool || ui.tools[tool]
     })
-  }, [s, ui, host, ssh, layout, query, navigate, mac])
+  }, [s, ui, host, ssh, updates, layout, query, navigate, mac])
 
   const results = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)

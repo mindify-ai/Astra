@@ -23,6 +23,7 @@ import {
   type State,
   type Telemetry,
   type TerminalHost,
+  type UpdatesHost,
   type WorkspaceList,
 } from '@astra/client'
 import type { DesktopPlatform, MobilePlatform, WindowActions } from '@astra/ui'
@@ -54,6 +55,7 @@ import {
 import { GpuProviderContext } from './shared/gpu'
 import { SshProvider } from './shared/ssh'
 import type { ToolId, ToolSet } from './tools'
+import { UpdatesProvider } from './updates'
 
 // ── Client ─────────────────────────────────────────────────────────────────
 
@@ -191,6 +193,11 @@ export interface HostCapabilities {
   remoteAccess?: RemoteAccessHost
   /** Shared workspaces on the sync server: invite teammates, join theirs, switch (signed in to a sync server). */
   workspaces?: WorkspacesHost
+  /**
+   * Updating this app from inside it: the desktop app installs a signed release and restarts, the web app reloads
+   * onto a new deploy. Absent on phones, which update through their stores.
+   */
+  updates?: UpdatesHost
 }
 
 /** Workspaces on the sync server you are signed in to: each person has their own, and can join others' by invite. */
@@ -560,11 +567,13 @@ export function AstraProvider({
         <HostContext.Provider value={host}>
           <TelemetryContext.Provider value={telemetry}>
             <UiContext.Provider value={ui}>
-              <CreditProvider credit={host.credit}>
-                <SshProvider ssh={host.ssh}>
-                  <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
-                </SshProvider>
-              </CreditProvider>
+              <UpdatesProvider updates={host.updates} telemetry={telemetry}>
+                <CreditProvider credit={host.credit}>
+                  <SshProvider ssh={host.ssh}>
+                    <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
+                  </SshProvider>
+                </CreditProvider>
+              </UpdatesProvider>
             </UiContext.Provider>
           </TelemetryContext.Provider>
         </HostContext.Provider>

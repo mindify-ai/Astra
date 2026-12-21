@@ -5,6 +5,7 @@ import {
   creditUsage,
   explainBillingError,
   explainCreditError,
+  explainUpdateError,
   explainWorkspaceError,
   formatCredit,
   isMember,
@@ -65,6 +66,7 @@ import { PlanCards } from '../shared/plans'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { usageTone } from '../shell/UsageMeter'
 import { TOOLS, type ToolInfo } from '../tools'
+import { progressWords, useUpdates } from '../updates'
 import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -1020,6 +1022,7 @@ function ConfigurationSection() {
 
 function AboutSection() {
   const host = useHost()
+  const updates = useUpdates()
   const client = useClient()
   const { platform } = usePlatform()
   return (
@@ -1028,6 +1031,7 @@ function AboutSection() {
         dense
         items={[
           { k: 'Version', v: <Data>{host.appVersion ?? '—'}</Data> },
+          ...(updates.supported ? [{ k: 'Updates', v: <UpdatesRow /> }] : []),
           { k: 'Platform', v: platformNames[platform] },
           { k: 'Runs on', v: clientLabel[client.kind] },
           {
@@ -1041,6 +1045,53 @@ function AboutSection() {
         ]}
       />
     </Section>
+  )
+}
+
+/** "Checked just now", "Checked 12 min ago", "Checked at 09:41". */
+function checkedWords(at: number, now = Date.now()): string {
+  const min = Math.floor((now - at) / 60_000)
+  if (min < 1) return 'checked just now'
+  if (min < 60) return `checked ${min} min ago`
+  return `checked at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/**
+ * Whether a newer Astra is ready, with CHECK FOR UPDATES and UPDATE NOW: the same as the banner under the header,
+ * and still here after LATER put the banner away.
+ */
+function UpdatesRow() {
+  const u = useUpdates()
+  const update = u.update
+  const reload = u.kind === 'reload'
+  let line: ReactNode
+  if (u.unavailable) line = <Status tone="idle">This build can’t update itself</Status>
+  else if (u.installing) line = <Status tone="working">{progressWords(u.progress, u.kind)}</Status>
+  else if (u.error) line = <Status tone="danger">{explainUpdateError(u.error)}</Status>
+  else if (update)
+    line = (
+      <Status tone="success">
+        {reload || update.version === update.currentVersion
+          ? 'A new version is ready'
+          : `Astra ${update.version} is ready`}
+      </Status>
+    )
+  else if (u.checking) line = <Status tone="working">Checking…</Status>
+  else if (u.checkedAt) line = <Status tone="success">Up to date, {checkedWords(u.checkedAt)}</Status>
+  else line = <Status tone="idle">Not checked yet</Status>
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {line}
+      {u.unavailable || u.installing ? null : update ? (
+        <Button variant="text" size="sm" onClick={() => u.install('settings')}>
+          {reload ? 'Reload →' : 'Update now →'}
+        </Button>
+      ) : (
+        <Button variant="text" size="sm" disabled={u.checking} onClick={() => u.check(true)}>
+          Check for updates
+        </Button>
+      )}
+    </div>
   )
 }
 

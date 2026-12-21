@@ -7,6 +7,7 @@ import { useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
 import { SyncPaused } from '../shell/SyncPaused'
 import { TrialReminder } from '../shell/TrialReminder'
+import { UpdateBanner } from '../shell/UpdateBanner'
 import { AccountSignIn } from './AccountSignIn'
 import { firstName, OnboardingShell } from './Onboarding'
 import { ProjectPicker } from './ProjectPicker'
@@ -47,6 +48,7 @@ export function ProjectStep({ source }: { source?: 'github' | 'gitlab' | 'local'
           <AppHeader border={false} byline="BY MINDIFY AI" />
           <SyncPaused />
           <TrialReminder />
+          <UpdateBanner />
         </>
       }
       step="project"

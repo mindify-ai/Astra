@@ -41,6 +41,7 @@ import {
   MockGpuHost,
   MockRemoteAccess,
   MockSshHost,
+  MockUpdates,
   memberOfferOf,
   noTelemetry,
   PostHogTelemetry,
@@ -62,7 +63,9 @@ import {
   type Telemetry,
   takePendingInvite,
   trialLevelOf,
+  type UpdatesHost,
   WebRemoteAccess,
+  webUpdates,
   workspacesHost,
 } from '@astra/client'
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -72,6 +75,24 @@ import { Handoff } from './Handoff'
 import { type Membership, WithMembership } from './membership'
 
 const params = new URLSearchParams(location.search)
+
+/**
+ * A new deploy of this app, noticed while the page is open: the banner under the header offers to reload onto it.
+ * `?update` shows the banner with a made-up release, to see it without deploying.
+ */
+const updates: UpdatesHost | undefined = params.has('update')
+  ? new MockUpdates(
+      {
+        version: __ASTRA_VERSION__,
+        currentVersion: __ASTRA_VERSION__,
+        notes: '- Updates install from inside the app\n- New screens and features arrive with each release',
+        date: null,
+      },
+      { kind: 'reload' },
+    )
+  : import.meta.env.PROD
+    ? webUpdates({ entry: new URL(import.meta.url).pathname, version: __ASTRA_VERSION__ })
+    : undefined
 const relayUrl = import.meta.env.VITE_ASTRA_RELAY_URL
 const devAuth = import.meta.env.VITE_ASTRA_DEV_AUTH === '1'
 /** Astra accounts (Clerk): sign up and log in. Unset: GitHub sign-in only. */
@@ -207,6 +228,7 @@ function Workspace({
       credit,
       workspaces,
       appVersion: __ASTRA_VERSION__,
+      updates,
     }),
     [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces],
   )
@@ -673,6 +695,7 @@ function FirstRun() {
         members: async () => DEMO_MEMBERS,
       },
       appVersion: __ASTRA_VERSION__,
+      updates,
     }
   }, [signedIn, mock, github])
   return (

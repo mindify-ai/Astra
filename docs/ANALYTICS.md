@@ -67,34 +67,38 @@ An insight over both uses the `route` property, which every screen view carries 
 
 ## Events
 
-| Event                                      | Properties                                              | Sent when                                                                             |
-| ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `app_opened`                               | `client`, `layout`                                      | The app starts.                                                                       |
-| `app_active`                               | `client`, `layout`                                      | At most once a UTC day on a device: on start, or when the window is next looked at.   |
-| `$pageview` (web) / `$screen` (apps)       | `route` (a template such as `/missions/$missionId`)     | A screen opens.                                                                       |
-| `signin_viewed`                            | `first_run`                                             | The sign-in screen opens (`first_run`: as step 1 of the way in).                      |
-| `signup_started`                           | `method` (`astra`, `github`), `intent`                  | The sign-in button is pressed (`intent`: `signup`, `login`, or null where it is one). |
-| `signed_in`                                | `app`, and `sync` (desktop) or `method` (web)           | Signing in succeeded.                                                                 |
-| `onboarding_account_skipped`               |                                                         | "Use Astra without an account" is pressed.                                            |
-| `project_step_viewed`                      | `can_open`                                              | Step 2 opens (`can_open`: this app can open a folder or clone).                       |
-| `project_source_chosen`                    | `source` (`folder`, `github`), `connected`              | One of the two project cards is pressed.                                              |
-| `github_connected`                         | `from`                                                  | GitHub's device code was approved.                                                    |
-| `project_added`                            | `source`, `first`, `anyway`                             | A repository was added (`first`: the workspace had none).                             |
-| `project_blocked`                          | `reason` (`notGit`, `noCommits`)                        | The chosen folder cannot take a mission as it is.                                     |
-| `project_clone_failed`                     | `reason`                                                | A clone from GitHub failed.                                                           |
-| `onboarding_agent_connected`               | `agent`, `ok`                                           | Astra Agent was connected on the way to the first mission.                            |
-| `example_goal_used`                        | `index`                                                 | One of the ideas under the prompt was picked.                                         |
-| `mission_created`                          | `mode`                                                  | A mission starts. The first one is activation.                                        |
-| `message_sent`                             | `side`                                                  | A person writes in a thread.                                                          |
-| `command_sent`                             | `command`                                               | A command goes to a runner node (approve, merge, …).                                  |
-| `trial_started`                            |                                                         | A device first sees its person on the trial.                                          |
-| `trial_reminder_shown`                     | `stage` (`soon`, `last`), `days_left`                   | The reminder to set up billing appears, once per stage on a device.                   |
-| `trial_reminder_dismissed`                 | `stage`                                                 | "Later" is pressed.                                                                   |
-| `billing_opened`                           | `action`, `from`, `level`, `days_left` or `trial_ended` | Stripe's checkout or portal is opened (`from`: `trialReminder`, `syncPaused`, …).     |
-| `plan_changed`                             | `from`, `to`                                            | A device sees its person's plan differ from what it last saw.                         |
-| `setting_changed`                          | `setting`, `value`                                      | A setting is changed.                                                                 |
-| `signed_out`                               |                                                         | Signing out.                                                                          |
-| `telemetry_enabled` / `telemetry_disabled` |                                                         | Usage data is turned on or off (the opt-out itself is the last event sent).           |
+| Event                                      | Properties                                                  | Sent when                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `app_opened`                               | `client`, `layout`                                          | The app starts.                                                                       |
+| `app_active`                               | `client`, `layout`                                          | At most once a UTC day on a device: on start, or when the window is next looked at.   |
+| `$pageview` (web) / `$screen` (apps)       | `route` (a template such as `/missions/$missionId`)         | A screen opens.                                                                       |
+| `signin_viewed`                            | `first_run`                                                 | The sign-in screen opens (`first_run`: as step 1 of the way in).                      |
+| `signup_started`                           | `method` (`astra`, `github`), `intent`                      | The sign-in button is pressed (`intent`: `signup`, `login`, or null where it is one). |
+| `signed_in`                                | `app`, and `sync` (desktop) or `method` (web)               | Signing in succeeded.                                                                 |
+| `onboarding_account_skipped`               |                                                             | "Use Astra without an account" is pressed.                                            |
+| `project_step_viewed`                      | `can_open`                                                  | Step 2 opens (`can_open`: this app can open a folder or clone).                       |
+| `project_source_chosen`                    | `source` (`folder`, `github`), `connected`                  | One of the two project cards is pressed.                                              |
+| `github_connected`                         | `from`                                                      | GitHub's device code was approved.                                                    |
+| `project_added`                            | `source`, `first`, `anyway`                                 | A repository was added (`first`: the workspace had none).                             |
+| `project_blocked`                          | `reason` (`notGit`, `noCommits`)                            | The chosen folder cannot take a mission as it is.                                     |
+| `project_clone_failed`                     | `reason`                                                    | A clone from GitHub failed.                                                           |
+| `onboarding_agent_connected`               | `agent`, `ok`                                               | Astra Agent was connected on the way to the first mission.                            |
+| `example_goal_used`                        | `index`                                                     | One of the ideas under the prompt was picked.                                         |
+| `mission_created`                          | `mode`                                                      | A mission starts. The first one is activation.                                        |
+| `message_sent`                             | `side`                                                      | A person writes in a thread.                                                          |
+| `command_sent`                             | `command`                                                   | A command goes to a runner node (approve, merge, …).                                  |
+| `trial_started`                            |                                                             | A device first sees its person on the trial.                                          |
+| `trial_reminder_shown`                     | `stage` (`soon`, `last`), `days_left`                       | The reminder to set up billing appears, once per stage on a device.                   |
+| `trial_reminder_dismissed`                 | `stage`                                                     | "Later" is pressed.                                                                   |
+| `billing_opened`                           | `action`, `from`, `level`, `days_left` or `trial_ended`     | Stripe's checkout or portal is opened (`from`: `trialReminder`, `syncPaused`, …).     |
+| `plan_changed`                             | `from`, `to`                                                | A device sees its person's plan differ from what it last saw.                         |
+| `update_available`                         | `kind` (`install`, `reload`), `version`, `from_version`     | A newer Astra is found, once per version a session (docs/UPDATES.md).                 |
+| `update_started`                           | `kind`, `version`, `from` (`banner`, `settings`, `palette`) | "Update now" (or "Reload") is pressed.                                                |
+| `update_failed`                            | `kind`, `code`                                              | Installing an update failed (`network`, `signature`, `permission`, …).                |
+| `update_dismissed`                         | `kind`, `version`                                           | "Later" is pressed on the update banner.                                              |
+| `setting_changed`                          | `setting`, `value`                                          | A setting is changed.                                                                 |
+| `signed_out`                               |                                                             | Signing out.                                                                          |
+| `telemetry_enabled` / `telemetry_disabled` |                                                             | Usage data is turned on or off (the opt-out itself is the last event sent).           |
 
 `trial_started` and `plan_changed` are seen per device, so a person with two devices sends each twice. Count them
 by unique persons, or as "first time for user".

@@ -11,6 +11,7 @@ import { RemoteIndicator } from './RemoteIndicator'
 import { SyncPaused } from './SyncPaused'
 import { TerminalButton } from './Terminal'
 import { TrialReminder } from './TrialReminder'
+import { UpdateBanner } from './UpdateBanner'
 import { UsageMeter } from './UsageMeter'
 
 export type View = 'thread' | 'map' | 'board' | 'git'
@@ -369,6 +370,7 @@ export function Page({
       {header}
       <SyncPaused />
       <TrialReminder />
+      <UpdateBanner />
       {children}
     </div>
   )
