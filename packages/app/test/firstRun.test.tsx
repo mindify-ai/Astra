@@ -277,7 +277,7 @@ describe('first launch, step 2: the project', () => {
     expect(client.getState().agents['a-astra-agent']).toMatchObject({
       status: 'connected',
       nodeId: 'n-browser',
-      adapter: { type: 'astraAgent' },
+      adapter: { type: 'astraAgent', provider: 'auto', model: null },
     })
     // Nothing else was connected on your behalf.
     expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(1)
@@ -321,14 +321,25 @@ describe('first launch, step 2: the project', () => {
     expect(JSON.stringify(telemetry.events)).not.toMatch(/gateway|Ada|\/Users/)
   })
 
-  it('without the membership, a folder leads to Connect, with Astra Agent open and nothing connected', async () => {
+  it('without the membership, Astra Agent is still the default: it runs on Astra credit, so a folder leads Home', async () => {
     const { client, pickFolder, user } = mount({ signedIn: true, astraAgent: true })
     await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
     expect(pickFolder).toHaveBeenCalledOnce()
 
-    expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
+    await screen.findByRole('textbox', { name: 'Goal' })
     expect(Object.values(client.getState().repositories).map((r) => r.name)).toEqual(['~/code/gateway'])
-    // An agent that costs money, or needs a key, is yours to pick.
+    expect(client.getState().agents['a-astra-agent']).toMatchObject({
+      status: 'connected',
+      adapter: { type: 'astraAgent', provider: 'auto', model: null },
+    })
+    expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(1)
+  })
+
+  it('where the sync server gives no credit and you are not a member, a folder leads to Connect with Astra Agent open', async () => {
+    const { client, user } = mount({ signedIn: true, astraAgent: true, offer: false })
+    await user.click(await screen.findByRole('button', { name: /Open a folder/ }))
+    expect(await screen.findByRole('heading', { name: 'Astra Agent' })).toBeTruthy()
+    // An agent that needs a key is yours to set up.
     expect(Object.values(client.getState().agents).filter((a) => a.status === 'connected')).toHaveLength(0)
   })
 

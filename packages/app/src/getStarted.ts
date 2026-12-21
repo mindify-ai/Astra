@@ -74,18 +74,18 @@ export function useGetStarted(): GetStarted {
   const host = useHost()
   const ui = useUi()
   const navigate = useNavigate()
-  const { astraAgent: astraAgentOffered } = useCredit()
+  const { astraAgent: astraAgentOffered, offer: creditOffer } = useCredit()
   const [preparing, setPreparing] = useState(false)
   const { pickFolder, git } = host
   const telemetry = useTelemetry()
   const { setRepoId } = ui
 
   const connected = connectedAgents(state).length > 0
-  // Astra Agent on Astra Cloud needs no key and nothing installed, so there is nothing to ask before connecting it.
+  // Astra Agent needs no key and nothing installed where the sync server gives Astra credit (every account has
+  // some) or runs it on Astra Cloud for a member, so there is nothing to ask before connecting it.
   const builtIn =
     !connected &&
-    astraAgentOffered &&
-    isMember(state) &&
+    (creditOffer !== null || (astraAgentOffered && isMember(state))) &&
     !!client.nodeId &&
     !!state.nodes[client.nodeId] &&
     agentCatalog(state.agents).some((a) => a.id === ASTRA_CLOUD_AGENT_ID)

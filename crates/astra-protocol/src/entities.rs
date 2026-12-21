@@ -239,6 +239,20 @@ string_enum!(
     /// Model routing policy of the built-in agent.
     ProviderPolicy { Auto, Cloud, Local }
 );
+/// Which provider Astra Agent runs on. `auto`: the person's Anthropic key on the runner node, else their OpenAI
+/// key, else their Astra credit, else Astra Cloud. The others use that one only.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum AstraAgentProvider {
+    #[default]
+    Auto,
+    Anthropic,
+    Openai,
+    Credit,
+    Cloud,
+}
 string_enum!(
     /// Relay connectivity reported to local clients. `proRequired`: the relay refuses to sync for this account
     /// until it is an Astra Member (it keeps retrying, so syncing starts by itself once the subscription is on).
@@ -264,9 +278,16 @@ pub enum Adapter {
     Langgraph { endpoint: String, graph: String },
     /// A hosted Viorant agent: `POST {endpoint}/run` with `{"task"}`, bearer run key from the runner node.
     Viorant { endpoint: String },
-    /// Astra Agent on Astra Cloud: the runner sends each task to the relay it is signed in to, which holds the
-    /// agent's address and run key. Neither is part of the entity.
-    AstraAgent,
+    /// Astra Agent, Astra's own coding agent, built into every runner node, on the provider chosen. Its keys are
+    /// the runner node's secrets; for credit and Astra Cloud, the relay holds what it needs. None of that is part
+    /// of the entity. Rows written before the provider choice (`{type:"astraAgent"}`) read as `auto`, no model.
+    AstraAgent {
+        #[serde(default)]
+        provider: AstraAgentProvider,
+        /// The model, for the providers it fits (`claude-…` for Anthropic and credit); `None`: the default.
+        #[serde(default)]
+        model: Option<String>,
+    },
     /// Any command: prompt on stdin, text on stdout.
     Command { command: String, args: Vec<String> },
     /// The built-in Astra agent.
@@ -274,6 +295,16 @@ pub enum Adapter {
         provider: ProviderPolicy,
         model: Option<String>,
     },
+}
+
+impl Adapter {
+    /// Astra Agent on `auto`, with its default model: what the catalog connects.
+    pub fn astra_agent() -> Self {
+        Adapter::AstraAgent {
+            provider: AstraAgentProvider::Auto,
+            model: None,
+        }
+    }
 }
 
 /// The adapter an earlier version wrote for the agent it ran on OpenCode. It no longer exists, so a stored agent
@@ -964,7 +995,25 @@ mod tests {
         else {
             panic!("an agent");
         };
-        assert_eq!(a.adapter, Some(Adapter::AstraAgent));
+        // A row from before the provider choice reads as `auto`.
+        assert_eq!(a.adapter, Some(Adapter::astra_agent()));
+        let Entity::Agent(a) = serde_json::from_value(agent(json!({
+            "type": "astraAgent", "provider": "openai", "model": "gpt-x"
+        })))
+        .unwrap() else {
+            panic!("an agent");
+        };
+        assert_eq!(
+            a.adapter,
+            Some(Adapter::AstraAgent {
+                provider: AstraAgentProvider::Openai,
+                model: Some("gpt-x".into())
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(Adapter::astra_agent()).unwrap(),
+            json!({"type": "astraAgent", "provider": "auto", "model": null})
+        );
         let Entity::Agent(a) = serde_json::from_value(agent(json!(null))).unwrap() else {
             panic!("an agent");
         };

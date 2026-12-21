@@ -53,8 +53,11 @@ the machine that runs it.
 
 ## 2. Connect an agent
 
-Astra Agent is Astra's own agent. It runs on Astra Cloud, hosted by Mindify AI, so there is nothing to set up:
-it comes with Astra Member and its free trial, for the Astra account you are signed in to.
+Astra Agent is Astra's own coding agent, built in, and the default: signed in, it is connected for you on your
+first project and runs on your Astra credit, so there is nothing to set up. It works in each mission's worktree
+on your machine. On its setup under **Agents** you can choose its provider instead: your own Anthropic or OpenAI
+key (saved in your keychain, never synced), Astra credit, or Astra Cloud. On Claude with the model left on
+**Auto**, Jev picks the model for each step and decides when to compact the context.
 
 Astra runs agents from any other vendor or harness side by side: Claude Code, Codex, Gemini CLI, LangGraph,
 a local model (Ollama, LM Studio, llama.cpp), or your own command. To add one:
@@ -169,7 +172,7 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 | Steer       | Message agents mid-mission to change course without starting over.                                                |
 | Needs you   | Approvals and choices waiting on you, on every device.                                                            |
 | Runner node | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
-| Astra Agent | Astra's own agent on Astra Cloud, hosted by Mindify AI. Nothing to set up; it comes with Astra Member and trial.  |
+| Astra Agent | Astra's own coding agent, built in: your Anthropic or OpenAI key, or your Astra credit. Nothing to set up.        |
 | Relay       | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |
 
 ## Shortcuts

@@ -23,8 +23,9 @@ and merge the result.
 - **Your keys stay on your machine.** Agents run on _runner nodes_ (the desktop app, or `astrad` on your server).
   The sync relay passes ops between devices; it never sees your API keys and never runs agents. The one provider
   key it holds is Astra's own, which pays for Astra credit.
-- **A built-in agent.** Astra Agent runs on Astra Cloud with nothing to set up, and comes with Astra Member and
-  its free trial.
+- **A built-in agent.** Astra Agent, the default, works in your worktree on your own Anthropic or OpenAI key, or
+  on your Astra credit with nothing to set up. On Claude, Jev routes each step to the right model and decides
+  when to compact the context.
 - **Local first.** Works offline with local models (Ollama, LM Studio, llama.cpp), and syncs when connected.
 - **Every platform, one UI.** Desktop (macOS, Windows, Linux), web, iOS and Android.
 

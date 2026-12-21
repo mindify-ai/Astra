@@ -22,11 +22,17 @@ export interface Repository {
   remoteUrl: string | null
 }
 
+/**
+ * Which provider Astra Agent runs on. `auto`: your Anthropic key on the runner node, else your OpenAI key, else your
+ * Astra credit, else Astra Cloud. Rows written before the choice (`{type: 'astraAgent'}`) read as `auto`.
+ */
+export type AstraAgentProvider = 'auto' | 'anthropic' | 'openai' | 'credit' | 'cloud'
+
 export type Adapter =
   | { type: 'acp'; command: string; args: string[] }
   | { type: 'langgraph'; endpoint: string; graph: string }
   | { type: 'viorant'; endpoint: string }
-  | { type: 'astraAgent' }
+  | { type: 'astraAgent'; provider: AstraAgentProvider; model: string | null }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: 'auto' | 'cloud' | 'local'; model: string | null }
 

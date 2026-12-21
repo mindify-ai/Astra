@@ -69,6 +69,9 @@ pub struct AnthropicConfig {
     pub max_tokens: u32,
     pub base_url: String,
     pub max_retries: u32,
+    /// Ask for Anthropic's server-side refusal fallbacks (the `fallbacks` field and its beta flag). Off for the
+    /// Astra credit gateway, which takes only the request fields its meter knows.
+    pub server_fallbacks: bool,
 }
 
 impl std::fmt::Debug for AnthropicConfig {
@@ -79,6 +82,7 @@ impl std::fmt::Debug for AnthropicConfig {
             .field("effort", &self.effort)
             .field("max_tokens", &self.max_tokens)
             .field("base_url", &self.base_url)
+            .field("server_fallbacks", &self.server_fallbacks)
             .finish()
     }
 }
@@ -93,9 +97,28 @@ impl AnthropicConfig {
             max_tokens: 64_000,
             base_url: DEFAULT_BASE_URL.into(),
             max_retries: 2,
+            server_fallbacks: true,
+        }
+    }
+
+    /// Claude on Astra credit: the relay's gateway at `relay` (its HTTP base, no trailing slash) with a gateway
+    /// token where the API key goes. The gateway speaks the Messages API under `<relay>/v1/llm/anthropic`, cuts
+    /// `max_tokens` to what it allows, and refuses fields it does not meter, so none of those are sent.
+    pub fn astra_credit(relay: &str, token: impl Into<String>) -> Self {
+        AnthropicConfig {
+            base_url: format!("{}/v1/llm/anthropic", relay.trim_end_matches('/')),
+            model: CREDIT_DEFAULT_MODEL.into(),
+            max_tokens: CREDIT_MAX_TOKENS,
+            server_fallbacks: false,
+            ..AnthropicConfig::new(token)
         }
     }
 }
+
+/// The model used on Astra credit: the gateway's default (the first of its `MODELS`).
+pub const CREDIT_DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+/// The most output tokens the Astra credit gateway lets one request ask for.
+pub const CREDIT_MAX_TOKENS: u32 = 32_000;
 
 /// The Anthropic provider.
 #[derive(Debug, Clone)]
@@ -107,8 +130,10 @@ pub struct AnthropicProvider {
 impl AnthropicProvider {
     /// A provider with its own HTTP client.
     pub fn new(config: AnthropicConfig) -> Result<Self> {
+        // No redirects: one could take the key (or an Astra credit token) to another host.
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(AnthropicProvider { config, http })
     }
@@ -126,10 +151,12 @@ impl AnthropicProvider {
             "stream": true,
             "thinking": {"type": "adaptive"},
             "output_config": {"effort": self.config.effort.as_str()},
-            "fallbacks": "default",
             "system": [{"type": "text", "text": req.system, "cache_control": {"type": "ephemeral"}}],
             "messages": req.messages.iter().map(message_json).collect::<Vec<_>>(),
         });
+        if self.config.server_fallbacks {
+            body["fallbacks"] = json!("default");
+        }
         if !req.tools.is_empty() {
             let n = req.tools.len();
             let tools: Vec<Value> = req
@@ -159,16 +186,16 @@ impl AnthropicProvider {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
         let mut attempt = 0;
         loop {
-            let resp = self
+            let mut request = self
                 .http
                 .post(&url)
                 .header("x-api-key", &self.config.api_key)
                 .header("anthropic-version", API_VERSION)
-                .header("anthropic-beta", BETA)
-                .header("content-type", "application/json")
-                .json(body)
-                .send()
-                .await;
+                .header("content-type", "application/json");
+            if self.config.server_fallbacks {
+                request = request.header("anthropic-beta", BETA);
+            }
+            let resp = request.json(body).send().await;
             let retry_after = match resp {
                 Ok(r) if r.status().is_success() => return Ok(r),
                 Ok(r) => {

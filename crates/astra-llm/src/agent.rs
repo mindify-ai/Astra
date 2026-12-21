@@ -6,6 +6,9 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::context::{
+    COMPACT_REQUEST, ContextPolicy, ContextState, DEFAULT_WINDOW, compacted_message, should_compact,
+};
 use crate::tools::Toolset;
 use crate::types::*;
 use crate::{LlmError, Result};
@@ -30,6 +33,8 @@ pub enum LoopEvent {
         is_error: bool,
         log: Option<(String, String)>,
     },
+    /// The conversation was compacted: how full the window was before and after, in whole percent.
+    Compacted { before: u8, after: u8 },
 }
 
 /// How a run ended.
@@ -53,6 +58,14 @@ pub struct AgentLoop {
     history: Vec<ChatMessage>,
     /// Maximum model turns per [`AgentLoop::run`].
     pub max_turns: usize,
+    /// Decides when to compact; `None`: never.
+    context: Option<Arc<dyn ContextPolicy>>,
+    /// The model's context window, in tokens.
+    pub context_window: usize,
+    /// The task of the current run, and the last activity line and tool calls since the last compaction.
+    task: String,
+    last_step: Option<String>,
+    steps: usize,
 }
 
 impl AgentLoop {
@@ -77,7 +90,95 @@ impl AgentLoop {
             system: system.into(),
             history: vec![],
             max_turns: 50,
+            context: None,
+            context_window: DEFAULT_WINDOW,
+            task: String::new(),
+            last_step: None,
+            steps: 0,
         })
+    }
+
+    /// Compact by `policy` (see [`crate::context`]).
+    pub fn set_context_policy(&mut self, policy: Arc<dyn ContextPolicy>) {
+        self.context = Some(policy);
+    }
+
+    /// The conversation's size, estimated at three bytes to a token (rounded up), with the system prompt and
+    /// the tools, which go with every request.
+    pub fn context_tokens(&self) -> usize {
+        let mut bytes = self.system.len();
+        for spec in &self.specs {
+            bytes += spec.name.len() + spec.description.len() + spec.input_schema.to_string().len();
+        }
+        for m in &self.history {
+            if let Some((_, raw)) = &m.raw {
+                bytes += raw.to_string().len();
+                continue;
+            }
+            for b in &m.blocks {
+                bytes += match b {
+                    Block::Text { text } => text.len(),
+                    Block::ToolUse { name, input, .. } => name.len() + input.to_string().len(),
+                    Block::ToolResult { content, .. } => content.len(),
+                };
+            }
+        }
+        bytes.div_ceil(3)
+    }
+
+    fn context_state(&self) -> ContextState {
+        ContextState {
+            tokens: self.context_tokens(),
+            window: self.context_window,
+            task: self.task.clone(),
+            last_step: self.last_step.clone(),
+            steps: self.steps,
+        }
+    }
+
+    /// Asks the model for a summary of the conversation and replaces the conversation with it. Nothing changes
+    /// when the model gives no summary. The tools still go with the request (a conversation with tool calls in
+    /// it needs them), but the model is asked not to call any, and a call it makes anyway is not run.
+    pub async fn compact(&mut self, events: &UnboundedSender<LoopEvent>) -> Result<bool> {
+        let before = self.context_state().percent();
+        let mut messages = self.history.clone();
+        match messages.last_mut() {
+            Some(last) if last.role == ChatRole::User && last.raw.is_none() => {
+                last.blocks.push(Block::Text {
+                    text: COMPACT_REQUEST.into(),
+                });
+            }
+            _ => messages.push(ChatMessage::user(COMPACT_REQUEST)),
+        }
+        let resp = self
+            .provider
+            .turn(
+                TurnRequest {
+                    system: &self.system,
+                    tools: &self.specs,
+                    messages: &messages,
+                },
+                &|_| {},
+            )
+            .await?;
+        let summary = resp.message.text();
+        if summary.trim().is_empty() || resp.stop_reason == StopReason::Refusal {
+            return Ok(false);
+        }
+        self.history = vec![ChatMessage::user(compacted_message(
+            &self.task,
+            summary.trim(),
+        ))];
+        self.steps = 0;
+        let after = self.context_state().percent();
+        let _ = events.send(LoopEvent::Compacted { before, after });
+        Ok(true)
+    }
+
+    /// Use `provider` from the next turn on; the conversation carries over. For a credential that expires (an
+    /// Astra credit token), not to switch vendors mid-conversation.
+    pub fn set_provider(&mut self, provider: Arc<dyn Provider>) {
+        self.provider = provider;
     }
 
     /// The conversation so far.
@@ -115,9 +216,18 @@ impl AgentLoop {
         user: impl Into<String>,
         events: &UnboundedSender<LoopEvent>,
     ) -> Result<LoopOutcome> {
+        let user = user.into();
+        self.task = user.clone();
         self.history.push(ChatMessage::user(user));
         let mut truncated_retries = 0;
-        for _ in 0..self.max_turns {
+        for turn in 0..self.max_turns {
+            // Before each model call after the first: the tool results may have filled the window.
+            if turn > 0
+                && let Some(policy) = self.context.clone()
+                && should_compact(policy.as_ref(), &self.context_state()).await
+            {
+                self.compact(events).await?;
+            }
             let tx = events.clone();
             let on_event = move |e: StreamEvent| {
                 if let StreamEvent::TextDelta(t) = e {
@@ -188,6 +298,10 @@ impl AgentLoop {
                                     input: input.clone(),
                                 });
                                 let out = self.tools.execute(&call.name, &input).await;
+                                self.steps += 1;
+                                if let Some((verb, target)) = &out.log {
+                                    self.last_step = Some(format!("{verb} {target}"));
+                                }
                                 let _ = events.send(LoopEvent::ToolFinished {
                                     name: call.name.clone(),
                                     is_error: out.is_error,

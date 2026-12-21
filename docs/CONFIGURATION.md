@@ -125,14 +125,18 @@ endpoints and limits are in [PROTOCOL.md](PROTOCOL.md), "Astra Agent on Astra Cl
 - The money set aside for running requests is kept in the relay process, so run one relay instance
   (`relay_max_instances = 1` in Terraform).
 
-On a runner node, Astra local (Claude online) uses the person's own Anthropic key:
+On a runner node, Astra Agent uses the person's own Anthropic or OpenAI key when there is one (and Astra local
+the Anthropic one); with neither, Astra Agent runs on the signed-in person's Astra credit:
 
 | Setting (runner node)                       | Effect                                                                                                                        |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `ASTRA_SECRET_ANTHROPIC_API_KEY` (`astrad`) | The person's own Anthropic API key on that machine. In the desktop app it is saved in the OS keychain as `anthropic_api_key`. |
+| `ASTRA_SECRET_OPENAI_API_KEY` (`astrad`)    | The person's own OpenAI API key on that machine. In the desktop app it is saved in the OS keychain as `openai_api_key`.       |
+| `ASTRA_OPENAI_MODEL`                        | The OpenAI model Astra Agent uses when its setup names none. Default `gpt-5`.                                                 |
 
-A key saved in the keychain comes first, then `ASTRA_SECRET_ANTHROPIC_API_KEY`, then `ANTHROPIC_API_KEY` if the
-node's environment has one. The key never leaves the runner node.
+A key saved in the keychain comes first, then `ASTRA_SECRET_…`, then the vendor's own `ANTHROPIC_API_KEY` or
+`OPENAI_API_KEY` if the node's environment has one. Keys never leave the runner node. Which provider Astra Agent
+uses, and its model, is chosen on its setup on the Agents screen ("Astra Agent" in [PROTOCOL.md](PROTOCOL.md)).
 
 ## Topology decisions on Astra Cloud
 
@@ -146,6 +150,9 @@ runner node decides by its own rules, and missions start the same way. The endpo
 | `ASTRA_TYPESAFE_API_KEY` | Astra's own TypeSafe API key. A secret: it stays on the relay (Terraform: `typesafe_api_key`, kept in Secret Manager). Unset: no decision model here.          |
 | `ASTRA_DECISIONS_MODEL`  | The decision model to ask, as TypeSafe names it (a release such as `jev-1.14.0`). Unset: the release pinned in the relay's code. Terraform: `decisions_model`. |
 | `ASTRA_DECISIONS_DAILY`  | The most decisions all people together may ask for in one UTC day. Unset: no cap. Terraform: `decisions_daily`.                                                |
+
+The same key answers Astra Agent's model router (which Claude model runs each step) and context manager (when
+to compact): `POST /v1/agent/model` and `POST /v1/agent/compact`, each counted as one decision.
 
 A device chooses who decides in the mission composer: **Jev on Astra Cloud** (the prompt is sent to the decision
 model) or **on this computer** (the rules; nothing leaves the machine). The choice is kept per device.

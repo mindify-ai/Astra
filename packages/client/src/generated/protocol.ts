@@ -29,13 +29,18 @@ export type PlanTier = 'free' | 'pro'
 export type PlanLevel = 'sync' | 'pro' | 'max'
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 export type ProviderPolicy = 'auto' | 'cloud' | 'local'
+/**
+ * Which provider Astra Agent runs on. `auto`: your Anthropic key on the runner node, else your OpenAI key, else your
+ * Astra credit, else Astra Cloud.
+ */
+export type AstraAgentProvider = 'auto' | 'anthropic' | 'openai' | 'credit' | 'cloud'
 export type RelayStatus = 'connected' | 'disconnected' | 'disabled' | 'proRequired'
 
 export type Adapter =
   | { type: 'acp'; command: string; args: string[] }
   | { type: 'langgraph'; endpoint: string; graph: string }
   | { type: 'viorant'; endpoint: string }
-  | { type: 'astraAgent' }
+  | { type: 'astraAgent'; provider: AstraAgentProvider; model: string | null }
   | { type: 'command'; command: string; args: string[] }
   | { type: 'builtin'; provider: ProviderPolicy; model: string | null }
 
