@@ -143,6 +143,8 @@ const telemetry: Telemetry = import.meta.env.VITE_POSTHOG_KEY
   ? new PostHogTelemetry({
       key: import.meta.env.VITE_POSTHOG_KEY,
       host: import.meta.env.VITE_POSTHOG_HOST,
+      // Screens become `$pageview`s at this origin (route templates only), which Web analytics is built on.
+      site: location.origin,
       superProperties: { app: 'web', platform: platformFromUrl(), version: __ASTRA_VERSION__ },
       logs: {
         serviceName: 'astra-web',

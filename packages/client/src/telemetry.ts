@@ -5,8 +5,11 @@ import type { OpBody } from './types'
 //
 // What is sent: event names, the route *template* (`/missions/$missionId`, never an id), the platform, the app
 // version, counts and enum values (a mission's mode, a command's type), and uncaught errors (type, message, stack).
-// What is never sent: code, diffs, goals, messages, file or repository names, URLs, names, emails or keys. A signed-in person is identified by a SHA-256
-// of their Astra person id, so events can be grouped per person without saying who they are.
+// On the web, events also carry the site's own address with the route template as its path
+// (`https://goastra.cloud.run/missions/$missionId`), which is what PostHog's Web analytics counts pages by.
+// What is never sent: code, diffs, goals, messages, file or repository names, the address actually open (its ids,
+// query or referrer), names, emails or keys. A signed-in person is identified by a SHA-256 of their Astra person id,
+// so events can be grouped per person without saying who they are.
 
 export type TelemetryValue = string | number | boolean | null
 export type TelemetryProps = Readonly<Record<string, TelemetryValue>>
@@ -23,7 +26,7 @@ export interface Telemetry {
   capture(event: string, props?: TelemetryProps): void
   /** A structured log line to PostHog Logs (names and enums only, never content). Absent where logs aren't sent. */
   log?(level: TelemetryLogLevel, body: string, props?: TelemetryProps): void
-  /** A screen view; `route` is a route template, never a concrete path. */
+  /** A screen view (`$pageview` on the web, `$screen` in the apps); `route` is a route template, never a path. */
   screen(route: string): void
   /** Ties later events to a signed-in person (hashed). */
   identify(personId: string): void
@@ -98,6 +101,13 @@ export interface PostHogOptions {
   key: string
   /** Ingestion host; defaults to PostHog Cloud US. */
   host?: string
+  /**
+   * The web origin the app is served from (`https://goastra.cloud.run`). Set, screens are `$pageview` events whose
+   * address is this origin plus the route template, so PostHog's Web analytics has pages, entry paths and bounce
+   * rate; every other event carries the same address. Unset (desktop and phone apps), screens are `$screen` events
+   * and no address is sent at all.
+   */
+  site?: string
   /** Sent with every event: `app` (web, desktop), `platform`, `version`. */
   superProperties?: TelemetryProps
   /** PostHog Logs resource identity; only `telemetry.log` lines are sent. */
@@ -127,13 +137,38 @@ const DENYLIST = [
   '$session_entry_referring_domain',
 ]
 
-/** Any property naming a URL, host, path or referrer; caught by pattern so new SDK fields are dropped too. */
-const URLISH = /(url|host|pathname|referr|referring|search_engine|utm_|gclid|fbclid)/i
+/**
+ * Any property naming a URL, host, path or referrer, caught by pattern so new SDK fields are dropped too; and the
+ * page `title` the SDK adds to `$pageview`, which could one day name what is open.
+ */
+const URLISH = /(url|host|pathname|referr|referring|search_engine|utm_|gclid|fbclid)|^title$/i
 
-/** Drops URL-ish properties from an event (and from the person properties it sets), whatever the SDK added. */
+/** The address an event is reported at: the site's origin with the route template as its path. */
+export interface PageAddress {
+  readonly $current_url: string
+  readonly $host: string
+  readonly $pathname: string
+}
+
+/** The address for `route` on `site`, or null when the site isn't an http(s) origin. */
+export function pageAddress(site: string, route: string): PageAddress | null {
+  try {
+    const u = new URL(site)
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+    const path = route.startsWith('/') ? route : `/${route}`
+    return { $current_url: `${u.origin}${path}`, $host: u.host, $pathname: path }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Drops URL-ish properties from an event (and from the person properties it sets), whatever the SDK added. With a
+ * `page`, the event is then reported at that address instead: the route template, never the address actually open.
+ */
 export function scrubEvent<
   T extends { properties?: Record<string, unknown>; $set?: unknown; $set_once?: unknown },
->(event: T | null): T | null {
+>(event: T | null, page: PageAddress | null = null): T | null {
   if (!event) return event
   const clean = (o: unknown) => {
     if (!o || typeof o !== 'object') return o
@@ -142,6 +177,7 @@ export function scrubEvent<
   const properties = clean(event.properties) as Record<string, unknown> | undefined
   if (properties) {
     for (const k of ['$set', '$set_once']) if (k in properties) properties[k] = clean(properties[k])
+    if (page) Object.assign(properties, page)
   }
   return {
     ...event,
@@ -171,6 +207,8 @@ export class PostHogTelemetry implements Telemetry {
   private identified: string | null = null
   /** Settles once the person is identified, so what is said about them lands on their profile. */
   private identifying: Promise<void> = Promise.resolve()
+  /** Where events are reported on the web: the last screen's route template on the site. */
+  private page: PageAddress | null = null
 
   constructor(private readonly opts: PostHogOptions) {
     this.on = telemetryConsent()
@@ -206,8 +244,21 @@ export class PostHogTelemetry implements Telemetry {
   }
 
   screen(route: string): void {
-    this.run((ph) => ph.capture('$screen', { $screen_name: route, route }))
+    const page = this.opts.site ? pageAddress(this.opts.site, route) : null
+    if (page) {
+      this.run((ph) => {
+        // Set as the event is sent, so an event queued before this screen keeps the address it was made on.
+        this.page = page
+        ph.capture('$pageview', { route, ...page })
+      })
+    } else {
+      this.run((ph) => ph.capture('$screen', { $screen_name: route, route }))
+    }
   }
+
+  /** `before_send`: scrubs every event and reports it at the current screen's address (web only). */
+  private beforeSend = <T extends { properties?: Record<string, unknown> }>(event: T | null): T | null =>
+    scrubEvent(event, this.page)
 
   identify(personId: string): void {
     if (!this.on || this.identified === personId) return
@@ -257,8 +308,10 @@ export class PostHogTelemetry implements Telemetry {
           // Only the events this module sends: no DOM autocapture, replay, surveys or remote scripts.
           autocapture: false,
           rageclick: false,
+          // Screen views are sent by `screen` with the route template, never the address actually open. On the
+          // web, leaving a page is counted too (bounce rate, time on page), reported at the same template.
           capture_pageview: false,
-          capture_pageleave: false,
+          capture_pageleave: !!this.opts.site,
           capture_dead_clicks: false,
           // Uncaught errors and unhandled promise rejections, through the SDK's own global handlers (set up once, here).
           capture_exceptions: {
@@ -278,7 +331,7 @@ export class PostHogTelemetry implements Telemetry {
           mask_all_element_attributes: true,
           save_referrer: false,
           property_denylist: DENYLIST,
-          before_send: scrubEvent,
+          before_send: this.beforeSend,
           person_profiles: 'identified_only',
           persistence: 'localStorage',
           ip: false,

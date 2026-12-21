@@ -18,6 +18,11 @@ now.
 | `VITE_POSTHOG_KEY`           | PostHog project API key (web and desktop). Unset: no usage data is sent. See docs/ARCHITECTURE.md, Security, and docs/ANALYTICS.md.    |
 | `VITE_POSTHOG_HOST`          | PostHog ingestion host. Default `https://us.i.posthog.com` (use `https://eu.i.posthog.com` for EU).                                    |
 
+- **Usage data (PostHog).** The deploy and release workflows read the key from the `POSTHOG_KEY` repository
+  variable (and the host from `POSTHOG_HOST`); with it unset they warn on the run and ship a build that sends
+  nothing. In PostHog, set the project's Authorized URLs to the web app's addresses with
+  `POSTHOG_PERSONAL_API_KEY=phx_… pnpm posthog:urls --apply` (docs/ANALYTICS.md, "Setting up the project").
+
 - **Astra accounts (Clerk).** Build the web app with `VITE_CLERK_PUBLISHABLE_KEY` and start the relay with the
   same `CLERK_PUBLISHABLE_KEY` (or `ASTRA_CLERK_ISSUER=<Frontend API URL>`). In Clerk, add the web app's origin as
   an allowed origin. Optionally give the relay `CLERK_SECRET_KEY`: it then shows each person's name and links a
