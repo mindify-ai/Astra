@@ -109,6 +109,7 @@ export {
 } from './telemetry'
 export type { TerminalHost, TerminalOpenOptions, TerminalSession } from './terminal'
 export * from './types'
+export * from './updates'
 export {
   browserRemoteStorage,
   type KnownComputer,

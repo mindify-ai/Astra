@@ -214,10 +214,10 @@ jobs:
         run: |
           set -euo pipefail
           bucket="gs://$GCP_WEB_BUCKET"
-          # Hashed assets are immutable; the shell, service worker and manifest must always revalidate.
+          # Hashed assets are immutable; the shell, service worker, version.json and manifest must always revalidate.
           gcloud storage rsync . "$bucket" --recursive --delete-unmatched-destination-objects \
             --cache-control="public, max-age=31536000, immutable"
-          for f in index.html sw.js manifest.webmanifest favicon.svg favicon.ico; do
+          for f in index.html sw.js version.json manifest.webmanifest favicon.svg favicon.ico; do
             gcloud storage objects update "$bucket/$f" --cache-control="no-cache"
           done
       - name: Invalidate the CDN

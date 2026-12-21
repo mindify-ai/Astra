@@ -1,6 +1,6 @@
 [package]
 name = "astra-desktop"
-version = "0.5.0"
+version = "0.6.0"
 description = "Astra — every agent, one workspace (desktop, iOS and Android shell)"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -52,6 +52,8 @@ keyring = "4"
 # The code editor's diff against the last commit (same build as the runtime's). `https` pulls in openssl-sys
 # (on macOS too), so build OpenSSL into the binary: linking the build machine's Homebrew OpenSSL makes the app
 # crash at launch on every Mac that doesn't have it.
+# Updating the app in place from GitHub releases, checked against the build's updater public key (desktop only).
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https", "vendored-openssl"] }
 
 [profile.release]

@@ -176,7 +176,9 @@ pnpm --filter @astra/desktop android:init
 
 ### CI and releases
 
-Release builds for every platform run in `.github/workflows/release.yml`. Every pull request runs
+Release builds for every platform run in `.github/workflows/release.yml`. Desktop apps from 0.6.0 on update
+themselves from the newest published release, and the web app reloads onto a new deploy; see
+[docs/UPDATES.md](docs/UPDATES.md) for how, and for the update key releases are signed with. Every pull request runs
 `.github/workflows/ci.yml` (lint, types, tests, Terraform, end to end) and `.github/workflows/security.yml`
 (cargo audit, pnpm audit, TruffleHog, zizmor, CodeQL, dependency review). Rust is pinned in `rust-toolchain.toml`.
 

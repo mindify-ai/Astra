@@ -16,6 +16,7 @@ import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../
 import { currentMissionId } from '../select'
 import { SyncPaused } from '../shell/SyncPaused'
 import { TrialReminder } from '../shell/TrialReminder'
+import { UpdateBanner } from '../shell/UpdateBanner'
 
 /** Anchor that navigates through the router with a plain path (works with hash or browser history). */
 export function useLinkRenderer(): LinkRenderer {
@@ -85,6 +86,7 @@ export function MobileFrame({
       {top}
       <SyncPaused />
       <TrialReminder />
+      <UpdateBanner />
       <div className={cx('min-h-0 flex-[1_1_0] overflow-y-auto', className)}>{children}</div>
       {bottom}
     </div>

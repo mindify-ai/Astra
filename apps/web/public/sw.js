@@ -1,5 +1,5 @@
 // Astra web: app-shell cache so the SaaS opens with no network. Data lives in IndexedDB (RemoteClient).
-const CACHE = 'astra-shell-v2'
+const CACHE = 'astra-shell-v3'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -21,6 +21,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   const url = new URL(req.url)
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/v1/')) return
+  // What the deployed build is (checked for updates): always the server's answer, never a kept copy.
+  if (url.pathname === '/version.json') return
   if (req.mode === 'navigate') {
     // Network first for pages, falling back to the cached shell (SPA routes).
     event.respondWith(fetch(req).catch(() => caches.match('/index.html')))
