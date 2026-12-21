@@ -59,7 +59,13 @@ function createTelemetry(platform: Platform): Telemetry {
   return new PostHogTelemetry({
     key,
     host: import.meta.env.VITE_POSTHOG_HOST,
+    // No `site`: an app has no web address, so screens are `$screen` events (PostHog's app view) and no URL is sent.
     superProperties: { app: isTauri() ? 'desktop' : 'desktop-browser', platform, version: __ASTRA_VERSION__ },
+    logs: {
+      serviceName: platform === 'ios' || platform === 'android' ? 'astra-mobile' : 'astra-desktop',
+      serviceVersion: __ASTRA_VERSION__,
+      environment: import.meta.env.MODE,
+    },
   })
 }
 

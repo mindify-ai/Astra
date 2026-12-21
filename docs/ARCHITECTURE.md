@@ -606,11 +606,14 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
   Settings (on by default, off when the browser sends Do Not Track or Global Privacy Control). The SDK is the
   `posthog-js/no-external` bundle, loaded lazily on the first allowed event: no autocapture, session replay,
   surveys, feature flags or remote scripts. Events are names and enums only (`app_opened`, `app_active` at most
-  once a day on a device, `$screen` with the route template such as `/missions/$missionId`, `mission_created`
+  once a day on a device, a screen view with the route template such as `/missions/$missionId`, `mission_created`
   with its mode, `command_sent` with the command type, `message_sent`, `signed_in`/`signed_out`, the steps of the
   way in such as `project_added` with its source, `setting_changed`, `billing_opened` with the action,
-  `plan_changed` with the plan before and after). Every URL, host, path and referrer property
-  is stripped before sending (`scrubEvent` in `packages/client/src/telemetry.ts`). A signed-in person is identified
+  `plan_changed` with the plan before and after). Every URL, host, path and referrer property the SDK adds, and
+  the page title, is stripped before sending (`scrubEvent` in `packages/client/src/telemetry.ts`). On the web, a
+  screen view is a `$pageview` and every event is then reported at the site's own origin with the route template
+  as its path (`https://goastra.cloud.run/missions/$missionId`), never the address actually open; the desktop and
+  phone apps send `$screen` and no address at all. A signed-in person is identified
   by a truncated SHA-256 of their Astra person id, with the plan they are on and the day they were first seen as
   their only properties; signing out resets it. Code, diffs, goals, messages, names and keys are never sent.
   `docs/ANALYTICS.md` lists every event and how retention is read from them.

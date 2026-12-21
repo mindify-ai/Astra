@@ -119,6 +119,15 @@ jobs:
               | jq -r '[.spec.template.spec.containers[0].env[]? | select(.name == "CLERK_PUBLISHABLE_KEY") | .value][0] // ""')
           fi
           echo "clerk=$key" >> "$GITHUB_OUTPUT"
+      # Without the PostHog project key the app is built to send no usage data at all, and PostHog shows no
+      # pageviews or events. Say so on the run instead of shipping a silent build.
+      - name: Check usage data is configured
+        env:
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+        run: |
+          if [ -z "$POSTHOG_KEY" ]; then
+            echo "::warning title=No usage data::The POSTHOG_KEY repository variable is empty, so this build sends nothing to PostHog. Set it to the project API key (phc_...) under Settings > Secrets and variables > Actions > Variables (docs/ANALYTICS.md)."
+          fi
       - name: Sign Docker in to the image repository
         run: gcloud auth configure-docker "${GCP_IMAGE_REPO%%/*}" --quiet
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -180,6 +189,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - run: pnpm install --frozen-lockfile
+      # Without the PostHog project key the app is built to send no usage data at all, and PostHog shows no
+      # pageviews or events. Say so on the run instead of shipping a silent build.
+      - name: Check usage data is configured
+        env:
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+        run: |
+          if [ -z "$POSTHOG_KEY" ]; then
+            echo "::warning title=No usage data::The POSTHOG_KEY repository variable is empty, so this build sends nothing to PostHog. Set it to the project API key (phc_...) under Settings > Secrets and variables > Actions > Variables (docs/ANALYTICS.md)."
+          fi
       - run: pnpm --filter @astra/web build
         env:
           VITE_ASTRA_RELAY_URL: ${{ vars.ASTRA_RELAY_URL }}

@@ -27,13 +27,51 @@ A signed-in person has these properties and no others:
 
 Every event also carries `app` (`web`, `desktop`), `platform` and `version`.
 
+## Setting up the project
+
+Nothing is sent until both of these are done; PostHog's health checks ("No live events", "No authorized URLs")
+report each one that is missing.
+
+1. **The key in the builds.** Set the repository variable `POSTHOG_KEY` (GitHub: Settings → Secrets and
+   variables → Actions → Variables) to the project API key, `phc_…` (PostHog: Project settings → Project API key).
+   It is public and write-only. Set `POSTHOG_HOST` too if the project is not on PostHog Cloud US. The deploy
+   workflow builds the web app with them and the release workflow the desktop and phone apps; both warn on the run
+   while the variable is empty. Then redeploy (or push to `main`) and cut a release: a build only has the key it
+   was built with.
+2. **Authorized URLs.** The addresses the web app is served from, so the toolbar can open there and Web
+   analytics can filter by domain. They are the toolbar's redirect allowlist, so list only addresses we own:
+
+   ```bash
+   POSTHOG_PERSONAL_API_KEY=phx_… pnpm posthog:urls          # shows what would change
+   POSTHOG_PERSONAL_API_KEY=phx_… pnpm posthog:urls --apply  # adds the missing ones, removes nothing
+   ```
+
+   The list (`https://goastra.cloud.run`, `http://localhost:5173`) is in `scripts/posthog-authorized-urls.mjs`;
+   the personal key needs `project:read` and `project:write`. The same can be done by hand under Project settings →
+   Authorized URLs. The desktop and phone apps need no entry.
+
+To check: open the web app (with usage data on in Settings), then PostHog → Activity → Live events. A `$pageview`
+whose `$pathname` is a route template such as `/missions/$missionId` appears within seconds; the desktop app sends
+`$screen` with `$screen_name` set the same way.
+
+## Web analytics and app views
+
+- **Web.** Each screen is a `$pageview`, and every event the web app sends (including `$pageleave` and errors)
+  carries `$current_url`, `$host` and `$pathname` built from the site's own origin and the route template. That is
+  what PostHog's Web analytics dashboard counts visitors, sessions, entry paths, top pages and bounce rate from,
+  while the address actually open (ids, query, referrer) is never sent.
+- **Desktop and phones.** Each screen is a `$screen` with `$screen_name` set to the route template. The app has no
+  web address, so none is sent; use the dashboard's app view, or product analytics on `$screen`.
+
+An insight over both uses the `route` property, which every screen view carries on every app.
+
 ## Events
 
 | Event                                      | Properties                                              | Sent when                                                                             |
 | ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `app_opened`                               | `client`, `layout`                                      | The app starts.                                                                       |
 | `app_active`                               | `client`, `layout`                                      | At most once a UTC day on a device: on start, or when the window is next looked at.   |
-| `$screen`                                  | `route` (a template such as `/missions/$missionId`)     | A screen opens.                                                                       |
+| `$pageview` (web) / `$screen` (apps)       | `route` (a template such as `/missions/$missionId`)     | A screen opens.                                                                       |
 | `signin_viewed`                            | `first_run`                                             | The sign-in screen opens (`first_run`: as step 1 of the way in).                      |
 | `signup_started`                           | `method` (`astra`, `github`), `intent`                  | The sign-in button is pressed (`intent`: `signup`, `login`, or null where it is one). |
 | `signed_in`                                | `app`, and `sync` (desktop) or `method` (web)           | Signing in succeeded.                                                                 |

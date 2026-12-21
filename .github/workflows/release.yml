@@ -95,6 +95,15 @@ jobs:
           else
             echo "::warning::No Developer ID secrets: the macOS app is ad-hoc signed. Users must allow it once in System Settings > Privacy & Security > Open Anyway."
           fi
+      # Without the PostHog project key the app is built to send no usage data at all, and PostHog shows no
+      # pageviews or events. Say so on the run instead of shipping a silent build.
+      - name: Check usage data is configured
+        env:
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+        run: |
+          if [ -z "$POSTHOG_KEY" ]; then
+            echo "::warning title=No usage data::The POSTHOG_KEY repository variable is empty, so this app build sends nothing to PostHog. Set it to the project API key (phc_...) under Settings > Secrets and variables > Actions > Variables (docs/ANALYTICS.md)."
+          fi
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

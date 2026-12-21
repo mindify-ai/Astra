@@ -10,6 +10,7 @@ import {
   opEvents,
   type PostHogLike,
   PostHogTelemetry,
+  pageAddress,
   scrubEvent,
   telemetryConsent,
 } from '../src/telemetry'
@@ -91,13 +92,55 @@ describe('PostHogTelemetry', () => {
       ip: false,
     })
     expect(ph.config?.property_denylist).toContain('$current_url')
-    expect(ph.config?.before_send).toBe(scrubEvent)
+    expect(ph.config?.capture_pageleave).toBe(false)
     expect(ph.calls).toEqual([
       ['init', 'phc_test'],
       ['register', { app: 'web', version: '1.0.0' }],
       ['capture', 'one', { n: 1 }],
       ['capture', '$screen', { $screen_name: '/missions/$missionId', route: '/missions/$missionId' }],
     ])
+    // An app has no web address: nothing URL-ish survives, and none is added.
+    const send = ph.config?.before_send as (e: unknown) => { properties: Record<string, unknown> }
+    const sent = send({ event: 'x', properties: { $current_url: 'tauri://localhost/#/missions/m-1', n: 1 } })
+    expect(sent.properties).toEqual({ n: 1 })
+  })
+
+  it('on the web, sends screens as pageviews at the route template, and reports every event there', async () => {
+    const ph = new FakePostHog()
+    const t = new PostHogTelemetry({ key: 'k', site: 'https://goastra.cloud.run', load: async () => ph })
+    t.screen('/missions/$missionId')
+    await flush()
+    expect(ph.config?.capture_pageview).toBe(false)
+    expect(ph.config?.capture_pageleave).toBe(true)
+    expect(ph.calls.at(-1)).toEqual([
+      'capture',
+      '$pageview',
+      {
+        route: '/missions/$missionId',
+        $current_url: 'https://goastra.cloud.run/missions/$missionId',
+        $host: 'goastra.cloud.run',
+        $pathname: '/missions/$missionId',
+      },
+    ])
+    // What the SDK adds on its own (the address actually open, the referrer, the page title) is replaced.
+    const send = ph.config?.before_send as (e: unknown) => { properties: Record<string, unknown> }
+    const sent = send({
+      event: '$pageleave',
+      properties: {
+        $current_url: 'https://goastra.cloud.run/missions/m-1?x=1',
+        $pathname: '/missions/m-1',
+        $referrer: 'https://github.com/acme/secret',
+        title: 'Secret mission',
+        $session_id: 's',
+      },
+    })
+    expect(sent.properties).toEqual({
+      $session_id: 's',
+      $current_url: 'https://goastra.cloud.run/missions/$missionId',
+      $host: 'goastra.cloud.run',
+      $pathname: '/missions/$missionId',
+    })
+    expect(JSON.stringify(sent)).not.toMatch(/m-1|github|Secret/)
   })
 
   it('never loads the SDK on a device that opted out', async () => {
@@ -212,6 +255,31 @@ describe('scrubEvent', () => {
     expect(e?.$set_once).toEqual({ $initial_os: 'Mac' })
     expect(JSON.stringify(e)).not.toContain('m-1')
     expect(scrubEvent(null)).toBeNull()
+  })
+
+  it('reports an event at the given address instead', () => {
+    const page = pageAddress('https://goastra.cloud.run/', '/settings')
+    const e = scrubEvent(
+      { event: '$exception', properties: { $current_url: 'https://x/settings?token=t' } },
+      page,
+    )
+    expect(e?.properties).toEqual({
+      $current_url: 'https://goastra.cloud.run/settings',
+      $host: 'goastra.cloud.run',
+      $pathname: '/settings',
+    })
+  })
+})
+
+describe('pageAddress', () => {
+  it('joins an http(s) origin and a route template, and refuses anything else', () => {
+    expect(pageAddress('http://localhost:5173', 'missions')).toEqual({
+      $current_url: 'http://localhost:5173/missions',
+      $host: 'localhost:5173',
+      $pathname: '/missions',
+    })
+    expect(pageAddress('tauri://localhost', '/')).toBeNull()
+    expect(pageAddress('not a url', '/')).toBeNull()
   })
 })
 
