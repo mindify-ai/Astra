@@ -401,6 +401,16 @@ pub fn router(state: AppState) -> Router {
             post(agent::run).layer(DefaultBodyLimit::max(agent::MAX_TASK_BYTES + 16 * 1024)),
         )
         .route(
+            "/v1/agent/model",
+            post(decide::route_model)
+                .layer(DefaultBodyLimit::max(decide::MAX_GOAL_BYTES + 8 * 1024)),
+        )
+        .route(
+            "/v1/agent/compact",
+            post(decide::route_compact)
+                .layer(DefaultBodyLimit::max(decide::MAX_GOAL_BYTES + 8 * 1024)),
+        )
+        .route(
             "/v1/decisions",
             get(decide::offered)
                 .post(decide::decide)

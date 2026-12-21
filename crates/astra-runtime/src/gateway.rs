@@ -1,6 +1,7 @@
-//! Astra Agent on Astra Cloud: the relay runs the hosted agent with its own key, for Astra Members (the trial
-//! included), so the runner node sends only the task. The session token goes to the relay alone, with redirects
-//! off, and is never logged.
+//! What the relay this node is signed in to does for its agents: Astra credit for Astra Agent (a gateway token
+//! for the relay's metered Claude gateway), the hosted run on Astra Cloud, and topology decisions. The session
+//! token goes to the relay alone, with redirects off, and is never logged; an agent session only ever holds a
+//! gateway token, which can spend that person's credit and do nothing else.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +29,58 @@ pub const AGENT_DAILY_LIMIT: &str =
 pub const AGENT_TIMEOUT: &str = "Astra Agent took too long to answer.";
 /// Astra Agent: the relay or the agent could not be reached.
 pub const AGENT_UNREACHABLE: &str = "Could not reach Astra Agent. Check your connection.";
+
+/// Astra Agent: no key of the person's own on this node, and no Astra account to spend credit from.
+pub const AGENT_NO_BACKEND: &str = "Astra Agent needs a model. Add your Anthropic or OpenAI API key in Connect, \
+or sign in to Astra to use your Astra credit.";
+
+/// Why the relay gave no gateway token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreditRefusal {
+    /// Nobody is signed in on this node.
+    SignIn,
+    /// The relay gives no Astra credit (no key of Astra's own there, or a relay from before credit).
+    NotOffered,
+    /// Anything else, as a sentence for the person.
+    Other(String),
+}
+
+/// A gateway token for Claude on Astra credit, and the relay's HTTP base (no trailing slash) it is good at.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CreditToken {
+    pub relay: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for CreditToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreditToken")
+            .field("relay", &self.relay)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+/// The decision model's choice of Claude model for one step of Astra Agent's work.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutedModel {
+    pub model: String,
+    /// Whole percent.
+    pub confidence: u8,
+    /// The decision model that chose (`jev-…`).
+    pub decided_by: String,
+}
+
+/// What Astra Agent tells the decision model when it asks whether to compact.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactAsk {
+    pub task: String,
+    pub context_percent: u8,
+    pub last_step: Option<String>,
+    pub steps: u32,
+}
 
 /// Topology decisions: the relay does not ask a decision model, or this person may not use it.
 pub const DECISION_NOT_OFFERED: &str = "the decision model is not offered here";
@@ -75,9 +128,24 @@ pub trait LlmGateway: Send + Sync {
     async fn agent_run(&self, _task: &str) -> Result<String, String> {
         Err(AGENT_NOT_OFFERED.into())
     }
+    /// A gateway token for Claude on the signed-in person's Astra credit (`POST /v1/llm/token`). Costs nothing:
+    /// the balance is spent only by the requests made with it.
+    async fn credit_token(&self) -> Result<CreditToken, CreditRefusal> {
+        Err(CreditRefusal::NotOffered)
+    }
     /// Whether Astra Agent could run right now (signed in, offered here, a member). Starts no run.
     async fn agent_check(&self) -> Result<(), String> {
         Err(AGENT_NOT_OFFERED.into())
+    }
+    /// Asks the relay's decision model (Jev) which Claude model Astra Agent should use for `task`. Err is a short
+    /// reason for the log: the agent then keeps its default model.
+    async fn route_model(&self, _task: &str) -> Result<RoutedModel, String> {
+        Err(DECISION_NOT_OFFERED.into())
+    }
+    /// Asks the relay's decision model whether Astra Agent should compact its conversation now. Err: the agent
+    /// waits for its hard limit instead.
+    async fn route_compact(&self, _ask: &CompactAsk) -> Result<bool, String> {
+        Err(DECISION_NOT_OFFERED.into())
     }
     /// Asks the relay's decision model how a mission's agents should be organised. Err is a short reason for the
     /// log: the runner then decides by its own rules, so nobody is shown it.
@@ -134,6 +202,36 @@ impl RelayGateway {
             .filter(|(base, token)| !base.trim().is_empty() && !token.trim().is_empty())
             .map(|(base, token)| (base.trim().trim_end_matches('/').to_string(), token))
             .ok_or_else(|| AGENT_SIGN_IN.to_string())
+    }
+}
+
+impl RelayGateway {
+    /// One question to the relay's decision model about Astra Agent's work: the answer body, or a short reason.
+    async fn ask_router(&self, at: &str, body: &Value) -> Result<Value, String> {
+        let (base, session) = self
+            .agent_parts()
+            .map_err(|_| DECISION_NOT_OFFERED.to_string())?;
+        let http = self
+            .decide_http
+            .as_ref()
+            .ok_or_else(|| DECISION_UNREACHABLE.to_string())?;
+        let response = http
+            .post(format!("{base}{at}"))
+            .bearer_auth(session)
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| DECISION_UNREACHABLE.to_string())?;
+        match response.status().as_u16() {
+            200 => {}
+            // `404`: a relay from before the router.
+            401 | 403 | 404 | 503 => return Err(DECISION_NOT_OFFERED.into()),
+            status => return Err(format!("{DECISION_UNREACHABLE} (HTTP {status})")),
+        }
+        response
+            .json()
+            .await
+            .map_err(|_| DECISION_UNREACHABLE.to_string())
     }
 }
 
@@ -237,6 +335,61 @@ impl LlmGateway for RelayGateway {
         Ok(answer)
     }
 
+    async fn credit_token(&self) -> Result<CreditToken, CreditRefusal> {
+        let (relay, session) = self.agent_parts().map_err(|_| CreditRefusal::SignIn)?;
+        let unreachable = || CreditRefusal::Other(AGENT_UNREACHABLE.into());
+        let http = self.http.as_ref().ok_or_else(unreachable)?;
+        let response = http
+            .post(format!("{relay}/v1/llm/token"))
+            .bearer_auth(session)
+            .json(&json!({}))
+            .send()
+            .await
+            .map_err(|_| unreachable())?;
+        match response.status().as_u16() {
+            200 => {}
+            401 => return Err(CreditRefusal::Other(AGENT_SESSION_ENDED.into())),
+            // `404`: a relay from before Astra credit.
+            404 | 503 => return Err(CreditRefusal::NotOffered),
+            _ => return Err(unreachable()),
+        }
+        let body: Value = response.json().await.map_err(|_| unreachable())?;
+        match body["token"].as_str().map(str::trim) {
+            Some(token) if !token.is_empty() => Ok(CreditToken {
+                relay,
+                token: token.to_string(),
+            }),
+            _ => Err(unreachable()),
+        }
+    }
+
+    async fn route_model(&self, task: &str) -> Result<RoutedModel, String> {
+        let body = json!({ "task": cut(task, DECISION_GOAL_BYTES) });
+        let v = self.ask_router("/v1/agent/model", &body).await?;
+        serde_json::from_value(v).map_err(|_| DECISION_UNREACHABLE.to_string())
+    }
+
+    async fn route_compact(&self, ask: &CompactAsk) -> Result<bool, String> {
+        let ask = CompactAsk {
+            task: cut(&ask.task, DECISION_GOAL_BYTES).to_string(),
+            last_step: ask
+                .last_step
+                .as_deref()
+                .map(|s| cut(s, DECISION_ITEM_BYTES).to_string()),
+            context_percent: ask.context_percent.min(100),
+            steps: ask.steps,
+        };
+        let v = self
+            .ask_router(
+                "/v1/agent/compact",
+                &serde_json::to_value(&ask).unwrap_or_default(),
+            )
+            .await?;
+        v["compact"]
+            .as_bool()
+            .ok_or_else(|| DECISION_UNREACHABLE.to_string())
+    }
+
     async fn agent_check(&self) -> Result<(), String> {
         let (base, session) = self.agent_parts()?;
         let http = self
@@ -301,6 +454,43 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(&body).expect("json"),
             json!({"outputs": {"result": "done"}})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_credit_token_is_traded_for_the_session() {
+        let server = relay(
+            "POST",
+            "/v1/llm/token",
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"token": "gw-1", "expiresAt": "2026-12-22T00:00:00Z"})),
+        )
+        .await;
+        let t = gateway(&format!("{}/", server.uri()))
+            .credit_token()
+            .await
+            .expect("token");
+        assert_eq!(t.relay, server.uri());
+        assert_eq!(t.token, "gw-1");
+        assert!(!format!("{t:?}").contains("gw-1"));
+
+        for (status, refusal) in [
+            (503, CreditRefusal::NotOffered),
+            (404, CreditRefusal::NotOffered),
+            (401, CreditRefusal::Other(AGENT_SESSION_ENDED.into())),
+            (500, CreditRefusal::Other(AGENT_UNREACHABLE.into())),
+        ] {
+            let server = relay("POST", "/v1/llm/token", ResponseTemplate::new(status)).await;
+            assert_eq!(
+                gateway(&server.uri()).credit_token().await.unwrap_err(),
+                refusal,
+                "{status}"
+            );
+        }
+        let none = RelayGateway::new(Arc::new(|| None));
+        assert_eq!(
+            none.credit_token().await.unwrap_err(),
+            CreditRefusal::SignIn
         );
     }
 

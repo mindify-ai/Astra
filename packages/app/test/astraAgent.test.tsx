@@ -37,7 +37,7 @@ const runStream = [
   .map((e) => JSON.stringify(e))
   .join('\n')
 
-describe('Astra Agent on Astra Cloud', () => {
+describe('Astra Agent', () => {
   it('shows a run that reached the thread as events as its answer and its tool calls', async () => {
     const seed = {
       ...demoSeed,
@@ -56,7 +56,7 @@ describe('Astra Agent on Astra Cloud', () => {
     expect(main).toContain('memory  rsi-state')
   })
 
-  it('has nothing to set up: no address, no run key, and none in any op', async () => {
+  it('needs no setup: it runs on automatic, with no address, no run key, and no key in any op', async () => {
     const client = new RecordingClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
     const agentSecrets = new MockAgentSecrets()
     render(
@@ -70,31 +70,109 @@ describe('Astra Agent on Astra Cloud', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
     expect(screen.getByText('BUILT IN · MINDIFY AI')).toBeTruthy()
-    expect(screen.getByText(/Astra Agent runs on Astra Cloud/)).toBeTruthy()
-    expect(screen.getByText(/comes with Astra Member and its free trial/)).toBeTruthy()
+    expect(screen.getByText(/Astra's own coding agent, built in/)).toBeTruthy()
+    expect((screen.getByLabelText('Provider') as HTMLSelectElement).value).toBe('auto')
+    // Both keys are optional on automatic.
+    expect(screen.getByLabelText('Anthropic API key')).toBeTruthy()
+    expect(screen.getByLabelText('OpenAI API key')).toBeTruthy()
     expect(screen.queryByLabelText('Endpoint')).toBeNull()
     expect(screen.queryByLabelText('Run key')).toBeNull()
     // Mark is an Astra Member in the demo: nothing to start.
-    expect(screen.queryByRole('link', { name: 'Start the free trial in Settings →' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /See Settings/ })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Connect agent' }))
     expect(await within(screen.getByRole('status')).findByText('Connected')).toBeTruthy()
     expect(client.getState().agents['a-astra-agent']).toMatchObject({
       status: 'connected',
       nodeId: 'n-mark-desktop',
-      adapter: { type: 'astraAgent' },
+      adapter: { type: 'astraAgent', provider: 'auto', model: null },
     })
     expect(agentSecrets.saved).toEqual([])
     expect(JSON.stringify(client.sent)).not.toContain('viorant.io')
   })
 
-  it('points someone who is not a member to the free trial', async () => {
+  it('runs on the provider you choose, and a key typed here goes to the keychain, never into an op', async () => {
+    const client = new RecordingClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
+    const agentSecrets = new MockAgentSecrets()
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/setup/agents' }}
+        host={{ agentSecrets }}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
+    await user.selectOptions(screen.getByLabelText('Provider'), 'openai')
+    // Only the chosen provider's key is asked for.
+    expect(screen.queryByLabelText('Anthropic API key')).toBeNull()
+    await user.type(screen.getByLabelText('OpenAI API key'), 'sk-secret-1')
+    await user.type(screen.getByLabelText('Model'), 'gpt-test')
+    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    expect(await within(screen.getByRole('status')).findByText('Connected')).toBeTruthy()
+    expect(client.getState().agents['a-astra-agent']?.adapter).toEqual({
+      type: 'astraAgent',
+      provider: 'openai',
+      model: 'gpt-test',
+    })
+    expect(agentSecrets.saved).toEqual(['openai_api_key'])
+    expect(await agentSecrets.has('openai_api_key')).toBe(true)
+    expect(JSON.stringify(client.sent)).not.toContain('sk-secret-1')
+  })
+
+  it('offers the credit models on Astra credit, and asks for no key', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0, nodeId: 'n-mark-desktop' })
+    render(
+      <AstraApp
+        client={client}
+        platform="mac"
+        history={{ memory: '/setup/agents' }}
+        host={{ agentSecrets: new MockAgentSecrets() }}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
+    await user.selectOptions(screen.getByLabelText('Provider'), 'credit')
+    expect(screen.queryByLabelText('Anthropic API key')).toBeNull()
+    expect(screen.queryByLabelText('OpenAI API key')).toBeNull()
+    // Auto by default: Jev picks the model per step.
+    expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('')
+    await user.selectOptions(screen.getByLabelText('Model'), 'claude-haiku-5-5')
+    await user.click(screen.getByRole('button', { name: 'Connect agent' }))
+    expect(await within(screen.getByRole('status')).findByText('Connected')).toBeTruthy()
+    expect(client.getState().agents['a-astra-agent']?.adapter).toEqual({
+      type: 'astraAgent',
+      provider: 'credit',
+      model: 'claude-haiku-5-5',
+    })
+  })
+
+  it('reads a row from before the provider choice as automatic', async () => {
+    const seed = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'agent' && e.id === 'a-astra-agent'
+          ? ({ ...e, adapter: { type: 'astraAgent' } } as unknown as typeof e)
+          : e,
+      ),
+    }
+    const client = new MockClient({ seed, latency: 0, nodeId: 'n-mark-desktop' })
+    render(<AstraApp client={client} platform="mac" history={{ memory: '/setup/agents' }} />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
+    expect((screen.getByLabelText('Provider') as HTMLSelectElement).value).toBe('auto')
+  })
+
+  it('tells someone who is not a member that membership adds credit', async () => {
     const seed = { ...demoSeed, entities: demoSeed.entities.filter((e) => e.kind !== 'plan') }
     const client = new MockClient({ seed, latency: 0, nodeId: 'n-mark-desktop' })
     render(<AstraApp client={client} platform="mac" history={{ memory: '/setup/agents' }} />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Astra Agent' }))
-    expect(screen.getByRole('link', { name: 'Start the free trial in Settings →' })).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: 'Astra Member adds credit every month. See Settings →' }),
+    ).toBeTruthy()
   })
 
   it("shows an earlier Viorant row at Astra's own agent as Astra Agent, and saves it that way", async () => {
@@ -134,7 +212,7 @@ describe('Astra Agent on Astra Cloud', () => {
     expect(rows).toHaveLength(1)
     await user.click(rows[0] as HTMLElement)
     expect(screen.getByText('BUILT IN · MINDIFY AI')).toBeTruthy()
-    expect(screen.getByText(/Astra Agent runs on Astra Cloud/)).toBeTruthy()
+    expect(screen.getByText(/Astra's own coding agent, built in/)).toBeTruthy()
     expect(screen.queryByLabelText('Endpoint')).toBeNull()
     expect(screen.queryByLabelText('Run key')).toBeNull()
 
@@ -144,8 +222,8 @@ describe('Astra Agent on Astra Cloud', () => {
     expect(client.getState().agents['a-astra-viorant']).toMatchObject({
       name: 'Astra Agent',
       vendor: 'MINDIFY AI',
-      transport: 'Built in · on Astra Cloud',
-      adapter: { type: 'astraAgent' },
+      transport: 'Built in · your key or Astra credit',
+      adapter: { type: 'astraAgent', provider: 'auto', model: null },
       status: 'connected',
     })
     expect(client.getState().agents['a-astra-agent']).toBeUndefined()

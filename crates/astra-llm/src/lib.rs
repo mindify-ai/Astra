@@ -1,12 +1,15 @@
 //! Model providers and the provider-agnostic tool loop of the built-in Astra agent.
 //!
 //! - [`anthropic::AnthropicProvider`]: Messages API over raw HTTP + SSE.
-//! - [`openai::OpenAiCompatProvider`]: OpenAI-compatible local servers (Ollama, LM Studio, llama.cpp).
+//! - [`openai::OpenAiCompatProvider`]: OpenAI with a person's own key, and OpenAI-compatible local servers
+//!   (Ollama, LM Studio, llama.cpp).
 //! - [`router::Router`]: `auto | cloud | local` provider selection.
-//! - [`agent::AgentLoop`]: manual tool loop with sandboxed workspace tools ([`tools`]).
+//! - [`agent::AgentLoop`]: manual tool loop with sandboxed workspace tools ([`tools`]), compacting the
+//!   conversation when its [`context::ContextPolicy`] says to.
 
 pub mod agent;
 pub mod anthropic;
+pub mod context;
 pub mod openai;
 pub mod router;
 pub mod sse;
@@ -15,7 +18,10 @@ pub mod types;
 
 pub use agent::{AgentLoop, LoopEvent, LoopOutcome};
 pub use anthropic::{AnthropicConfig, AnthropicProvider, Effort};
-pub use openai::{LocalServer, OpenAiCompatProvider, detect_local_servers};
+pub use context::{ContextPolicy, ContextState, Thresholds};
+pub use openai::{
+    LocalServer, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL, OpenAiCompatProvider, detect_local_servers,
+};
 pub use router::{Router, RouterConfig, RoutingPolicy};
 pub use tools::{
     AllowAllCommands, CommandApprover, DenyAllCommands, ToolOutcome, Toolset, Workspace,

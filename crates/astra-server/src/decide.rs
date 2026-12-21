@@ -433,6 +433,274 @@ pub async fn decide(
     Json(answer).into_response()
 }
 
+// ----------------------------------------------------------------- Astra Agent: model routing and compaction
+
+/// The Claude models Astra Agent's router chooses between, cheapest first, and when each fits. The ids are the
+/// credit gateway's (`crate::llm::MODELS`), so a routed request on credit is always one the gateway covers.
+pub const ROUTE_MODELS: [(&str, &str); 3] = [
+    (
+        "claude-haiku-5-5",
+        "A quick, mechanical step: a rename, a one-line fix, formatting, a lookup, or a short answer about the code.",
+    ),
+    (
+        "claude-sonnet-5-5",
+        "Ordinary engineering work: a feature or fix in a few files, writing tests, refactoring one area.",
+    ),
+    (
+        "claude-opus-5-5",
+        "Hard work that needs deep reasoning: an architecture change, a subtle or cross-cutting bug, concurrency, security, or a large refactor.",
+    ),
+];
+
+/// `POST /v1/agent/model`: the step Astra Agent is about to work on.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelInput {
+    pub task: String,
+}
+
+/// The model for that step, and how sure the decision model was (whole percent).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelAnswer {
+    pub model: String,
+    pub confidence: u8,
+    pub decided_by: String,
+}
+
+/// `POST /v1/agent/compact`: how full Astra Agent's conversation is, and what it was doing.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompactInput {
+    pub task: String,
+    /// How full the context window is, in whole percent.
+    pub context_percent: u8,
+    /// The agent's last activity line (`edit src/x.rs`), if any.
+    pub last_step: Option<String>,
+    /// Tool calls since the conversation started or was last compacted.
+    pub steps: u32,
+}
+
+/// Whether to compact now, and the decision model's yes in whole percent.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactAnswer {
+    pub compact: bool,
+    pub p: u8,
+    pub decided_by: String,
+}
+
+/// The request for a model choice. The step is data in `state`, never part of the question.
+pub fn jev_model_request(model: &str, input: &ModelInput) -> Value {
+    let criteria: serde_json::Map<String, Value> = ROUTE_MODELS
+        .iter()
+        .map(|(id, when)| (id.to_string(), Value::String(when.to_string())))
+        .collect();
+    json!({
+        "model": model,
+        "state": {"task": input.task},
+        "questions": {
+            "model": {
+                "type": "choice",
+                "instructions": "An AI coding agent is about to work on this step of a software task in a git repository. Which model should it use? Prefer the cheaper model whenever it can do the step well.",
+                "criteria": criteria,
+            },
+        },
+    })
+}
+
+/// The request for a compaction decision. The task and the last step are data in `state`.
+pub fn jev_compact_request(model: &str, input: &CompactInput) -> Value {
+    json!({
+        "model": model,
+        "state": {
+            "task": input.task,
+            "context_used_percent": input.context_percent,
+            "last_step": input.last_step,
+            "steps_since_compaction": input.steps,
+        },
+        "questions": {
+            "compact": {
+                "type": "noul",
+                "instructions": "An AI coding agent's conversation is filling its context window. Should it compact now, replacing the conversation with a summary of the work so far?",
+                "criteria": {
+                    "true": "It is at a natural break (a sub-task just finished, long tool output is no longer needed), or the window is close to full.",
+                    "false": "It is in the middle of a delicate step that still needs exact details from the conversation (error messages, the file it is editing).",
+                },
+            },
+        },
+    })
+}
+
+fn decided_by(reply: &Value, asked_model: &str) -> String {
+    reply["model"]
+        .as_str()
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_graphic()))
+        .unwrap_or(asked_model)
+        .chars()
+        .take(MODEL_NAME_CHARS)
+        .collect()
+}
+
+/// Reads a model choice; `None` unless it is one of [`ROUTE_MODELS`].
+pub fn read_model_reply(reply: &Value, asked_model: &str) -> Option<ModelAnswer> {
+    let choice = reply["answers"].get("model")?;
+    if choice["type"] != "choice" {
+        return None;
+    }
+    let model = choice["choice"].as_str()?;
+    let (id, _) = ROUTE_MODELS.iter().find(|(id, _)| *id == model)?;
+    let confidence = choice["confidence"]
+        .as_f64()
+        .or_else(|| choice["probabilities"][*id].as_f64())
+        .and_then(percent)
+        .unwrap_or(0);
+    Some(ModelAnswer {
+        model: id.to_string(),
+        confidence,
+        decided_by: decided_by(reply, asked_model),
+    })
+}
+
+/// Reads a compaction decision; `None` unless it is a yes-or-no with a probability.
+pub fn read_compact_reply(reply: &Value, asked_model: &str) -> Option<CompactAnswer> {
+    let answer = reply["answers"].get("compact")?;
+    if answer["type"] != "noul" {
+        return None;
+    }
+    let p = percent(answer["noul"].as_f64()?)?;
+    Some(CompactAnswer {
+        compact: p >= 50,
+        p,
+        decided_by: decided_by(reply, asked_model),
+    })
+}
+
+/// Asks the decision model one request built by `build` (given the model to ask), for the signed-in person,
+/// within their limits: the same gate, key, endpoint and counters as topology decisions. `build` answers
+/// `None` for an input the relay will not ask about. The reply as it came, or the response to give.
+async fn ask_jev(
+    state: &AppState,
+    headers: &HeaderMap,
+    build: impl FnOnce(&str) -> Option<Value>,
+) -> Result<Value, Box<Response>> {
+    let person = authorize(state, headers)
+        .await
+        .map_err(|(status, code)| error(status, code))?;
+    let cfg = &state.config.decide;
+    let key = cfg
+        .key()
+        .ok_or_else(|| boxed(StatusCode::SERVICE_UNAVAILABLE, "notConfigured"))?;
+    let body = build(&cfg.model).ok_or_else(|| boxed(StatusCode::BAD_REQUEST, "badRequest"))?;
+    match state.decisions.admit(&person, cfg.daily) {
+        Ok(()) => {}
+        Err(Refused::RateLimited) => {
+            return Err(boxed(StatusCode::TOO_MANY_REQUESTS, "rateLimited"));
+        }
+        Err(Refused::DailyLimit) => return Err(boxed(StatusCode::TOO_MANY_REQUESTS, "dailyLimit")),
+    }
+    let failed = |e: reqwest::Error| {
+        if e.is_timeout() {
+            boxed(StatusCode::GATEWAY_TIMEOUT, "timeout")
+        } else {
+            boxed(StatusCode::BAD_GATEWAY, "unreachable")
+        }
+    };
+    let response = state
+        .decisions
+        .http
+        .post(&cfg.endpoint)
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(failed)?;
+    let status = response.status();
+    if !status.is_success() {
+        tracing::warn!(
+            status = status.as_u16(),
+            "decision model refused the request"
+        );
+        return Err(Box::new(
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": "upstream", "status": status.as_u16()})),
+            )
+                .into_response(),
+        ));
+    }
+    response.json().await.map_err(|e| {
+        if e.is_timeout() {
+            boxed(StatusCode::GATEWAY_TIMEOUT, "timeout")
+        } else {
+            boxed(StatusCode::BAD_GATEWAY, "badReply")
+        }
+    })
+}
+
+/// An error response, boxed to keep [`ask_jev`]'s result small.
+fn boxed(status: StatusCode, code: &str) -> Box<Response> {
+    Box::new(error(status, code))
+}
+
+/// `POST /v1/agent/model`: which Claude model Astra Agent should use for a step.
+pub async fn route_model(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    input: Result<Json<ModelInput>, JsonRejection>,
+) -> Response {
+    let input = input
+        .ok()
+        .map(|Json(i)| i)
+        .filter(|i| !i.task.trim().is_empty() && i.task.len() <= MAX_GOAL_BYTES);
+    let model = state.config.decide.model.clone();
+    let reply = match ask_jev(&state, &headers, |m| {
+        input.as_ref().map(|i| jev_model_request(m, i))
+    })
+    .await
+    {
+        Ok(r) => r,
+        Err(response) => return *response,
+    };
+    match read_model_reply(&reply, &model) {
+        Some(answer) => {
+            tracing::info!(model = %answer.model, confidence = answer.confidence, "model routed");
+            Json(answer).into_response()
+        }
+        None => error(StatusCode::BAD_GATEWAY, "badReply"),
+    }
+}
+
+/// `POST /v1/agent/compact`: whether Astra Agent should compact its conversation now.
+pub async fn route_compact(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    input: Result<Json<CompactInput>, JsonRejection>,
+) -> Response {
+    let input = input.ok().map(|Json(i)| i).filter(|i| {
+        !i.task.trim().is_empty()
+            && i.task.len() <= MAX_GOAL_BYTES
+            && i.context_percent <= 100
+            && i.last_step
+                .as_ref()
+                .is_none_or(|s| s.len() <= MAX_ITEM_BYTES)
+    });
+    let model = state.config.decide.model.clone();
+    let reply = match ask_jev(&state, &headers, |m| {
+        input.as_ref().map(|i| jev_compact_request(m, i))
+    })
+    .await
+    {
+        Ok(r) => r,
+        Err(response) => return *response,
+    };
+    match read_compact_reply(&reply, &model) {
+        Some(answer) => Json(answer).into_response(),
+        None => error(StatusCode::BAD_GATEWAY, "badReply"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,6 +732,59 @@ mod tests {
             },
             "usage": {"input_tokens": 512, "output_tokens": 70}
         })
+    }
+
+    #[test]
+    fn a_model_choice_is_one_of_the_routed_models() {
+        let req = jev_model_request(
+            MODEL,
+            &ModelInput {
+                task: "Rename foo".into(),
+            },
+        );
+        assert_eq!(req["state"], json!({"task": "Rename foo"}));
+        let criteria = req["questions"]["model"]["criteria"]
+            .as_object()
+            .expect("criteria");
+        assert_eq!(criteria.len(), 3);
+        let reply = |choice: &str| json!({"model": "jev-1.14.0", "answers": {"model": {"type": "choice", "choice": choice, "confidence": 0.9}}});
+        assert_eq!(
+            read_model_reply(&reply("claude-haiku-5-5"), MODEL),
+            Some(ModelAnswer {
+                model: "claude-haiku-5-5".into(),
+                confidence: 90,
+                decided_by: "jev-1.14.0".into()
+            })
+        );
+        assert_eq!(read_model_reply(&reply("gpt-5"), MODEL), None);
+        assert_eq!(read_model_reply(&json!({"answers": {}}), MODEL), None);
+    }
+
+    #[test]
+    fn a_compaction_is_a_yes_from_half() {
+        let req = jev_compact_request(
+            MODEL,
+            &CompactInput {
+                task: "t".into(),
+                context_percent: 62,
+                last_step: Some("edit a.rs".into()),
+                steps: 9,
+            },
+        );
+        assert_eq!(req["state"]["context_used_percent"], 62);
+        assert_eq!(req["questions"]["compact"]["type"], "noul");
+        let reply = |p: f64| json!({"answers": {"compact": {"type": "noul", "noul": p}}});
+        assert!(
+            read_compact_reply(&reply(0.7), MODEL)
+                .expect("answer")
+                .compact
+        );
+        assert!(
+            !read_compact_reply(&reply(0.3), MODEL)
+                .expect("answer")
+                .compact
+        );
+        assert_eq!(read_compact_reply(&reply(7.0), MODEL), None);
     }
 
     #[test]

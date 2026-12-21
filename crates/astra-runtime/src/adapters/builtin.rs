@@ -1,17 +1,12 @@
 //! The built-in Astra agent: astra-llm's tool loop with provider routing.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use astra_llm::{
-    AgentLoop, AnthropicConfig, LoopEvent, LoopOutcome, Router, RouterConfig, RoutingPolicy,
-    Toolset, Workspace,
-};
-use astra_protocol::{LogLine, ProviderPolicy};
+use astra_llm::{AnthropicConfig, Router, RouterConfig, RoutingPolicy, Workspace};
+use astra_protocol::ProviderPolicy;
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::policy::command_needs_approval;
 use crate::secrets::names;
 
 /// Runs the built-in agent.
@@ -46,35 +41,6 @@ impl BuiltinAdapter {
     }
 }
 
-struct PolicyApprover {
-    inner: Arc<dyn Approver>,
-    policy: astra_protocol::CommandPolicy,
-    worktree: std::path::PathBuf,
-}
-
-#[async_trait::async_trait]
-impl astra_llm::CommandApprover for PolicyApprover {
-    async fn approve(&self, command: &str, cwd: &Path) -> bool {
-        if self.inner.read_only() {
-            return false;
-        }
-        if !command_needs_approval(self.policy, Some(cwd), &self.worktree) {
-            return true;
-        }
-        self.inner
-            .request(PermissionRequest {
-                prompt: format!("Run `{command}`"),
-                command: Some(command.to_string()),
-                cwd: Some(cwd.to_path_buf()),
-            })
-            .await
-    }
-
-    fn may_write(&self) -> bool {
-        !self.inner.read_only()
-    }
-}
-
 impl AgentAdapter for BuiltinAdapter {
     fn start(&self, ctx: AgentContext) -> Result<AgentSession, AdapterError> {
         let (ctl_tx, mut ctl_rx) = mpsc::unbounded_channel();
@@ -87,79 +53,19 @@ impl AgentAdapter for BuiltinAdapter {
                 let provider = router.select().await.map_err(|e| e.to_string())?;
                 ctx.logs
                     .push(format!("built-in agent using {}", provider.name()));
-                let approver = Arc::new(PolicyApprover {
-                    inner: ctx.approver.clone(),
-                    policy: ctx.command_policy,
-                    worktree: workspace.root().to_path_buf(),
-                });
-                let tools = Toolset::new(workspace, approver);
-                let mut agent = AgentLoop::new(provider, tools, astra_llm::agent::DEFAULT_SYSTEM)
-                    .map_err(|e| e.to_string())?;
-                let mut prompt = Some(ctx.prompt.clone());
-                loop {
-                    let Some(p) = prompt.take() else {
-                        match ctl_rx.recv().await {
-                            Some(AgentControl::Message(m)) => prompt = Some(m),
-                            Some(AgentControl::Cancel) | None => return Ok(()),
-                            _ => {}
-                        }
-                        continue;
-                    };
-                    let (ltx, mut lrx) = mpsc::unbounded_channel::<LoopEvent>();
-                    let fwd = ev_tx.clone();
-                    let pump = tokio::spawn(async move {
-                        while let Some(e) = lrx.recv().await {
-                            match e {
-                                LoopEvent::TextDelta(t) => {
-                                    let _ = fwd.send(AgentEvent::Text(t));
-                                }
-                                LoopEvent::ToolFinished {
-                                    log: Some((verb, target)),
-                                    ..
-                                } => {
-                                    let _ = fwd.send(AgentEvent::Log(LogLine { verb, target }));
-                                }
-                                _ => {}
-                            }
-                        }
-                    });
-                    let mut queued = Vec::new();
-                    let outcome = {
-                        let run = agent.run(p, &ltx);
-                        tokio::pin!(run);
-                        loop {
-                            tokio::select! {
-                                r = &mut run => break Some(r),
-                                c = ctl_rx.recv() => match c {
-                                    Some(AgentControl::Message(m)) => queued.push(m),
-                                    Some(AgentControl::Cancel) | None => break None,
-                                    _ => {}
-                                }
-                            }
-                        }
-                    };
-                    drop(ltx);
-                    let _ = pump.await;
-                    match outcome {
-                        None => return Ok(()),
-                        Some(Ok(LoopOutcome::Done { .. })) => {
-                            let _ = ev_tx.send(AgentEvent::TurnDone);
-                        }
-                        Some(Ok(LoopOutcome::Refused { explanation })) => {
-                            let _ = ev_tx.send(AgentEvent::Error(format!(
-                                "the model declined: {}",
-                                explanation.unwrap_or_else(|| "no details".into())
-                            )));
-                        }
-                        Some(Ok(LoopOutcome::TurnLimit)) => {
-                            let _ = ev_tx.send(AgentEvent::Error("turn limit reached".into()));
-                        }
-                        Some(Err(e)) => return Err(e.to_string()),
-                    }
-                    if !queued.is_empty() {
-                        prompt = Some(queued.join("\n\n"));
-                    }
-                }
+                // Compacts at the hard limit only: Astra local asks no decision model.
+                let context: Arc<dyn astra_llm::ContextPolicy> =
+                    Arc::new(astra_llm::Thresholds::default());
+                tool_loop::run(
+                    &ctx,
+                    workspace,
+                    provider,
+                    None,
+                    Some(context),
+                    &mut ctl_rx,
+                    &ev_tx,
+                )
+                .await
             }
             .await;
             if let Err(e) = result {

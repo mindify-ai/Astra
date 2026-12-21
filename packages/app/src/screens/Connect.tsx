@@ -1,17 +1,23 @@
 import {
   type Adapter,
   type AgentConnection,
+  type AgentSecretName,
+  ANTHROPIC_API_KEY,
+  type AstraAgentProvider,
   acpServerFor,
   agentSecretEnvVar,
   type CommandOutcome,
   type CommandPolicy,
   connectAgent,
+  DEFAULT_CREDIT_MODELS,
   defaultRunner,
   disconnectAgent,
   formatCommandLine,
+  formatCredit,
   type Id,
   isMember,
   missionsUsingAgent,
+  OPENAI_API_KEY,
   parseCommandLine,
   type RunnerNode,
   runnerNodes,
@@ -40,6 +46,7 @@ import {
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost } from '../context'
+import { useCredit } from '../credit'
 import { ASTRA_CLOUD_AGENT_ID, agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { AgentTypesSection } from './AgentTypes'
@@ -79,6 +86,9 @@ const defaultAdapter = (a: AgentConnection): Adapter => {
     const { command, args } = parseCommandLine(formatCommandLine(a.adapter.command, a.adapter.args))
     return { type: speaksAcp(command, args) ? 'acp' : a.adapter.type, command, args }
   }
+  // A row from before Astra Agent's provider choice has neither field: it ran on `auto`.
+  if (a.adapter?.type === 'astraAgent')
+    return { type: 'astraAgent', provider: a.adapter.provider ?? 'auto', model: a.adapter.model ?? null }
   if (a.adapter) return a.adapter
   if (a.category === 'local') return { type: 'builtin', provider: 'auto', model: null }
   if (a.transport.toLowerCase().includes('endpoint') || a.transport.toLowerCase().includes('url'))
@@ -126,7 +136,7 @@ function AgentRow({
         <span className="flex min-w-0 grow basis-60 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{agent.name}</span>
-            {recommended ? <Badge>Recommended</Badge> : null}
+            {recommended ? <Badge>Default</Badge> : null}
           </span>
           <span className="text-[13px] leading-5 text-ink-muted">
             {[agent.vendor, agent.transport, where].filter(Boolean).join(' · ')}
@@ -171,6 +181,48 @@ function RunnerChoice({ node, isLocal }: { node: RunnerNode; isLocal: boolean })
   )
 }
 
+/** A key an agent's setup takes: typed here, it goes to this machine's keychain and never into an op. */
+interface KeyField {
+  name: AgentSecretName
+  label: string
+  placeholder: string
+}
+
+const RUN_KEY: KeyField = {
+  name: VIORANT_RUN_KEY,
+  label: 'Run key',
+  placeholder: 'Shown in Hub or vio when you deployed',
+}
+/** Astra Agent's own keys, in the order it uses them. Both are optional: without either, Astra credit pays. */
+const ASTRA_AGENT_KEYS: KeyField[] = [
+  { name: ANTHROPIC_API_KEY, label: 'Anthropic API key', placeholder: 'Optional · sk-ant-…' },
+  { name: OPENAI_API_KEY, label: 'OpenAI API key', placeholder: 'Optional · sk-…' },
+]
+
+/** The keys a setup takes: Astra Agent's are those of its provider (both on automatic). */
+function keyFieldsFor(adapter: Adapter): KeyField[] {
+  if (adapter.type === 'viorant') return [RUN_KEY]
+  if (adapter.type !== 'astraAgent') return []
+  return ASTRA_AGENT_KEYS.filter(
+    (f) =>
+      adapter.provider === 'auto' ||
+      (adapter.provider === 'anthropic' && f.name === ANTHROPIC_API_KEY) ||
+      (adapter.provider === 'openai' && f.name === OPENAI_API_KEY),
+  )
+}
+
+/** Astra Agent's providers, as the PROVIDER menu offers them. */
+const ASTRA_AGENT_PROVIDERS: { value: AstraAgentProvider; label: string }[] = [
+  { value: 'auto', label: 'Automatic: your key, else Astra credit' },
+  { value: 'anthropic', label: 'Anthropic, with your API key' },
+  { value: 'openai', label: 'OpenAI, with your API key' },
+  { value: 'credit', label: 'Astra credit' },
+  { value: 'cloud', label: 'Astra Cloud (hosted, works off this machine)' },
+]
+
+/** What the MODEL field suggests for OpenAI: its default. */
+const MODEL_HINT = { openai: 'gpt-5' } as const
+
 /** Keyed by agent id, so a status update from the node does not reset what you are typing. */
 function SetupForm({ agent }: { agent: AgentConnection }) {
   const client = useClient()
@@ -190,9 +242,9 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const nodeId = picked ?? (nodes.length === 0 ? null : (agent.nodeId ?? defaultRunner(state, client.nodeId)))
   const [policy, setPolicy] = useState<CommandPolicy>(agent.commandPolicy)
   const [note, setNote] = useState<Note | null>(null)
-  // A Viorant run key typed here goes to this machine's keychain, never into an op. Cleared once saved.
-  const [runKey, setRunKey] = useState('')
-  const [keySaved, setKeySaved] = useState(false)
+  // Keys typed here go to this machine's keychain, never into an op. Cleared once saved.
+  const [typedKeys, setTypedKeys] = useState<Partial<Record<AgentSecretName, string>>>({})
+  const [savedKeys, setSavedKeys] = useState<Partial<Record<AgentSecretName, boolean>>>({})
   // Disconnecting asks first: it stops what the agent is doing.
   const [confirming, setConfirming] = useState(false)
   const using = useMemo(() => missionsUsingAgent(state, agent.id).length, [state, agent.id])
@@ -202,22 +254,26 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const terminalApp =
     adapter.type === 'acp' || adapter.type === 'command' ? acpServerFor(adapter.command, adapter.args) : null
   const terminalLine = terminalApp ? formatCommandLine(terminalApp.command, terminalApp.args) : ''
-  const needsKey = adapter.type === 'viorant'
+  const keyFields = keyFieldsFor(adapter)
   // The runner node refuses these too; this only says why before anything is sent.
   const endpointProblem = adapter.type === 'viorant' ? viorantEndpointProblem(adapter.endpoint) : null
   /** A key can be typed here only for an agent that runs on this machine (the desktop app). */
-  const keyHere = needsKey && !!secrets && !!nodeId && nodeId === client.nodeId
+  const keyHere = keyFields.length > 0 && !!secrets && !!nodeId && nodeId === client.nodeId
   useEffect(() => {
-    if (!needsKey || !secrets) return
+    if (!secrets) return
     let live = true
-    secrets
-      .has(VIORANT_RUN_KEY)
-      .then((has) => live && setKeySaved(has))
-      .catch(() => {})
+    // Every key the agent type can take, so switching Astra Agent's provider needs no new read.
+    const all = adapter.type === 'viorant' ? [RUN_KEY] : adapter.type === 'astraAgent' ? ASTRA_AGENT_KEYS : []
+    for (const f of all) {
+      secrets
+        .has(f.name)
+        .then((has) => live && setSavedKeys((k) => ({ ...k, [f.name]: has })))
+        .catch(() => {})
+    }
     return () => {
       live = false
     }
-  }, [needsKey, secrets])
+  }, [adapter.type, secrets])
   const hasServer = nodes.some((n) => n.id !== client.nodeId)
   /** A node's name for messages; null for this machine. */
   const remoteName = (id: Id | null) =>
@@ -241,18 +297,22 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
   const save = async () => {
     if (!nodeId || endpointProblem) return
     const remote = remoteName(nodeId)
-    if (keyHere && secrets && runKey.trim()) {
-      try {
-        await secrets.set(VIORANT_RUN_KEY, runKey)
-      } catch (e) {
-        setNote({
-          tone: 'danger',
-          text: `Could not save the key: ${e instanceof Error ? e.message : String(e)}`,
-        })
-        return
+    if (keyHere && secrets) {
+      for (const f of keyFields) {
+        const value = typedKeys[f.name]?.trim()
+        if (!value) continue
+        try {
+          await secrets.set(f.name, value)
+        } catch (e) {
+          setNote({
+            tone: 'danger',
+            text: `Could not save the key: ${e instanceof Error ? e.message : String(e)}`,
+          })
+          return
+        }
+        setTypedKeys((k) => ({ ...k, [f.name]: '' }))
+        setSavedKeys((k) => ({ ...k, [f.name]: true }))
       }
-      setRunKey('')
-      setKeySaved(true)
     }
     setNote({ tone: 'working', text: checkingText(adapter, name) })
     report(
@@ -354,27 +414,12 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
           </Field>
           {endpointProblem ? <Status tone="danger">{endpointProblem}</Status> : null}
           {keyHere ? (
-            <div className="flex flex-col gap-1.5">
-              <Field label="Run key">
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    mono
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={
-                      keySaved
-                        ? 'Saved. Type a new key to replace it'
-                        : 'Shown in Hub or vio when you deployed'
-                    }
-                    value={runKey}
-                    onChange={(e) => setRunKey(e.target.value)}
-                  />
-                )}
-              </Field>
-              {keySaved ? <Status tone="success">Key saved on this machine</Status> : null}
-            </div>
+            <KeyInput
+              field={RUN_KEY}
+              value={typedKeys[RUN_KEY.name] ?? ''}
+              saved={!!savedKeys[RUN_KEY.name]}
+              onChange={(v) => setTypedKeys((k) => ({ ...k, [RUN_KEY.name]: v }))}
+            />
           ) : (
             <Spec as="p" className="m-0">
               Set {agentSecretEnvVar(VIORANT_RUN_KEY)} on {remoteName(nodeId) ?? 'the runner node'}, then
@@ -384,18 +429,18 @@ function SetupForm({ agent }: { agent: AgentConnection }) {
         </>
       ) : null}
       {adapter.type === 'astraAgent' ? (
-        <div className="flex flex-col gap-1.5">
-          <p className="m-0 text-ink-muted">
-            Astra Agent runs on Astra Cloud. Mindify AI hosts it and keeps its key, so there is nothing to set
-            up. It comes with Astra Member and its free trial, for the Astra account{' '}
-            {remoteName(nodeId) ?? 'this machine'} is signed in to.
-          </p>
-          {isMember(state) ? null : (
-            <Link to="/settings" className={inlineLinkClass}>
-              Start the free trial in Settings →
-            </Link>
-          )}
-        </div>
+        <AstraAgentSetup
+          adapter={adapter}
+          onChange={setAdapter}
+          where={remoteName(nodeId) ?? 'this machine'}
+          member={isMember(state)}
+          keyHere={keyHere}
+          keys={keyFields}
+          typedKeys={typedKeys}
+          savedKeys={savedKeys}
+          onKey={(name, v) => setTypedKeys((k) => ({ ...k, [name]: v }))}
+          remote={remoteName(nodeId) ?? 'the runner node'}
+        />
       ) : null}
       {adapter.type === 'acp' || adapter.type === 'command' ? (
         <Field label="Command">
@@ -588,10 +633,190 @@ function checkingText(adapter: Adapter, name: string): string {
     case 'viorant':
       return 'Checking the agent answers'
     case 'astraAgent':
-      return 'Asking Astra Cloud whether Astra Agent is yours to run'
+      return 'Checking which model Astra Agent can use'
     default:
       return 'Checking'
   }
+}
+
+/** A write-only key field: a saved key is never shown, only that there is one. */
+function KeyInput({
+  field,
+  value,
+  saved,
+  onChange,
+}: {
+  field: KeyField
+  value: string
+  saved: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Field label={field.label}>
+        {(id) => (
+          <TextInput
+            id={id}
+            mono
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={saved ? 'Saved. Type a new key to replace it' : field.placeholder}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+      </Field>
+      {saved ? <Status tone="success">Key saved on this machine</Status> : null}
+    </div>
+  )
+}
+
+/**
+ * Astra Agent's setup: the provider it runs on, its model, and the keys that provider takes (typed here only for
+ * this machine; a remote runner node reads them from its environment).
+ */
+function AstraAgentSetup({
+  adapter,
+  onChange,
+  where,
+  member,
+  keyHere,
+  keys,
+  typedKeys,
+  savedKeys,
+  onKey,
+  remote,
+}: {
+  adapter: Extract<Adapter, { type: 'astraAgent' }>
+  onChange: (a: Adapter) => void
+  where: string
+  member: boolean
+  keyHere: boolean
+  keys: KeyField[]
+  typedKeys: Partial<Record<AgentSecretName, string>>
+  savedKeys: Partial<Record<AgentSecretName, boolean>>
+  onKey: (name: AgentSecretName, value: string) => void
+  remote: string
+}) {
+  const credit = useCredit()
+  const provider = adapter.provider
+  // Astra Cloud is offered where the sync server runs it, or when it is already the choice.
+  const providers = ASTRA_AGENT_PROVIDERS.filter(
+    (p) => p.value !== 'cloud' || credit.astraAgent || provider === 'cloud',
+  )
+  // The Claude models: the ones the credit covers, which are also what Jev routes between.
+  const claudeModels = credit.offer?.models.length ? credit.offer.models : DEFAULT_CREDIT_MODELS
+  const hasKey = (f: KeyField) => !!savedKeys[f.name] || !!typedKeys[f.name]?.trim()
+  const lead =
+    provider === 'cloud'
+      ? `Astra's own coding agent, hosted by Mindify AI on Astra Cloud. Each task goes to Astra Cloud and the answer comes back to the thread; it does not edit the worktree on ${where}. It comes with Astra Member and its free trial.`
+      : `Astra's own coding agent, built in. It works in each mission's worktree on ${where}, reading, editing and running commands as its command policy allows.`
+  const runsOn =
+    provider === 'auto'
+      ? (() => {
+          const key = ASTRA_AGENT_KEYS.find(hasKey)
+          if (key) return `Runs on your ${key.label}`
+          return credit.balance
+            ? `Runs on Astra credit · ${formatCredit(credit.balance.balanceMicros)} left`
+            : null
+        })()
+      : provider === 'credit' && credit.balance
+        ? `${formatCredit(credit.balance.balanceMicros)} of Astra credit left`
+        : null
+  const setProvider = (next: AstraAgentProvider) =>
+    // A model rarely fits another provider: start again from its default.
+    onChange({ ...adapter, provider: next, model: next === provider ? adapter.model : null })
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <p className="m-0 text-ink-muted">{lead}</p>
+        {runsOn ? (
+          <Spec as="p" className="m-0">
+            {runsOn}
+          </Spec>
+        ) : null}
+        {member || (provider !== 'credit' && provider !== 'cloud' && provider !== 'auto') ? null : (
+          <Link to="/settings" className={inlineLinkClass}>
+            {provider === 'cloud'
+              ? 'Start the free trial in Settings →'
+              : 'Astra Member adds credit every month. See Settings →'}
+          </Link>
+        )}
+      </div>
+      <Field label="Provider">
+        {(id) => (
+          <Select
+            id={id}
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as AstraAgentProvider)}
+          >
+            {providers.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {provider === 'auto' || provider === 'anthropic' || provider === 'credit' ? (
+        <div className="flex flex-col gap-1.5">
+          <Field label="Model">
+            {(id) => (
+              <Select
+                id={id}
+                value={adapter.model ?? ''}
+                onChange={(e) => onChange({ ...adapter, model: e.target.value || null })}
+              >
+                <option value="">Auto · Jev picks per step</option>
+                {claudeModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {adapter.model ? null : (
+            <Spec as="p" className="m-0">
+              {member
+                ? 'Jev picks the Claude model for each step, and when to compact the context'
+                : 'Jev routing comes with Astra Member. Until then the default model runs'}
+            </Spec>
+          )}
+        </div>
+      ) : provider === 'openai' ? (
+        <Field label="Model">
+          {(id) => (
+            <TextInput
+              id={id}
+              mono
+              placeholder={MODEL_HINT.openai}
+              value={adapter.model ?? ''}
+              onChange={(e) => onChange({ ...adapter, model: e.target.value.trim() ? e.target.value : null })}
+            />
+          )}
+        </Field>
+      ) : null}
+      {keys.length === 0 ? null : keyHere ? (
+        keys.map((f) => (
+          <KeyInput
+            key={f.name}
+            field={provider === 'auto' ? f : { ...f, placeholder: f.placeholder.replace('Optional · ', '') }}
+            value={typedKeys[f.name] ?? ''}
+            saved={!!savedKeys[f.name]}
+            onChange={(v) => onKey(f.name, v)}
+          />
+        ))
+      ) : (
+        <Spec as="p" className="m-0">
+          {provider === 'auto' ? 'To use your own key, set ' : 'Set '}
+          {keys.map((f) => agentSecretEnvVar(f.name)).join(' or ')} on {remote}, then restart it. The key
+          never leaves that machine.
+        </Spec>
+      )}
+    </>
+  )
 }
 
 /** Where an agent sits in the list to add from: Astra Agent, then the rest as they come. */

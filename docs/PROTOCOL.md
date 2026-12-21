@@ -34,8 +34,9 @@ Value types:
   `{type:"langgraph", endpoint, graph}` |
   `{type:"viorant", endpoint}` (your own agent hosted on Viorant: each turn is `POST {endpoint}/run` with
   `{"task"}`; the run key stays on the runner node as secret `viorant_run_key`) |
-  `{type:"astraAgent"}` (Astra Agent on Astra Cloud: the runner sends each task to its relay, which holds the agent's
-  address and run key; see "Astra Agent on Astra Cloud") |
+  `{type:"astraAgent", provider: auto|anthropic|openai|credit|cloud, model: string|null}` (Astra Agent, built
+  into every runner node: see "Astra Agent". No key or address is part of it. A row written before the provider
+  choice, `{type:"astraAgent"}`, reads as `provider: auto, model: null`) |
   `{type:"command", command, args: string[]}` |
   `{type:"builtin", provider: auto|cloud|local, model: string|null}` |
   An agent row written by an earlier version with `{type:"opencode", model}` (Astra Code, now removed) is read
@@ -243,6 +244,31 @@ free trial included, on the same terms as Astra Agent.
 - **Limits.** One person may ask 20 times a minute. `ASTRA_DECISIONS_DAILY` caps the decisions all people
   together ask for in a UTC day. Decisions are not counted against Astra credit. Prompts and answers pass through
   and are never logged or stored.
+
+### Astra Agent's model router and context manager
+
+The same decision model, key, gate and limits (each question counts as one decision) answer two more questions
+for Astra Agent. As with topologies, the relay writes the questions; a caller sends only the fields below, and
+any other field is `400 badRequest`.
+
+| Request                                                                              | Response                                                                                                                                     |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/agent/model` (bearer session, `{task}`)                                    | `200 {model, confidence, decidedBy}`: `model` is `claude-haiku-5-5`, `claude-sonnet-5-5` or `claude-opus-5-5`; `confidence` in whole percent |
+| `POST /v1/agent/compact` (bearer session, `{task, contextPercent, lastStep, steps}`) | `200 {compact, p, decidedBy}`: `p` is the yes in whole percent, and `compact` is `p >= 50`                                                   |
+
+Errors are those of `POST /v1/decisions`. `task` is at most 16 KiB, `lastStep` (an activity line such as
+`edit src/x.rs`, or `null`) at most 600 bytes, and `contextPercent` 0 to 100.
+
+- **Model.** On Claude (the person's Anthropic key, or credit) with `model: null`, the runner asks before every
+  turn, with that turn's prompt, and runs the step on the answer: Haiku for a mechanical step, Sonnet for ordinary
+  work, Opus for hard reasoning. The step's log starts with `using <what pays> · <model> · Jev <confidence>%`.
+  With no answer (not a member, not offered here, an error) the default model runs, and nothing is shown.
+- **Compaction.** Before each model call after the first, the runner estimates the conversation at three bytes
+  to a token, against a 200,000-token window. Below 50% it never compacts; at 85% or more it always does. In
+  between it asks `POST /v1/agent/compact`, at most once for every ten points the context grows, and compacts on
+  a yes. Compacting asks the model for a summary of the work so far (no tool runs) and replaces the conversation
+  with the task and that summary; the step's log gets `compact context <before>% → <after>%`. Without a relay,
+  the runner compacts at the hard limit only, and so does Astra local.
 
 ## Skills
 
@@ -586,6 +612,28 @@ predate the name and are kept: `tier: pro` means any membership, the trial inclu
   plan; people connect it on the Connect screen like any other agent. Astra Agent comes with the plan, as its own
   check at the relay (see "Astra Agent on Astra Cloud"), not by a client connecting it.
 
+## Astra Agent
+
+Astra Agent (`{type:"astraAgent", provider, model}`) is Astra's own coding agent, built into every runner node.
+On every provider but `cloud` it runs `astra-llm`'s tool loop in the mission agent's worktree, under its command
+policy, like any local agent. `provider` says what it runs on:
+
+- `auto` (the default): the person's own Anthropic key on the runner node, else their own OpenAI key, else
+  their Astra credit, else Astra Cloud. A key always wins over credit.
+- `anthropic`, `openai`: that key only (`anthropic_api_key`, `openai_api_key`: the desktop app's keychain, or
+  `ASTRA_SECRET_ANTHROPIC_API_KEY` / `ASTRA_SECRET_OPENAI_API_KEY`, or the vendor's own `ANTHROPIC_API_KEY` /
+  `OPENAI_API_KEY` on the node). Keys go to the vendor's fixed address only, with redirects off.
+- `credit`: the signed-in person's Astra credit, through the relay's Claude gateway (below). The runner trades
+  the session for a gateway token (`POST /v1/llm/token`) before every turn, and the agent's requests carry only
+  that token.
+- `cloud`: the hosted agent on Astra Cloud (below). It works off the machine, so it does not edit the worktree.
+
+A chosen provider that can't run says what is missing and never falls back to another. `model` is used with the
+providers it fits (a `claude-…` model with Anthropic and credit, any other with OpenAI); `null` is each
+provider's default, and on Claude it lets Jev choose ("Astra Agent's model router and context manager", above).
+`connectAgent` and `testAgent` check the chosen provider without running anything: a key must be accepted by
+its vendor (`GET /v1/models`), credit needs a gateway token, and `cloud` asks `GET /v1/agent`.
+
 ## Credit and the Claude gateway (relay HTTP API)
 
 Astra credit is Claude usage that Astra pays for. Every Astra account gets US$5 once. Each membership adds an
@@ -594,8 +642,8 @@ Max US$90 (`ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_PRO_MONTHLY_USD`, `A
 Moving up a level within a month raises that month's allowance to the new level's; the no-card trial adds none.
 The relay holds one provider key, Astra's own (`ASTRA_ANTHROPIC_API_KEY`), and pays Anthropic with it; a person's
 own keys stay on their runner node and never come here. Amounts are micro-USD (a millionth of a US dollar).
-Without the key the feature is off. Astra Agent on Astra Cloud is not paid from credit: it comes with the
-membership ("Astra Agent on Astra Cloud" below).
+Without the key the feature is off. Astra Agent on credit (`provider: auto` with no key, or `credit`) is paid
+from it; Astra Agent on Astra Cloud is not: it comes with the membership ("Astra Agent on Astra Cloud" below).
 
 | Request                                                             | Response                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -666,8 +714,8 @@ Stripe lets everyone signed in use it.
 | `GET /v1/agent` (bearer session)                | `200 {enabled: true}`: this person may run Astra Agent here. Starts no run. `401 {error: "unauthorized"}`; `403 {error: "proRequired"}`; `503 {error: "notConfigured"}`                                                                                                                                                                                                                     |
 | `POST /v1/agent/run` (bearer session, `{task}`) | The agent's reply, as it came (`POST {address}/run` with `{"task"}` and the relay's key). `400 {error: "badRequest"}` (no task, or over 256 KiB); `401`, `403`, `503` as above; `429 {error: "rateLimited" \| "tooMany" \| "dailyLimit"}`; `502 {error: "upstream", status, detail}` (the agent's error, the key masked) or `{error: "unreachable"}`; `504 {error: "timeout"}` (15 minutes) |
 
-- **Who sends.** The runner node, for an agent whose adapter is `{type:"astraAgent"}`, with the session of the
-  person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `final_output`,
+- **Who sends.** The runner node, for Astra Agent on `provider: cloud` (or on `auto` where there is no key and no
+  credit), with the session of the person signed in on it. It reads the reply like a Viorant one: `outputs` (a string, or its `final_output`,
   `output`, `result`, `response`, `text`, `message` or `content`), else those fields of the body, else the body.
 - **Run events.** A reply that is a run's event stream (two or more JSON objects, each with a string `kind`,
   with whitespace or nothing between them) is read as events: the last non-blank `final_output` is the message

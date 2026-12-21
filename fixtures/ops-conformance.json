@@ -1009,7 +1009,7 @@
       ]
     },
     {
-      "name": "astraAgent adapter: Astra Agent on Astra Cloud carries no address or key; the node connects it",
+      "name": "astraAgent adapter: Astra Agent carries its provider and model, never a key or an address; the node connects it",
       "initial": [],
       "ops": [
         {
@@ -1024,9 +1024,11 @@
               "name": "Astra Agent",
               "vendor": "MINDIFY AI",
               "category": "harness",
-              "transport": "Built in · on Astra Cloud",
+              "transport": "Built in · your key or Astra credit",
               "adapter": {
-                "type": "astraAgent"
+                "type": "astraAgent",
+                "provider": "auto",
+                "model": null
               },
               "runsOn": "local",
               "nodeId": null,
@@ -1057,7 +1059,9 @@
           "id": "a-astra-agent",
           "fields": {
             "adapter": {
-              "type": "astraAgent"
+              "type": "astraAgent",
+              "provider": "auto",
+              "model": null
             },
             "status": "connected",
             "nodeId": "n-desk"

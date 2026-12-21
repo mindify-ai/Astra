@@ -16,6 +16,7 @@ pub mod astra_agent;
 pub mod builtin;
 pub mod command;
 pub mod langgraph;
+pub mod tool_loop;
 pub mod viorant;
 
 /// Events from a running agent.
@@ -90,7 +91,8 @@ pub struct AgentContext {
     /// The workspace's MCP servers for this session, values filled in (see `crate::mcp`). Only adapters whose
     /// agents take MCP servers (ACP) use them.
     pub mcp_servers: Vec<crate::mcp::McpLaunch>,
-    /// The relay this node is signed in to, which runs Astra Agent on Astra Cloud. `None`: not offered here.
+    /// The relay this node is signed in to: Astra credit and the hosted agent for Astra Agent. `None`: not
+    /// signed in.
     pub llm_gateway: Option<Arc<dyn LlmGateway>>,
 }
 
@@ -129,7 +131,9 @@ pub fn resolve(adapter: Adapter) -> Adapter {
         return Adapter::Acp { command, args };
     }
     match adapter {
-        Adapter::Viorant { ref endpoint } if viorant::astra_hosted(endpoint) => Adapter::AstraAgent,
+        Adapter::Viorant { ref endpoint } if viorant::astra_hosted(endpoint) => {
+            Adapter::astra_agent()
+        }
         other => other,
     }
 }
@@ -160,7 +164,11 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
             endpoint: endpoint.clone(),
             hosts: viorant::ViorantHosts::Viorant,
         }),
-        Adapter::AstraAgent => Box::new(astra_agent::AstraAgentAdapter),
+        Adapter::AstraAgent { provider, model } => Box::new(astra_agent::AstraAgentAdapter {
+            config: astra_agent::AstraAgentConfig::from_env(),
+            provider: *provider,
+            model: model.clone(),
+        }),
         Adapter::Builtin { provider, model } => Box::new(builtin::BuiltinAdapter {
             policy: *provider,
             model: model.clone(),

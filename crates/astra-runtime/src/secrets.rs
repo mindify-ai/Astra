@@ -5,8 +5,10 @@ use std::sync::Mutex;
 
 /// Well-known secret names.
 pub mod names {
-    /// Anthropic API key used by the built-in agent.
+    /// A person's own Anthropic API key, for Astra Agent and the built-in local agent.
     pub const ANTHROPIC_API_KEY: &str = "anthropic_api_key";
+    /// A person's own OpenAI API key, for Astra Agent.
+    pub const OPENAI_API_KEY: &str = "openai_api_key";
     /// Bearer run key for Viorant-hosted agents (`ASTRA_SECRET_VIORANT_RUN_KEY` as a fallback).
     pub const VIORANT_RUN_KEY: &str = "viorant_run_key";
 }
@@ -50,8 +52,8 @@ impl SecretStore for MemorySecrets {
     }
 }
 
-/// Falls back from a primary store to environment variables (`ASTRA_SECRET_<KEY>` or, for the Anthropic
-/// key, `ANTHROPIC_API_KEY`).
+/// Falls back from a primary store to environment variables (`ASTRA_SECRET_<KEY>` or, for the Anthropic and
+/// OpenAI keys, the vendor's own `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`).
 pub struct WithEnvFallback<S>(pub S);
 
 impl<S: SecretStore> SecretStore for WithEnvFallback<S> {
@@ -61,9 +63,12 @@ impl<S: SecretStore> SecretStore for WithEnvFallback<S> {
             std::env::var(env)
                 .ok()
                 .or_else(|| {
-                    (key == names::ANTHROPIC_API_KEY)
-                        .then(|| std::env::var("ANTHROPIC_API_KEY").ok())
-                        .flatten()
+                    let vendor = match key {
+                        names::ANTHROPIC_API_KEY => "ANTHROPIC_API_KEY",
+                        names::OPENAI_API_KEY => "OPENAI_API_KEY",
+                        _ => return None,
+                    };
+                    std::env::var(vendor).ok()
                 })
                 .filter(|v| !v.is_empty())
         })

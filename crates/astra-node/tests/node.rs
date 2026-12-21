@@ -190,8 +190,8 @@ async fn connect_astra_agent(
         name: "Astra Agent".into(),
         vendor: "MINDIFY AI".into(),
         category: AgentCategory::Harness,
-        transport: "Built in · on Astra Cloud".into(),
-        adapter: Some(Adapter::AstraAgent),
+        transport: "Built in · your key or Astra credit".into(),
+        adapter: Some(Adapter::astra_agent()),
         runs_on: RunsOn::Local,
         node_id: None,
         command_policy: CommandPolicy::AskMe,
@@ -267,18 +267,18 @@ async fn astra_agent_runs_on_the_session_the_node_is_given() {
     assert_eq!(status, AgentStatus::NotConnected);
     assert_eq!(
         error.as_deref(),
-        Some("Sign in to Astra to use Astra Agent. It comes with Astra Member and its free trial.")
+        Some(astra_runtime::gateway::AGENT_NO_BACKEND)
     );
 }
 
 #[tokio::test]
-async fn a_node_without_a_relay_does_not_run_astra_agent() {
+async fn a_node_without_a_relay_or_a_key_asks_for_one() {
     let relay = wiremock::MockServer::start().await;
     let (status, error) = connect_astra_agent(&relay, |_| {}).await;
     assert_eq!(status, AgentStatus::NotConnected);
     assert_eq!(
         error.as_deref(),
-        Some("Sign in to Astra to use Astra Agent. It comes with Astra Member and its free trial.")
+        Some(astra_runtime::gateway::AGENT_NO_BACKEND)
     );
     assert!(
         relay

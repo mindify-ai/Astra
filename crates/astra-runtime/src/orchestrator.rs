@@ -84,9 +84,11 @@ pub struct OrchestratorConfig {
     /// Which endpoints the Viorant agent check may call. Tests that swap in a Viorant adapter for a mock
     /// server set this too.
     pub viorant_hosts: adapters::viorant::ViorantHosts,
-    /// The relay's Astra Agent (see `crate::gateway`). `None`: this node is not signed in to one, so Astra Agent
-    /// does not run here.
+    /// The relay this node is signed in to (see `crate::gateway`): Astra credit and the hosted agent for Astra
+    /// Agent. `None`: not signed in, so Astra Agent runs only on a key saved on this node.
     pub llm_gateway: Option<Arc<dyn LlmGateway>>,
+    /// Where Astra Agent's connection check reaches each vendor (a mock server in tests).
+    pub astra_agent: adapters::astra_agent::AstraAgentConfig,
 }
 
 impl OrchestratorConfig {
@@ -100,6 +102,7 @@ impl OrchestratorConfig {
             side_timeout: SIDE_TIMEOUT,
             viorant_hosts: adapters::viorant::ViorantHosts::Viorant,
             llm_gateway: None,
+            astra_agent: adapters::astra_agent::AstraAgentConfig::from_env(),
         }
     }
 }
@@ -1229,11 +1232,19 @@ impl Orchestrator {
                     }
                 }
             }
-            // Astra Agent runs on the relay: ask it, without starting a run.
-            Some(Adapter::AstraAgent) => match self.inner.config.llm_gateway.as_deref() {
-                Some(gateway) => gateway.agent_check().await,
-                None => Err(crate::gateway::AGENT_SIGN_IN.to_string()),
-            },
+            // Astra Agent: a key on this node that its vendor accepts, else Astra credit, else the hosted agent.
+            // Nothing runs and nothing is spent.
+            Some(Adapter::AstraAgent { provider, .. }) => self
+                .inner
+                .config
+                .astra_agent
+                .check(
+                    *provider,
+                    self.inner.config.secrets.as_ref(),
+                    self.inner.config.llm_gateway.as_deref(),
+                )
+                .await
+                .map(|_| ()),
             Some(Adapter::Builtin { provider, model }) => {
                 let b = adapters::builtin::BuiltinAdapter {
                     policy: *provider,

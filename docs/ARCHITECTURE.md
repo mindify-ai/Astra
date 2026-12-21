@@ -35,7 +35,7 @@ It works remotely or fully locally, with or without internet.
  Desktop (Tauri)  /  astrad  =  RUNNER NODE
    store + sync + agent runtime + git worktrees + OS keychain
    ├─ ACP agents (Claude Code, Codex, Gemini CLI, …) over stdio JSON-RPC
-   ├─ Astra Agent: each task to the relay, which runs the hosted agent with Astra's own key
+   ├─ Astra Agent (built in): your Anthropic or OpenAI key, or Astra credit through the relay
    ├─ LangGraph (HTTP runs/stream) · Viorant (HTTP /run) · custom command · MCP tools
    └─ Astra local: Claude when online ⇄ Ollama / LM Studio / llama.cpp when offline
 ```
@@ -256,13 +256,19 @@ turns it into a runner node, with no change to the protocol: a rented machine is
     permission requests become Astra approvals, and its file and terminal calls are confined to the agent's
     worktree.
   - **LangGraph** over HTTP.
-  - **Astra Agent** (`a-astra-agent`, `{type:"astraAgent"}`, "Built in · on Astra Cloud"): Mindify AI hosts it, and
+  - **Astra Agent** (`a-astra-agent`, `{type:"astraAgent", provider, model}`, "Built in · your key or Astra
+    credit"), the default agent: `astra-llm`'s tool loop in the worktree (`adapters/astra_agent.rs`, sharing
+    `adapters/tool_loop.rs` with Astra local), on the provider its setup chooses. On `auto`: the person's
+    Anthropic key, else their OpenAI key, else their Astra credit through the relay's Claude gateway (the session
+    holds only a gateway token), else the hosted agent. On Claude with no model chosen, the relay's decision model
+    (Jev) picks the model for each step and, between the loop's thresholds, when to compact
+    (`astra-llm/src/context.rs`). The hosted agent: Mindify AI hosts it, and
     the relay holds both its address (fixed in `crates/astra-server/src/agent.rs`) and Astra's own Viorant run key
     (`ASTRA_VIORANT_RUN_KEY`). Neither is in the agent entity, a client or a runner node. Each turn the runner sends
     `{"task"}` to `POST /v1/agent/run` on the relay it is signed in to, with its session; the relay checks that the
-    person is an Astra Member (the free trial included) and passes the agent's reply back
-    (`adapters/astra_agent.rs`). The reply is the run's event stream: its final output becomes the message and its
-    tool calls the message's log. The agent check asks `GET /v1/agent` and starts no run.
+    person is an Astra Member (the free trial included) and passes the agent's reply back. The reply is the run's
+    event stream: its final output becomes the message and its tool calls the message's log. The agent check asks
+    `GET /v1/agent` and starts no run.
     A workspace made before this still holds the earlier built-in row, a Viorant adapter at Astra's own agent.
     No runner node has a key for that address, so the runner runs such a row as Astra Agent (`resolve` in
     `adapters/mod.rs`), and the Connect screen shows it as Astra Agent and saves it that way when it is connected again.

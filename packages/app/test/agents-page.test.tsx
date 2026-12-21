@@ -29,7 +29,7 @@ describe('the Agents page', () => {
     expect(add.getByRole('button', { name: 'Cursor CLI' })).toBeTruthy()
     const first = add.getAllByRole('listitem')[0] as HTMLElement
     expect(within(first).getByText('Astra Agent')).toBeTruthy()
-    expect(within(first).getByText('Recommended')).toBeTruthy()
+    expect(within(first).getByText('Default')).toBeTruthy()
     // It needs no key, so it is the one picked to set up.
     expect(screen.getByRole('complementary', { name: 'Set up Astra Agent' })).toBeTruthy()
   })

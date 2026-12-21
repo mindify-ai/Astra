@@ -195,9 +195,11 @@
       "name": "Astra Agent",
       "vendor": "MINDIFY AI",
       "category": "harness",
-      "transport": "Built in · on Astra Cloud",
+      "transport": "Built in · your key or Astra credit",
       "adapter": {
-        "type": "astraAgent"
+        "type": "astraAgent",
+        "provider": "auto",
+        "model": null
       },
       "runsOn": "local",
       "nodeId": null,

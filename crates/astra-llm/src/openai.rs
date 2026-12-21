@@ -1,4 +1,5 @@
-//! OpenAI-compatible chat-completions provider for local model servers.
+//! OpenAI-compatible chat-completions provider: local model servers (no key), and OpenAI itself with a person's
+//! own API key ([`OpenAiCompatProvider::openai`]).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -16,6 +17,11 @@ pub const LOCAL_CANDIDATES: &[(&str, &str)] = &[
     ("lmstudio", "http://127.0.0.1:1234/v1"),
     ("llamacpp", "http://127.0.0.1:8080/v1"),
 ];
+
+/// OpenAI's API base URL, including `/v1`.
+pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+/// The model used with an OpenAI key when none is chosen.
+pub const OPENAI_DEFAULT_MODEL: &str = "gpt-5";
 
 /// A detected local server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,14 +80,25 @@ pub async fn detect_local_servers() -> Vec<LocalServer> {
     detect_servers(&c, Duration::from_millis(400)).await
 }
 
-/// Provider for an OpenAI-compatible server.
-#[derive(Debug, Clone)]
+/// Provider for an OpenAI-compatible server. The API key is never logged (`Debug` redacts it).
+#[derive(Clone)]
 pub struct OpenAiCompatProvider {
     pub base_url: String,
     pub model: String,
     pub kind: String,
     pub api_key: Option<String>,
     http: reqwest::Client,
+}
+
+impl std::fmt::Debug for OpenAiCompatProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiCompatProvider")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("kind", &self.kind)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 impl OpenAiCompatProvider {
@@ -98,6 +115,25 @@ impl OpenAiCompatProvider {
             api_key: None,
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(5))
+                .build()?,
+        })
+    }
+
+    /// OpenAI at `base_url` (normally [`OPENAI_BASE_URL`]) with a person's own `api_key`, sent as a bearer token
+    /// to that address only: redirects are not followed.
+    pub fn openai(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Result<Self> {
+        Ok(OpenAiCompatProvider {
+            base_url: base_url.into(),
+            model: model.into(),
+            kind: "openai".into(),
+            api_key: Some(api_key.into()),
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()?,
         })
     }
@@ -194,10 +230,13 @@ impl Provider for OpenAiCompatProvider {
         let resp = r.send().await?;
         if !resp.status().is_success() {
             let status = resp.status().as_u16();
-            return Err(LlmError::Api {
-                status,
-                message: resp.text().await.unwrap_or_default(),
-            });
+            let text = resp.text().await.unwrap_or_default();
+            // OpenAI's errors are `{"error": {"message"}}`; local servers send anything.
+            let message = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
+                .unwrap_or(text);
+            return Err(LlmError::Api { status, message });
         }
         let mut stream = resp.bytes_stream();
         let mut parser = SseParser::new();

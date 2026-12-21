@@ -456,3 +456,189 @@ async fn router_cloud_policy_requires_key() {
         Err(LlmError::NoProvider(_))
     ));
 }
+
+/// Claude on Astra credit: the relay's gateway under `/v1/llm/anthropic`, the gateway token where the key goes,
+/// and only request fields the gateway meters (no `fallbacks`, no beta flag it would drop anyway).
+#[tokio::test]
+async fn astra_credit_requests_fit_the_gateway() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/llm/anthropic/v1/messages"))
+        .and(header("x-api-key", "gateway-token"))
+        .respond_with(Sequence {
+            bodies: vec![text_turn("On credit")],
+            n: AtomicUsize::new(0),
+        })
+        .mount(&server)
+        .await;
+    let cfg = AnthropicConfig::astra_credit(&format!("{}/", server.uri()), "gateway-token");
+    assert!(!format!("{cfg:?}").contains("gateway-token"));
+    let provider: Arc<dyn Provider> = Arc::new(AnthropicProvider::new(cfg).expect("provider"));
+    let dir = tempfile::tempdir().expect("tmp");
+    let tools = Toolset::new(
+        Workspace::new(dir.path()).expect("ws"),
+        Arc::new(DenyAllCommands),
+    );
+    let mut a = AgentLoop::new(provider, tools, astra_llm::agent::DEFAULT_SYSTEM).expect("loop");
+    let (tx, _rx) = mpsc::unbounded_channel();
+    assert_eq!(
+        a.run("hi", &tx).await.expect("run"),
+        LoopOutcome::Done {
+            text: "On credit".into()
+        }
+    );
+    let requests = server.received_requests().await.unwrap_or_default();
+    assert!(requests[0].headers.get("anthropic-beta").is_none());
+    let body: Value = serde_json::from_slice(&requests[0].body).expect("json");
+    assert!(body.get("fallbacks").is_none());
+    assert_eq!(body["max_tokens"], astra_llm::anthropic::CREDIT_MAX_TOKENS);
+    assert_eq!(body["model"], astra_llm::anthropic::CREDIT_DEFAULT_MODEL);
+    // The fields the gateway accepts (`ALLOWED_FIELDS` in astra-server's llm.rs), and no tool with a `type`.
+    let allowed = [
+        "model",
+        "messages",
+        "system",
+        "max_tokens",
+        "stream",
+        "tools",
+        "tool_choice",
+        "thinking",
+        "metadata",
+        "stop_sequences",
+        "temperature",
+        "top_p",
+        "top_k",
+        "output_config",
+        "cache_control",
+        "service_tier",
+        "inference_geo",
+    ];
+    for key in body.as_object().expect("object").keys() {
+        assert!(allowed.contains(&key.as_str()), "{key}");
+    }
+    assert!(
+        body["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .all(|t| t.get("type").is_none())
+    );
+}
+
+/// OpenAI with a person's own key: a bearer token, OpenAI's error message, and a `Debug` that hides the key.
+#[tokio::test]
+async fn openai_with_a_key() {
+    let server = MockServer::start().await;
+    let chunk = |d: Value| format!("data: {}\n\n", json!({"choices":[d]}));
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(header("authorization", "Bearer sk-test"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(
+                    [
+                        chunk(json!({"delta":{"content":"Hi"},"finish_reason":"stop"})),
+                        "data: [DONE]\n\n".to_string(),
+                    ]
+                    .concat(),
+                ),
+        )
+        .mount(&server)
+        .await;
+    let base = format!("{}/v1", server.uri());
+    let p = OpenAiCompatProvider::openai(base.clone(), "sk-test", OPENAI_DEFAULT_MODEL).expect("p");
+    assert!(!format!("{p:?}").contains("sk-test"));
+    assert_eq!(p.name(), format!("openai:{OPENAI_DEFAULT_MODEL}"));
+    let dir = tempfile::tempdir().expect("tmp");
+    let tools = Toolset::new(
+        Workspace::new(dir.path()).expect("ws"),
+        Arc::new(DenyAllCommands),
+    );
+    let mut a = AgentLoop::new(Arc::new(p), tools, astra_llm::agent::DEFAULT_SYSTEM).expect("loop");
+    let (tx, _rx) = mpsc::unbounded_channel();
+    assert_eq!(
+        a.run("hi", &tx).await.expect("run"),
+        LoopOutcome::Done { text: "Hi".into() }
+    );
+
+    let refused = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(
+            json!({"error": {"message": "Incorrect API key provided", "type": "invalid_request_error"}}),
+        ))
+        .mount(&refused)
+        .await;
+    let p = OpenAiCompatProvider::openai(format!("{}/v1", refused.uri()), "sk-bad", "gpt-x")
+        .expect("p");
+    let tools = Toolset::new(
+        Workspace::new(dir.path()).expect("ws"),
+        Arc::new(DenyAllCommands),
+    );
+    let mut a = AgentLoop::new(Arc::new(p), tools, astra_llm::agent::DEFAULT_SYSTEM).expect("loop");
+    match a.run("hi", &tx).await {
+        Err(LlmError::Api { status, message }) => {
+            assert_eq!(status, 401);
+            assert_eq!(message, "Incorrect API key provided");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Past the hard threshold the loop compacts before its next model call: it asks for a summary (without running
+/// any tool), and the conversation becomes one message with the task and that summary.
+#[tokio::test]
+async fn a_full_context_is_compacted_into_a_summary() {
+    let server = mock(vec![
+        tool_turn(
+            "tu_1",
+            "write_file",
+            &[r#"{"path":"a.txt","#, r#""content":"hello"}"#],
+            "tool_use",
+        ),
+        text_turn("Summary: wrote a.txt; next, finish."),
+        text_turn("Finished"),
+    ])
+    .await;
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut a = agent(&server, dir.path(), Arc::new(AllowAllCommands));
+    // A window so small that the system prompt and tools alone fill it: always past the hard limit.
+    a.context_window = 100;
+    a.set_context_policy(Arc::new(Thresholds::default()));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let out = a.run("Write a.txt", &tx).await.expect("run");
+    assert_eq!(
+        out,
+        LoopOutcome::Done {
+            text: "Finished".into()
+        }
+    );
+    let mut compacted = false;
+    while let Ok(e) = rx.try_recv() {
+        if let LoopEvent::Compacted { before, .. } = e {
+            assert_eq!(before, 100);
+            compacted = true;
+        }
+    }
+    assert!(compacted);
+    let bodies = bodies(&server).await;
+    assert_eq!(bodies.len(), 3);
+    // The summary request: the whole conversation, the request at the end of the last user message.
+    let ask = bodies[1]["messages"].as_array().expect("messages");
+    let last = ask.last().expect("last")["content"].to_string();
+    assert!(
+        last.contains("tool_result") && last.contains("Write a summary"),
+        "{last}"
+    );
+    // After it: one message, the task and the summary.
+    let after = bodies[2]["messages"].as_array().expect("messages");
+    assert_eq!(after.len(), 1);
+    let text = after[0]["content"][0]["text"].as_str().expect("text");
+    assert!(text.starts_with("Write a.txt"));
+    assert!(text.contains("Summary: wrote a.txt; next, finish."));
+    assert_eq!(a.history().len(), 2);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).expect("file"),
+        "hello"
+    );
+}

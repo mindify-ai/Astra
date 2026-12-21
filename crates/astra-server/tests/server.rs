@@ -4065,3 +4065,106 @@ async fn topology_decisions_are_capped_and_for_members() {
     );
     let _ = s.shutdown.send(true);
 }
+
+// ------------------------------------------------------------------- Astra Agent: model routing and compaction
+
+/// Astra Agent's router asks the decision model which Claude model fits a step, and whether to compact, on the
+/// relay's key and with the relay's own questions; the runner sends only the step and how full its context is.
+#[tokio::test]
+async fn astra_agents_model_and_compaction_are_decided_on_the_relays_key() {
+    use wiremock::matchers::{body_partial_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let typesafe = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .and(header("authorization", format!("Bearer {TYPESAFE_KEY}").as_str()))
+        .and(body_partial_json(json!({
+            "state": {"task": "Rename the config flag"},
+            "questions": {"model": {"type": "choice"}}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "jev-1.14.0",
+            "answers": {"model": {"type": "choice", "choice": "claude-haiku-5-5", "confidence": 0.88}}
+        })))
+        .expect(1)
+        .mount(&typesafe)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .and(body_partial_json(json!({
+            "state": {"context_used_percent": 64},
+            "questions": {"compact": {"type": "noul"}}
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "answers": {"compact": {"type": "noul", "noul": 0.81}}
+        })))
+        .expect(1)
+        .mount(&typesafe)
+        .await;
+    let s = start(decide_config(&typesafe.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let session = mark["token"].as_str().expect("token");
+    let http = reqwest::Client::new();
+    let post = |at: &str, token: Option<&str>, body: Value| {
+        let mut req = http.post(format!("{}{at}", s.http)).json(&body);
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        async move {
+            let r = req.send().await.expect("send");
+            (
+                r.status().as_u16(),
+                r.json::<Value>().await.unwrap_or(Value::Null),
+            )
+        }
+    };
+
+    assert_eq!(
+        post("/v1/agent/model", None, json!({"task": "x"})).await.0,
+        401
+    );
+    assert_eq!(
+        post(
+            "/v1/agent/model",
+            Some(session),
+            json!({"task": "Rename the config flag"})
+        )
+        .await,
+        (
+            200,
+            json!({"model": "claude-haiku-5-5", "confidence": 88, "decidedBy": "jev-1.14.0"})
+        )
+    );
+    // Only the step: a caller cannot add a question or choose the model that answers.
+    assert_eq!(
+        post(
+            "/v1/agent/model",
+            Some(session),
+            json!({"task": "x", "questions": {}})
+        )
+        .await,
+        (400, json!({"error": "badRequest"}))
+    );
+    assert_eq!(
+        post(
+            "/v1/agent/compact",
+            Some(session),
+            json!({"task": "Ship it", "contextPercent": 64, "lastStep": "edit src/a.rs", "steps": 12})
+        )
+        .await,
+        (
+            200,
+            json!({"compact": true, "p": 81, "decidedBy": "jev-1.14.0"})
+        )
+    );
+    assert_eq!(
+        post(
+            "/v1/agent/compact",
+            Some(session),
+            json!({"task": "Ship it", "contextPercent": 101, "lastStep": null, "steps": 0})
+        )
+        .await
+        .0,
+        400
+    );
+}
