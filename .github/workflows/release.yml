@@ -100,6 +100,8 @@ jobs:
       # Without the PostHog project key the app is built to send no usage data at all, and PostHog shows no
       # pageviews or events. Say so on the run instead of shipping a silent build.
       - name: Check usage data is configured
+        # bash on every OS: the Windows runner's default shell is PowerShell, which can't parse this script.
+        shell: bash
         env:
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
         run: |
