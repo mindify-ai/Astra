@@ -242,7 +242,8 @@ pub async fn repos(token: &str) -> Result<Vec<Repo>, &'static str> {
     Ok(out)
 }
 
-/// A pull request, without credentials or API-only fields.
+/// A pull request, without credentials or API-only fields. Desktop only, like the git panel (`git.rs`) that uses it.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRequest {
@@ -255,6 +256,7 @@ pub struct PullRequest {
     pub mergeable: String,
     pub local_head: bool,
 }
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn parse_pull_request(status: u16, v: &Value) -> Result<PullRequest, &'static str> {
     if status == 401 {
         return Err("signedOut");
@@ -292,6 +294,7 @@ pub fn parse_pull_request(status: u16, v: &Value) -> Result<PullRequest, &'stati
         local_head,
     })
 }
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn parse_pull_requests(status: u16, v: &Value) -> Result<Vec<PullRequest>, &'static str> {
     if status == 401 {
         return Err("signedOut");
@@ -305,6 +308,7 @@ pub fn parse_pull_requests(status: u16, v: &Value) -> Result<Vec<PullRequest>, &
         .map(|pr| parse_pull_request(200, pr))
         .collect()
 }
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub async fn pull_requests(token: &str, full_name: &str) -> Result<Vec<PullRequest>, &'static str> {
     if !valid_full_name(full_name) {
         return Err("server");
@@ -336,6 +340,7 @@ pub async fn pull_requests(token: &str, full_name: &str) -> Result<Vec<PullReque
     }
     Ok(out)
 }
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub async fn create_pull_request(
     token: &str,
     full_name: &str,
