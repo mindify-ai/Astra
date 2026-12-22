@@ -975,19 +975,28 @@ pub fn is_loopback(redirect: &str) -> bool {
     })
 }
 
+/// Where the native phone apps get their sign-in back: a private-use URI scheme named after the app (RFC 8252,
+/// section 7.1). Any app can claim a scheme, so the one-time code in it is worthless without the PKCE verifier.
+pub const APP_CALLBACK: &str = "ai.mindify.astra:/signin";
+
+/// An address that belongs to an Astra app on the person's own device: the desktop app's loopback listener, or
+/// the phone apps' callback. Compared whole, so nothing else in that scheme passes.
+pub fn is_app_redirect(redirect: &str) -> bool {
+    redirect == APP_CALLBACK || is_loopback(redirect)
+}
+
 /// Where the relay may send a browser back to: the web app's origins (`ASTRA_ALLOWED_ORIGINS`; any origin in dev
-/// auth mode when that is unset), or a loopback address, where the desktop app listens for its sign-in to finish
-/// (RFC 8252). Anything else is refused: an open redirect would hand someone else's code to an attacker's page.
+/// auth mode when that is unset), or an Astra app on the person's device ([`is_app_redirect`], RFC 8252). Anything else is refused: an open redirect would hand someone else's code to an attacker's page.
 pub fn redirect_allowed(config: &crate::ServerConfig, redirect: &str) -> bool {
+    if is_app_redirect(redirect) {
+        return true;
+    }
     let Ok(u) = url::Url::parse(redirect) else {
         return false;
     };
     if !matches!(u.scheme(), "http" | "https") || !u.username().is_empty() || u.password().is_some()
     {
         return false;
-    }
-    if is_loopback(redirect) {
-        return true;
     }
     let origin = u.origin().ascii_serialization();
     match &config.allowed_origins {
@@ -1390,6 +1399,10 @@ mod tests {
         assert!(!redirect_allowed(&c, "https://127.0.0.1/"));
         assert!(!redirect_allowed(&c, "javascript:alert(1)"));
         assert!(!redirect_allowed(&c, "tauri://localhost/"));
+        assert!(redirect_allowed(&c, APP_CALLBACK));
+        assert!(!redirect_allowed(&c, "ai.mindify.astra:/signin/other"));
+        assert!(!redirect_allowed(&c, "ai.mindify.astra://evil/signin"));
+        assert!(!redirect_allowed(&c, "ai.mindify.astra.evil:/signin"));
         c.allowed_origins = None;
         assert!(!redirect_allowed(&c, "https://app.example.com/"));
         assert!(redirect_allowed(&c, "http://127.0.0.1:1/callback"));

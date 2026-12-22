@@ -1,0 +1,6 @@
+# Written by build-core.sh
+Core/AstraCoreFFI.xcframework/
+Core/Sources/AstraCore/AstraCore.swift
+build/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/

@@ -407,7 +407,7 @@ access token is used once to read the profile and then discarded.
 | `POST /v1/auth/redirect/exchange` `{code, verifier}`                     | `200 {session}`; `400 {error: "invalidCode"}` (unknown, used, expired, or the wrong verifier)                                                                                                                    |
 | `POST /v1/auth/dev-token` `{name}` (only with `ASTRA_DEV_AUTH=1`)        | `200 {session}`                                                                                                                                                                                                  |
 | `POST /v1/auth/clerk/exchange` `{token}` (a Clerk session token)         | `200 {session}`; `503 {error: "notConfigured"}`; `401 {error: "invalidToken"}`; `502 {error: "providerError"}` (Clerk's keys or Backend API unreachable)                                                         |
-| `GET /v1/auth/clerk/begin?redirect&challenge` (the desktop app opens it) | `303` to the web app (`ASTRA_WEB_URL`, else the first allowed origin) with `astraHandoff=<redirect>&astraChallenge=<challenge>`; `400`/`503` page when the link or the server isn't set up                       |
+| `GET /v1/auth/clerk/begin?redirect&challenge` (the apps open it)         | `303` to the web app (`ASTRA_WEB_URL`, else the first allowed origin) with `astraHandoff=<redirect>&astraChallenge=<challenge>`; `400`/`503` page when the link or the server isn't set up                       |
 | `POST /v1/auth/clerk/handoff` `{token, redirect, challenge}`             | `200 {url}` (`redirect` with a one-time `astraCode`); `400 {error: "badRedirect" \| "badChallenge"}`; and the exchange's errors                                                                                  |
 | `GET /v1/me` (bearer token)                                              | `200 {person, workspaceId}`; `401 {error: "unauthorized"}`                                                                                                                                                       |
 
@@ -416,9 +416,9 @@ access token is used once to read the profile and then discarded.
   relay logs them as errors. A device code the provider doesn't recognise polls as `expired`.
 - **Redirect flow.** The app makes a PKCE pair (RFC 7636, `S256`: `challenge` = base64url(SHA-256(`verifier`)))
   and calls `start` with the address to come back to. `redirect` must be on an `ASTRA_ALLOWED_ORIGINS` origin (any
-  origin in dev auth mode when that is unset) or a loopback `http://127.0.0.1|localhost|[::1]:<port>` (the desktop
-  app, RFC 8252). The relay signs a `state` (HS256 with the JWT secret, audience `astra-oauth-state`, 10 minutes)
-  holding `redirect`, `challenge` and the callback URL, and returns GitHub's authorize URL. GitHub sends the
+  origin in dev auth mode when that is unset), a loopback `http://127.0.0.1|localhost|[::1]:<port>` (the desktop
+  app, RFC 8252) or exactly `ai.mindify.astra:/signin` (the native phone apps, see "Phone sign-in"). The relay
+  signs a `state` (HS256 with the JWT secret, audience `astra-oauth-state`, 10 minutes) holding `redirect`, `challenge` and the callback URL, and returns GitHub's authorize URL. GitHub sends the
   browser to `<ASTRA_PUBLIC_URL or the request's host>/v1/auth/redirect/callback`; the relay trades GitHub's code
   with the client secret, signs the person in as the device flow does, and sends the browser to `redirect` with a
   one-time `astraCode` (two minutes, in memory, one attempt). The app trades it in with `verifier`. Neither
@@ -436,6 +436,13 @@ access token is used once to read the profile and then discarded.
   `p-gh-<login>` in `ws-gh-<login>`, the same person and workspace GitHub sign-in gives them. Everyone else is
   `p-ck-<clerk user id>` in `ws-ck-<clerk user id>`; without the secret key the name comes from optional `name` /
   `username` claims (Clerk → Sessions → Customize session token), else "Astra member". No email is stored.
+- **Phone sign-in.** The native iOS and Android apps open `clerk/begin` the way the desktop app does (next item), with
+  `redirect=ai.mindify.astra:/signin`: a private-use URI scheme (RFC 8252, 7.1), compared whole. On iOS the system's
+  sign-in browser gives the callback only to the app that asked. On Android another app could claim the scheme and
+  receive the code, but without the PKCE verifier, which never leaves the app, the code is worthless. An app that
+  starts a sign-in of its own is what the web page's question ("Continue only if you just chose to sign in from
+  the app") is for, as with loopback. On a server that doesn't know this callback yet, the apps offer the GitHub
+  device flow.
 - **Desktop sign-in with an Astra account.** The desktop app makes a PKCE pair, listens on loopback, and opens
   `clerk/begin` in the system browser (its only opener permission besides `https://github.com/*`). The relay sends
   the browser to the web app, which signs in with Clerk, asks the person to confirm, and calls `clerk/handoff`;

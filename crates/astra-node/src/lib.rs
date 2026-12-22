@@ -355,6 +355,14 @@ impl Node {
         let _ = self.inner.events.send(NodeEvent::Presence(self.presence()));
     }
 
+    /// Connects to the relay (or peer) again now instead of waiting out the backoff, e.g. when a phone app comes
+    /// back to the foreground. No-op when nothing is configured.
+    pub fn reconnect(&self) {
+        if let Some(h) = lock(&self.inner.sync).as_ref() {
+            h.reconnect();
+        }
+    }
+
     fn set_connectivity(&self, next: Connectivity) {
         let changed = {
             let mut c = lock(&self.inner.connectivity);

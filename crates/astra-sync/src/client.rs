@@ -248,6 +248,7 @@ impl SyncConfig {
 enum Control {
     LocalChange,
     Presence(Vec<Presence>),
+    Reconnect,
     Shutdown,
 }
 
@@ -266,6 +267,11 @@ impl SyncHandle {
     pub fn set_presence(&self, presence: Vec<Presence>) {
         let _ = self.tx.send(Control::Presence(presence));
     }
+    /// Connect again now, dropping the current connection and any wait between attempts. For a device that slept:
+    /// its socket may be dead without either end having said so.
+    pub fn reconnect(&self) {
+        let _ = self.tx.send(Control::Reconnect);
+    }
     /// Stop the client.
     pub fn shutdown(&self) {
         let _ = self.tx.send(Control::Shutdown);
@@ -282,11 +288,20 @@ pub struct SyncClient {
 
 enum SessionEnd {
     Shutdown,
+    /// [`SyncHandle::reconnect`] was called.
+    Reconnect,
     Lost {
         was_live: bool,
     },
     /// The relay syncs only for Astra Members.
     ProRequired,
+}
+
+/// How opening a transport ended.
+enum Attempt {
+    Done(Result<Transport>),
+    Reconnect,
+    Shutdown,
 }
 
 impl SyncClient {
@@ -314,9 +329,13 @@ impl SyncClient {
         let mut backoff = self.config.min_backoff;
         let mut pro_required = false;
         loop {
-            match connector.connect().await {
-                Ok(transport) => match self.session(transport).await {
+            let mut reconnect = false;
+            match self.connect(connector.as_ref()).await {
+                Attempt::Shutdown => return,
+                Attempt::Reconnect => reconnect = true,
+                Attempt::Done(Ok(transport)) => match self.session(transport).await {
                     SessionEnd::Shutdown => return,
+                    SessionEnd::Reconnect => reconnect = true,
                     SessionEnd::Lost { was_live } => {
                         if was_live {
                             backoff = self.config.min_backoff;
@@ -324,10 +343,16 @@ impl SyncClient {
                     }
                     SessionEnd::ProRequired => pro_required = true,
                 },
-                Err(e) => tracing::warn!(error = %e, "sync connect failed; retrying"),
+                Attempt::Done(Err(e)) => {
+                    tracing::warn!(error = %e, "sync connect failed; retrying");
+                }
             }
             self.core.on_disconnected();
             self.host.connectivity(false);
+            if reconnect {
+                backoff = self.config.min_backoff;
+                continue;
+            }
             if std::mem::take(&mut pro_required) {
                 self.host.pro_required();
                 // Nothing to hurry for: it changes when the person subscribes.
@@ -337,15 +362,38 @@ impl SyncClient {
             tokio::pin!(sleep);
             loop {
                 tokio::select! {
-                    _ = &mut sleep => break,
+                    _ = &mut sleep => {
+                        backoff = (backoff * 2).min(self.config.max_backoff);
+                        break;
+                    }
                     ctl = self.rx.recv() => match ctl {
                         None | Some(Control::Shutdown) => return,
                         Some(Control::Presence(p)) => { self.core.on_presence(p); }
                         Some(Control::LocalChange) => {}
+                        Some(Control::Reconnect) => {
+                            backoff = self.config.min_backoff;
+                            break;
+                        }
                     }
                 }
             }
-            backoff = (backoff * 2).min(self.config.max_backoff);
+        }
+    }
+
+    /// Opens a transport, still answering the handle: an attempt over a dead network can hang for minutes.
+    async fn connect(&mut self, connector: &dyn Connector) -> Attempt {
+        let connecting = connector.connect();
+        tokio::pin!(connecting);
+        loop {
+            tokio::select! {
+                result = &mut connecting => return Attempt::Done(result),
+                ctl = self.rx.recv() => match ctl {
+                    None | Some(Control::Shutdown) => return Attempt::Shutdown,
+                    Some(Control::Reconnect) => return Attempt::Reconnect,
+                    Some(Control::Presence(p)) => { self.core.on_presence(p); }
+                    Some(Control::LocalChange) => {}
+                }
+            }
         }
     }
 
@@ -383,6 +431,7 @@ impl SyncClient {
                         let _ = t.sink.close().await;
                         return SessionEnd::Shutdown;
                     }
+                    Some(Control::Reconnect) => return SessionEnd::Reconnect,
                     Some(Control::LocalChange) => self.core.on_local_change(self.host.as_ref()),
                     Some(Control::Presence(p)) => Ok(self.core.on_presence(p)),
                 },

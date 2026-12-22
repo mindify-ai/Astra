@@ -89,10 +89,10 @@ export interface Auth {
   memberSignIn?(opts?: RedirectOptions): Promise<Session>
 }
 
-/** An Astra account (Clerk) session token for an Astra session, and the desktop handoff, through the relay. */
+/** An Astra account (Clerk) session token for an Astra session, and the handoff to an app, through the relay. */
 export interface MemberExchange {
   memberExchange(token: string): Promise<Session>
-  /** A one-time code for the desktop app at `redirect` (loopback); resolves with the address to go to. */
+  /** A one-time code for the desktop or phone app at `redirect`; resolves with the address to go to. */
   memberHandoff(token: string, redirect: string, challenge: string): Promise<string>
 }
 
@@ -110,6 +110,17 @@ export function isLoopbackRedirect(redirect: string): boolean {
     return false
   }
 }
+
+/** Where the native phone apps get their sign-in back (`APP_CALLBACK` in crates/astra-server/src/auth.rs). */
+export const PHONE_APP_CALLBACK = 'ai.mindify.astra:/signin'
+
+/** True for the phone apps' callback, with or without a sign-in's result. */
+export const isPhoneAppRedirect = (redirect: string): boolean =>
+  redirect === PHONE_APP_CALLBACK || redirect.startsWith(`${PHONE_APP_CALLBACK}?`)
+
+/** An address that belongs to an Astra app on this person's own device; the browser hands a sign-in to no other. */
+export const isAppRedirect = (redirect: string): boolean =>
+  isPhoneAppRedirect(redirect) || isLoopbackRedirect(redirect)
 
 /**
  * How the browser gets to the provider and back. `prepare` picks the address the relay returns to; `wait` is
@@ -275,9 +286,9 @@ export class RelayAuth implements Auth, MemberExchange {
   }
 
   async memberHandoff(token: string, redirect: string, challenge: string): Promise<string> {
-    if (!isLoopbackRedirect(redirect)) throw new AuthError('badRedirect')
+    if (!isAppRedirect(redirect)) throw new AuthError('badRedirect')
     const { url } = await this.post<{ url: string }>('/v1/auth/clerk/handoff', { token, redirect, challenge })
-    if (!isLoopbackRedirect(url)) throw new AuthError('badRedirect')
+    if (!isAppRedirect(url)) throw new AuthError('badRedirect')
     return url
   }
 

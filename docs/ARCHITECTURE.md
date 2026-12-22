@@ -203,30 +203,34 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 
 ## Repository
 
-| Path                    | What                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `packages/tokens`       | `tokens.json` (Mindify AI Frontier) → CSS variables, Tailwind v4 theme, TS constants. Self-hosted fonts.      |
-| `packages/ui`           | Design-system primitives: buttons, status, avatars, log well, diff view, window controls, phone chrome.       |
-| `packages/client`       | Protocol types, HLC/ULID, per-field LWW reducer, and the `AstraClient` implementations (Mock, Tauri, Remote). |
-| `packages/app`          | Routes and screens: every artboard, desktop and phone. Depends only on `AstraClient`.                         |
-| `packages/thermal`      | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
-| `apps/web`              | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
-| `apps/desktop`          | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`.                                    |
-| `crates/astra-protocol` | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
-| `crates/astra-store`    | SQLite (WAL) op log and projections.                                                                          |
-| `crates/astra-sync`     | Transport-agnostic sync engine: client state machine and server hub.                                          |
-| `crates/astra-llm`      | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
-| `crates/astra-biosim`   | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
-| `crates/astra-latex`    | Finds the TeX engines on the machine and compiles LaTeX for the code editor, with shell escape off.           |
-| `crates/astra-kernel`   | Finds the Jupyter kernels of the machine and the project, and runs one per open notebook for the code editor. |
-| `crates/astra-runtime`  | Agent supervisor, adapters, worktrees, the topology decision and its five engines, approvals and policies.    |
-| `crates/astra-node`     | Embeddable node used by the Tauri shell and `astrad`.                                                         |
-| `crates/astrad`         | Headless runner and LAN host.                                                                                 |
-| `crates/astra-remote`   | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`); ports.   |
-| `crates/astra-gpu`      | Cloud GPU machines to rent as runner nodes: Lambda and Glows.AI (desktop app).                                |
-| `crates/astra-server`   | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
-| `crates/astra-thermal`  | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
-| `fixtures/`             | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
+| Path                       | What                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `packages/tokens`          | `tokens.json` (Mindify AI Frontier) → CSS variables, Tailwind v4 theme, TS constants. Self-hosted fonts.      |
+| `packages/ui`              | Design-system primitives: buttons, status, avatars, log well, diff view, window controls, phone chrome.       |
+| `packages/client`          | Protocol types, HLC/ULID, per-field LWW reducer, and the `AstraClient` implementations (Mock, Tauri, Remote). |
+| `packages/app`             | Routes and screens: every artboard, desktop and phone. Depends only on `AstraClient`.                         |
+| `packages/thermal`         | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
+| `apps/web`                 | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
+| `apps/desktop`             | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`.                                    |
+| `apps/ios`                 | Native iOS app (SwiftUI), a preview beside the Tauri one: sign-in, sync, live missions.                       |
+| `apps/android`             | Native Android app (Jetpack Compose), the same slice.                                                         |
+| `crates/astra-mobile`      | What the native apps link: sign-in, a workspace open in process, views; bound to Swift and Kotlin (UniFFI).   |
+| `crates/astra-client-core` | What a client shows, from `State`; the React app's rules in Rust (`fixtures/missions-conformance.json`).      |
+| `crates/astra-protocol`    | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
+| `crates/astra-store`       | SQLite (WAL) op log and projections.                                                                          |
+| `crates/astra-sync`        | Transport-agnostic sync engine: client state machine and server hub.                                          |
+| `crates/astra-llm`         | Model providers (Anthropic Messages API, OpenAI-compatible local servers) and the tool loop.                  |
+| `crates/astra-biosim`      | Reaction-network simulator (rate equations and Gillespie) behind the `simulate` tool and `astrad simulate`.   |
+| `crates/astra-latex`       | Finds the TeX engines on the machine and compiles LaTeX for the code editor, with shell escape off.           |
+| `crates/astra-kernel`      | Finds the Jupyter kernels of the machine and the project, and runs one per open notebook for the code editor. |
+| `crates/astra-runtime`     | Agent supervisor, adapters, worktrees, the topology decision and its five engines, approvals and policies.    |
+| `crates/astra-node`        | Embeddable node used by the Tauri shell and `astrad`.                                                         |
+| `crates/astrad`            | Headless runner and LAN host.                                                                                 |
+| `crates/astra-remote`      | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`); ports.   |
+| `crates/astra-gpu`         | Cloud GPU machines to rent as runner nodes: Lambda and Glows.AI (desktop app).                                |
+| `crates/astra-server`      | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
+| `crates/astra-thermal`     | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
+| `fixtures/`                | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
 
 ## Data and sync
 

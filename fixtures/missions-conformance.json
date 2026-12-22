@@ -1,0 +1,385 @@
+{
+  "note": "The Missions screen: which list each mission is in, in what order, and the line under its title. Each entity is its base with the case's fields over it. Run by crates/astra-client-core and packages/app.",
+  "base": {
+    "repository": {
+      "kind": "repository",
+      "id": "r-gateway",
+      "name": "mindify-ai/gateway",
+      "source": "github",
+      "defaultBranch": "main",
+      "path": null,
+      "remoteUrl": "https://github.com/mindify-ai/gateway"
+    },
+    "mission": {
+      "kind": "mission",
+      "id": "m-014",
+      "number": 1,
+      "title": "",
+      "shortName": "",
+      "goal": "",
+      "mode": "split",
+      "repoId": "r-gateway",
+      "baseBranch": "main",
+      "branch": "astra/rate-limit",
+      "status": "draft",
+      "approvalPolicy": "owner",
+      "ownerId": "p-mark",
+      "nodeId": "n-mark-desktop",
+      "stats": null,
+      "createdAt": "2026-11-21T09:12:00Z",
+      "archivedAt": null,
+      "topology": null,
+      "decision": null,
+      "spec": null,
+      "workMode": "build"
+    },
+    "missionAgent": {
+      "kind": "missionAgent",
+      "id": "ma-014-planner",
+      "missionId": "m-014",
+      "agentId": "a-claude-code",
+      "role": "planner",
+      "enabled": true,
+      "status": "idle",
+      "statusDetail": null,
+      "steeredBy": null,
+      "task": null,
+      "startedAt": null,
+      "branch": null,
+      "latest": [],
+      "agentTypeId": null,
+      "workMode": "build"
+    },
+    "result": {
+      "kind": "result",
+      "id": "res-015-a",
+      "missionId": "m-015",
+      "label": "A",
+      "missionAgentId": "ma-015-builder-a",
+      "branch": "astra/pricing-cache-a",
+      "stats": {
+        "files": 2,
+        "additions": 38,
+        "deletions": 6
+      },
+      "checks": "passed",
+      "reviewerPick": true,
+      "diff": []
+    }
+  },
+  "cases": [
+    {
+      "name": "each status has its line, tone and list",
+      "missions": [
+        {
+          "id": "m-1",
+          "number": 1,
+          "status": "draft",
+          "title": "Mission 1"
+        },
+        {
+          "id": "m-2",
+          "number": 2,
+          "status": "working",
+          "title": "Mission 2"
+        },
+        {
+          "id": "m-3",
+          "number": 3,
+          "status": "needsYou",
+          "title": "Mission 3"
+        },
+        {
+          "id": "m-4",
+          "number": 4,
+          "status": "done",
+          "title": "Mission 4"
+        },
+        {
+          "id": "m-5",
+          "number": 5,
+          "status": "merged",
+          "title": "Mission 5"
+        }
+      ],
+      "agents": [],
+      "results": [],
+      "active": [
+        {
+          "id": "m-3",
+          "number": "003",
+          "line": "needsYou",
+          "tone": "needsYou",
+          "words": "Needs you"
+        },
+        {
+          "id": "m-2",
+          "number": "002",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        },
+        {
+          "id": "m-1",
+          "number": "001",
+          "line": "draft",
+          "tone": "idle",
+          "words": "Draft"
+        }
+      ],
+      "done": [
+        {
+          "id": "m-5",
+          "number": "005",
+          "line": "merged",
+          "tone": "success",
+          "words": "Merged"
+        },
+        {
+          "id": "m-4",
+          "number": "004",
+          "line": "done",
+          "tone": "idle",
+          "words": "Done"
+        }
+      ],
+      "archived": []
+    },
+    {
+      "name": "the first asking agent in pipeline order is named, and its mission comes first",
+      "missions": [
+        {
+          "id": "m-1",
+          "number": 1,
+          "status": "working",
+          "title": "Mission 1"
+        },
+        {
+          "id": "m-2",
+          "number": 2,
+          "status": "working",
+          "title": "Mission 2"
+        },
+        {
+          "id": "m-1204",
+          "number": 1204,
+          "status": "working",
+          "title": "Mission 1204"
+        }
+      ],
+      "agents": [
+        {
+          "id": "a-1",
+          "missionId": "m-1",
+          "role": "writer",
+          "status": "needsYou"
+        },
+        {
+          "id": "a-2",
+          "missionId": "m-1",
+          "role": "tester",
+          "status": "needsYou"
+        },
+        {
+          "id": "a-3",
+          "missionId": "m-1",
+          "role": "planner",
+          "status": "idle"
+        },
+        {
+          "id": "a-4",
+          "missionId": "m-2",
+          "role": "builder",
+          "status": "working"
+        }
+      ],
+      "results": [],
+      "active": [
+        {
+          "id": "m-1",
+          "number": "001",
+          "line": "testerNeedsYou",
+          "tone": "needsYou",
+          "words": "Tester needs you"
+        },
+        {
+          "id": "m-1204",
+          "number": "1204",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        },
+        {
+          "id": "m-2",
+          "number": "002",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        }
+      ],
+      "done": [],
+      "archived": []
+    },
+    {
+      "name": "a disabled agent does not ask, and nobody asks in a merged mission",
+      "missions": [
+        {
+          "id": "m-1",
+          "number": 1,
+          "status": "working",
+          "title": "Mission 1"
+        },
+        {
+          "id": "m-2",
+          "number": 2,
+          "status": "merged",
+          "title": "Mission 2"
+        }
+      ],
+      "agents": [
+        {
+          "id": "a-1",
+          "missionId": "m-1",
+          "role": "builder",
+          "status": "needsYou",
+          "enabled": false
+        },
+        {
+          "id": "a-2",
+          "missionId": "m-2",
+          "role": "reviewer",
+          "status": "needsYou"
+        }
+      ],
+      "results": [],
+      "active": [
+        {
+          "id": "m-1",
+          "number": "001",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        }
+      ],
+      "done": [
+        {
+          "id": "m-2",
+          "number": "002",
+          "line": "merged",
+          "tone": "success",
+          "words": "Merged"
+        }
+      ],
+      "archived": []
+    },
+    {
+      "name": "a mission that needs you with results asks for a pick, unless an agent asks first",
+      "missions": [
+        {
+          "id": "m-1",
+          "number": 1,
+          "status": "needsYou",
+          "title": "Mission 1"
+        },
+        {
+          "id": "m-2",
+          "number": 2,
+          "status": "needsYou",
+          "title": "Mission 2"
+        },
+        {
+          "id": "m-3",
+          "number": 3,
+          "status": "working",
+          "title": "Mission 3"
+        }
+      ],
+      "agents": [
+        {
+          "id": "a-1",
+          "missionId": "m-2",
+          "role": "reviewer",
+          "status": "needsYou"
+        }
+      ],
+      "results": [
+        {
+          "id": "r-1",
+          "missionId": "m-1"
+        },
+        {
+          "id": "r-2",
+          "missionId": "m-2"
+        },
+        {
+          "id": "r-3",
+          "missionId": "m-3"
+        }
+      ],
+      "active": [
+        {
+          "id": "m-2",
+          "number": "002",
+          "line": "reviewerNeedsYou",
+          "tone": "needsYou",
+          "words": "Reviewer needs you"
+        },
+        {
+          "id": "m-1",
+          "number": "001",
+          "line": "pickResult",
+          "tone": "needsYou",
+          "words": "Pick a result"
+        },
+        {
+          "id": "m-3",
+          "number": "003",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        }
+      ],
+      "done": [],
+      "archived": []
+    },
+    {
+      "name": "archived missions keep to their own list, newest number first",
+      "missions": [
+        {
+          "id": "m-1",
+          "number": 1,
+          "status": "working",
+          "title": "Mission 1",
+          "archivedAt": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "m-2",
+          "number": 2,
+          "status": "merged",
+          "title": "Mission 2",
+          "archivedAt": "2026-12-02T00:00:00Z"
+        }
+      ],
+      "agents": [],
+      "results": [],
+      "active": [],
+      "done": [],
+      "archived": [
+        {
+          "id": "m-2",
+          "number": "002",
+          "line": "merged",
+          "tone": "success",
+          "words": "Merged"
+        },
+        {
+          "id": "m-1",
+          "number": "001",
+          "line": "working",
+          "tone": "working",
+          "words": "Working"
+        }
+      ]
+    }
+  ]
+}
