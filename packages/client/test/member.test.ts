@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { AuthError, isLoopbackRedirect, type RedirectDriver, RelayAuth, type Session } from '../src/auth'
+import {
+  AuthError,
+  isAppRedirect,
+  isLoopbackRedirect,
+  isPhoneAppRedirect,
+  PHONE_APP_CALLBACK,
+  type RedirectDriver,
+  RelayAuth,
+  type Session,
+} from '../src/auth'
 
 const session: Session = {
   token: 't',
@@ -64,6 +73,21 @@ describe('Astra accounts (Clerk) through the relay', () => {
     expect(isLoopbackRedirect('http://localhost:1/x')).toBe(true)
     expect(isLoopbackRedirect('http://user@127.0.0.1:1/')).toBe(false)
     expect(isLoopbackRedirect('https://127.0.0.1/')).toBe(false)
+  })
+
+  it('hands off to the phone apps at their one callback', async () => {
+    const auth = new RelayAuth('https://sync.example.com', fakeRelay().fetchImpl)
+    expect(await auth.memberHandoff('clerk-ok', PHONE_APP_CALLBACK, 'c'.repeat(43))).toBe(
+      `${PHONE_APP_CALLBACK}?astraCode=one-time`,
+    )
+    expect(isPhoneAppRedirect('http://127.0.0.1:1/')).toBe(false)
+    for (const other of [
+      'ai.mindify.astra:/signin/other',
+      'ai.mindify.astra://evil/signin',
+      'ai.mindify.astra.evil:/signin',
+      'javascript:alert(1)',
+    ])
+      expect(isAppRedirect(other)).toBe(false)
   })
 
   it('desktop: opens the relay begin page, and trades the code the browser sends back', async () => {

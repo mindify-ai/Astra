@@ -27,6 +27,8 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `packages/app`                                  | Routes (`src/router.tsx`), screens, phone screens, context                                                    | Talks only to `AstraClient`, never to a transport                 |
 | `apps/web`                                      | SaaS entry, service worker, `scripts/screenshots.mjs`                                                         | Demo workspace when `VITE_ASTRA_RELAY_URL` is unset               |
 | `apps/desktop`                                  | Tauri 2 app (desktop + iOS + Android); `src-tauri` embeds `astra-node`                                        | `src-tauri` is **outside** the Cargo workspace (needs webkit2gtk) |
+| `apps/ios` · `apps/android`                     | Native phone apps (preview): SwiftUI and Compose; sign-in, sync, live missions                                | Xcode or the Android SDK; CI builds both and drives them          |
+| `crates/astra-mobile` · `astra-client-core`     | UniFFI facade for the native apps; the rules behind what a client shows                                       | Rules mirror `packages/app`: `fixtures/missions-conformance.json` |
 | `crates/astra-protocol`                         | Rust protocol, reducer, HLC; `export-ts` bin                                                                  | Mirrors `packages/client/src/types.ts`                            |
 | `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                                |                                                                   |
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                                           |                                                                   |
@@ -165,6 +167,13 @@ and `fixtures/decision-conformance.json` together. Engines are in the orchestrat
 `run_loop`, `run_swarm`) and mirrored in `MockClient`; `crates/astra-runtime/tests/topology.rs` and
 `packages/client/test/decision.test.ts` cover them. A new topology also needs a layout and its hand-offs in
 `packages/app/src/screens/mapLayout.ts`, a glyph in `shared/topology.tsx`, and a line in PROTOCOL.md.
+
+**Native phone apps.** The apps draw; `crates/astra-mobile` signs in, syncs and answers with views shaped like
+screens, and never hands `State` or ops over. A rule about what to show goes in `crates/astra-client-core`, with a
+case in the shared fixture that the React app runs too; the words stay in each app's `Words` file. Colours and type
+come from the generated `Tokens.swift` / `Tokens.kt` (`pnpm tokens`). Errors and new types are part of the
+bindings, so change `Words.swift` and `Words.kt` together. Test the crate against a real relay
+(`crates/astra-mobile/tests`), and the apps with `LiveMissionsTest(s)`.
 
 **New agent adapter.** Implement the runtime's adapter trait in `crates/astra-runtime/src/adapters/`. Map
 permission requests to approvals, confine file and terminal access to the worktree, and emit log lines as

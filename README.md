@@ -175,6 +175,27 @@ pnpm --filter @astra/desktop ios:init
 pnpm --filter @astra/desktop android:init
 ```
 
+**Native apps (preview).** `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose) are fully native apps over the
+same Rust core. So far they sign in, sync and show your missions live. They install beside the Tauri app, as
+`ai.mindify.astra.preview`.
+
+```bash
+apps/ios/build-core.sh && open apps/ios/Astra.xcodeproj    # Xcode 26 or later
+```
+
+```bash
+cd apps/android && ./gradlew installDebug                  # Android SDK, NDK 28.2
+```
+
+To try them without an account, run a relay and a stand-in for your computer. In a debug build choose _Use another
+server_, type the relay's address (from the Android emulator, `http://10.0.2.2:8787`; from a phone, your
+computer's address on the same network) and sign in as a developer with the same name:
+
+```bash
+ASTRA_DEV_AUTH=1 PORT=8787 cargo run -p astra-server
+cargo run -p astra-mobile --example demo_computer -- http://127.0.0.1:8787 Lin
+```
+
 ### CI and releases
 
 Release builds for every platform run in `.github/workflows/release.yml`. Desktop apps from 0.6.0 on update
@@ -209,6 +230,7 @@ its findings and their status are in [docs/SECURITY-REVIEW.md](docs/SECURITY-REV
 | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `apps/web`                                  | Web SaaS (Vite, offline app shell)                                                          |
 | `apps/desktop`                              | Tauri 2 app: desktop, iOS and Android                                                       |
+| `apps/ios` · `apps/android`                 | Native phone apps (preview): SwiftUI and Jetpack Compose over `crates/astra-mobile`         |
 | `packages/tokens` · `ui` · `client` · `app` | Design tokens, UI primitives, sync client, screens                                          |
 | `packages/thermal`                          | The fluid and heat solver as WebAssembly, for the Thermal design screen                     |
 | `crates/*`                                  | Rust core: protocol, store, sync, runtime, LLM providers, node, `astrad`, `astra-server`    |

@@ -1,0 +1,355 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A57A00000000000000000101 /* AstraCore in Frameworks */ = {isa = PBXBuildFile; productRef = A57A00000000000000000102 /* AstraCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A57A00000000000000000201 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A57A00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A57A00000000000000000010;
+			remoteInfo = Astra;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A57A00000000000000000301 /* Astra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Astra.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A57A00000000000000000302 /* AstraUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AstraUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A57A00000000000000000303 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A57A00000000000000000401 /* Astra */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Astra; sourceTree = "<group>"; };
+		A57A00000000000000000402 /* AstraUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = AstraUITests; sourceTree = "<group>"; };
+		A57A00000000000000000403 /* Tokens (generated) */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "Tokens (generated)"; path = ../../packages/tokens/src/generated/native/ios; sourceTree = "<group>"; };
+		A57A00000000000000000404 /* Fonts */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Fonts; path = ../../packages/tokens/native/font; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A57A00000000000000000501 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A57A00000000000000000101 /* AstraCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A57A00000000000000000502 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A57A00000000000000000601 = {
+			isa = PBXGroup;
+			children = (
+				A57A00000000000000000401 /* Astra */,
+				A57A00000000000000000402 /* AstraUITests */,
+				A57A00000000000000000403 /* Tokens (generated) */,
+				A57A00000000000000000404 /* Fonts */,
+				A57A00000000000000000303 /* Info.plist */,
+				A57A00000000000000000602 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A57A00000000000000000602 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A57A00000000000000000301 /* Astra.app */,
+				A57A00000000000000000302 /* AstraUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A57A00000000000000000010 /* Astra */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A57A00000000000000000901 /* Build configuration list for PBXNativeTarget "Astra" */;
+			buildPhases = (
+				A57A00000000000000000701 /* Sources */,
+				A57A00000000000000000501 /* Frameworks */,
+				A57A00000000000000000711 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A57A00000000000000000401 /* Astra */,
+				A57A00000000000000000403 /* Tokens (generated) */,
+				A57A00000000000000000404 /* Fonts */,
+			);
+			name = Astra;
+			packageProductDependencies = (
+				A57A00000000000000000102 /* AstraCore */,
+			);
+			productName = Astra;
+			productReference = A57A00000000000000000301 /* Astra.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A57A00000000000000000020 /* AstraUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A57A00000000000000000902 /* Build configuration list for PBXNativeTarget "AstraUITests" */;
+			buildPhases = (
+				A57A00000000000000000702 /* Sources */,
+				A57A00000000000000000502 /* Frameworks */,
+				A57A00000000000000000712 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A57A00000000000000000202 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A57A00000000000000000402 /* AstraUITests */,
+			);
+			name = AstraUITests;
+			productName = AstraUITests;
+			productReference = A57A00000000000000000302 /* AstraUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A57A00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					A57A00000000000000000020 = {
+						TestTargetID = A57A00000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = A57A00000000000000000900 /* Build configuration list for PBXProject "Astra" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A57A00000000000000000601;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A57A00000000000000000103 /* XCLocalSwiftPackageReference "Core" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A57A00000000000000000602 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A57A00000000000000000010 /* Astra */,
+				A57A00000000000000000020 /* AstraUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A57A00000000000000000711 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A57A00000000000000000712 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A57A00000000000000000701 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A57A00000000000000000702 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A57A00000000000000000202 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A57A00000000000000000010 /* Astra */;
+			targetProxy = A57A00000000000000000201 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A57A00000000000000000801 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A57A00000000000000000802 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A57A00000000000000000811 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Astra;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.7.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.mindify.astra.preview;
+				PRODUCT_MODULE_NAME = AstraPhone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		A57A00000000000000000812 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Astra;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.7.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.mindify.astra.preview;
+				PRODUCT_MODULE_NAME = AstraPhone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		A57A00000000000000000821 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.mindify.astra.preview.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Astra;
+			};
+			name = Debug;
+		};
+		A57A00000000000000000822 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.mindify.astra.preview.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Astra;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A57A00000000000000000900 /* Build configuration list for PBXProject "Astra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A57A00000000000000000801 /* Debug */,
+				A57A00000000000000000802 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A57A00000000000000000901 /* Build configuration list for PBXNativeTarget "Astra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A57A00000000000000000811 /* Debug */,
+				A57A00000000000000000812 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A57A00000000000000000902 /* Build configuration list for PBXNativeTarget "AstraUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A57A00000000000000000821 /* Debug */,
+				A57A00000000000000000822 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A57A00000000000000000103 /* XCLocalSwiftPackageReference "Core" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Core;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A57A00000000000000000102 /* AstraCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AstraCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A57A00000000000000000001 /* Project object */;
+}

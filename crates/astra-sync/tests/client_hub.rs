@@ -1,12 +1,14 @@
 //! The async SyncClient against an in-process hub.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use astra_protocol::{Command, EntityKind, HlcClock, Op, OpBody, Person, Presence, State};
 use astra_store::{Origin, Store};
 use astra_sync::{
-    AllowAll, Hub, HubConnector, MemoryOpLog, OpLog, StoreHost, SyncClient, SyncConfig, SyncHost,
+    AllowAll, Connector, Hub, HubConnector, MemoryOpLog, OpLog, StoreHost, SyncClient, SyncConfig,
+    SyncHost, Transport,
 };
 
 struct Recording {
@@ -167,4 +169,68 @@ async fn two_clients_sync_through_hub() {
     let head = log.head("ws").await.expect("head");
     assert_eq!(sb.lock().expect("lock").cursor().expect("cursor"), head);
     assert_eq!(log.head("ws").await.expect("head"), 3);
+}
+
+/// Hangs on the first attempt, as a socket over a network that went away does.
+struct HangsOnce {
+    inner: HubConnector,
+    attempts: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl Connector for HangsOnce {
+    async fn connect(&self) -> astra_sync::Result<Transport> {
+        if self.attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            std::future::pending::<()>().await;
+        }
+        self.inner.connect().await
+    }
+}
+
+#[tokio::test]
+async fn reconnect_drops_a_hung_attempt_and_a_live_session() {
+    let hub = Hub::new(Arc::new(MemoryOpLog::new()), Arc::new(AllowAll));
+    let connector = Arc::new(HangsOnce {
+        inner: HubConnector { hub },
+        attempts: AtomicUsize::new(0),
+    });
+    let host = Arc::new(Connections {
+        inner: StoreHost { store: store() },
+        seen: Mutex::new(vec![]),
+    });
+    let (client, handle) = SyncClient::new(SyncConfig::new("ws", "n-a", None), host.clone());
+    tokio::spawn(client.run(connector.clone()));
+    let attempts = || connector.attempts.load(Ordering::SeqCst);
+    let seen = || host.seen.lock().expect("lock").clone();
+
+    eventually(|| attempts() == 1).await;
+    assert!(seen().is_empty());
+    handle.reconnect();
+    eventually(|| seen() == [false, true]).await;
+    handle.reconnect();
+    eventually(|| seen() == [false, true, false, true]).await;
+    assert_eq!(attempts(), 3);
+}
+
+struct Connections {
+    inner: StoreHost,
+    seen: Mutex<Vec<bool>>,
+}
+
+impl SyncHost for Connections {
+    fn cursor(&self) -> astra_sync::Result<u64> {
+        self.inner.cursor()
+    }
+    fn pending(&self) -> astra_sync::Result<Vec<Op>> {
+        self.inner.pending()
+    }
+    fn apply_remote(&self, ops: Vec<Op>, cursor: u64) -> astra_sync::Result<()> {
+        self.inner.apply_remote(ops, cursor)
+    }
+    fn acked(&self, ids: &[String]) -> astra_sync::Result<()> {
+        self.inner.acked(ids)
+    }
+    fn connectivity(&self, online: bool) {
+        self.seen.lock().expect("lock").push(online);
+    }
 }

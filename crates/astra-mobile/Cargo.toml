@@ -1,0 +1,53 @@
+[package]
+name = "astra-mobile"
+description = "Astra for native iOS and Android apps: sign-in, sync and screen-shaped views, bound to Swift and Kotlin with UniFFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# cdylib: the Android library; staticlib: linked into the iOS app; lib: tests and the bindings generator.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "astra-mobile-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# The command that writes the Swift and Kotlin bindings (apps/ios/build-core.sh, apps/android/build-core.sh).
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+astra-client-core.workspace = true
+astra-node.workspace = true
+astra-protocol.workspace = true
+base64.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ulid.workspace = true
+uniffi.workspace = true
+url.workspace = true
+webpki-root-certs.workspace = true
+
+[dev-dependencies]
+astra-client-core.workspace = true
+astra-server.workspace = true
+tempfile.workspace = true
+
+# Not `workspace = true`: UniFFI's generated scaffolding is `unsafe extern "C"`, which `forbid` cannot make an
+# exception for. Nothing written by hand here is unsafe.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -54,7 +54,6 @@ import { SuggestedSkills } from '../screens/Skills'
 import {
   agentOf,
   agentStatus,
-  archivedMissions,
   canApprove,
   canSteer,
   connectedAgents,
@@ -91,6 +90,7 @@ import { MissionTabs, type MissionView } from '../shell/MissionHeader'
 import { missionLine } from '../shell/Sidebar'
 import { useLinkRenderer } from './links'
 import { BackBar, BrandBar, MobileFrame, MobileTabs } from './MobileShell'
+import { type MissionFilter, missionsIn } from './missionLists'
 import { MobileSheet } from './Sheet'
 
 const rowLink =
@@ -354,8 +354,6 @@ function MobileMissionRow({ mission }: { mission: Mission }) {
   })
 }
 
-type MissionFilter = 'active' | 'done' | 'archived'
-
 /** Every mission in the repository, one tap from its thread, results or summary. */
 export function MobileMissions() {
   const s = useAstraState()
@@ -364,18 +362,7 @@ export function MobileMissions() {
   const ios = mobileVariant === 'ios'
   const render = useLinkRenderer()
   const [filter, setFilter] = useState<MissionFilter>('active')
-  const open = orderedMissions(s, ui.repoId)
-  const finished = (m: Mission) => m.status === 'merged' || m.status === 'done'
-  const lists: Record<MissionFilter, Mission[]> = {
-    active: open
-      .filter((m) => !finished(m))
-      .sort(
-        (a, b) =>
-          Number(missionLine(s, b).tone === 'needsYou') - Number(missionLine(s, a).tone === 'needsYou'),
-      ),
-    done: open.filter(finished),
-    archived: archivedMissions(s, ui.repoId),
-  }
+  const missions = missionsIn(s, filter, ui.repoId)
   const options: { value: MissionFilter; label: string }[] = [
     { value: 'active', label: 'Active' },
     { value: 'done', label: 'Done' },
@@ -410,10 +397,10 @@ export function MobileMissions() {
         <UnderlineTabs options={options} value={filter} onChange={setFilter} />
       )}
       <div className="border-t border-line">
-        {lists[filter].map((m) => (
+        {missions.map((m) => (
           <MobileMissionRow key={m.id} mission={m} />
         ))}
-        {lists[filter].length === 0 ? <p className="m-0 py-6 text-ink-muted">{empty[filter]}</p> : null}
+        {missions.length === 0 ? <p className="m-0 py-6 text-ink-muted">{empty[filter]}</p> : null}
       </div>
     </MobileFrame>
   )

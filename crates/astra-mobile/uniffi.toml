@@ -1,0 +1,8 @@
+[bindings.kotlin]
+package_name = "ai.mindify.astra.core"
+cdylib_name = "astra_mobile"
+
+[bindings.swift]
+module_name = "AstraCore"
+ffi_module_name = "AstraCoreFFI"
+ffi_module_filename = "AstraCoreFFI"

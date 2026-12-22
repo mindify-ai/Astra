@@ -385,11 +385,11 @@ pub struct HandoffRequest {
     pub challenge: String,
 }
 
-/// `POST /v1/auth/clerk/handoff`: the desktop app's sign-in, finished in the browser. The web app, signed in with
-/// Clerk, asks for a one-time code for the desktop app's loopback address; the desktop app trades it in with its
-/// PKCE verifier at `/v1/auth/redirect/exchange`. Only loopback addresses are accepted.
+/// `POST /v1/auth/clerk/handoff`: a desktop or phone app's sign-in, finished in the browser. The web app, signed in
+/// with Clerk, asks for a one-time code for the app's own address; the app trades it in with its PKCE verifier at
+/// `/v1/auth/redirect/exchange`. Only [`crate::auth::is_app_redirect`] addresses are accepted.
 pub async fn handoff(State(state): State<AppState>, Json(req): Json<HandoffRequest>) -> Response {
-    if !crate::auth::is_loopback(&req.redirect) {
+    if !crate::auth::is_app_redirect(&req.redirect) {
         return error(StatusCode::BAD_REQUEST, "badRedirect");
     }
     if !crate::auth::is_pkce_value(&req.challenge, 43) {
@@ -440,7 +440,7 @@ fn page(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-/// `GET /v1/auth/clerk/begin?redirect&challenge`: where the desktop app opens the system browser. Sends it on
+/// `GET /v1/auth/clerk/begin?redirect&challenge`: where the desktop and phone apps open the system browser. Sends it on
 /// to this relay's web app, which signs in with Clerk and finishes through `handoff`. The desktop app only ever
 /// opens this one path, whatever the web app's domain.
 pub async fn begin(
@@ -456,7 +456,7 @@ pub async fn begin(
     let (Some(redirect), Some(challenge)) = (q.redirect, q.challenge) else {
         return page(StatusCode::BAD_REQUEST, "This sign-in link is not valid.");
     };
-    if !crate::auth::is_loopback(&redirect) || !crate::auth::is_pkce_value(&challenge, 43) {
+    if !crate::auth::is_app_redirect(&redirect) || !crate::auth::is_pkce_value(&challenge, 43) {
         return page(StatusCode::BAD_REQUEST, "This sign-in link is not valid.");
     }
     let Some(web) = web_url(&state.config) else {

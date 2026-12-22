@@ -1,0 +1,17 @@
+[package]
+name = "astra-client-core"
+description = "What Astra's native clients show, worked out from the workspace state: no transport, no storage, no words."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+astra-protocol.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

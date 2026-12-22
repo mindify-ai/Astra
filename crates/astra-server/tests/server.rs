@@ -1264,6 +1264,36 @@ async fn clerk_tokens_become_astra_sessions() {
     assert_eq!(status, 200, "{v}");
     let url = url::Url::parse(v["url"].as_str().expect("url")).expect("parse");
     assert_eq!(url.host_str(), Some("127.0.0.1"));
+
+    // The phone apps' callback gets a code the same way, and nothing else in that scheme does.
+    let app = astra_server::auth::APP_CALLBACK;
+    let r = no_follow
+        .get(begin_url(&s.http, app, &challenge))
+        .send()
+        .await
+        .expect("begin");
+    assert_eq!(r.status(), 303);
+    let (status, v) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": app, "challenge": challenge}),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert!(
+        v["url"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("ai.mindify.astra:/signin?astraCode=")),
+        "{v}"
+    );
+    let (status, _) = post(
+        s.http.clone(),
+        "/v1/auth/clerk/handoff",
+        json!({"token": token, "redirect": "ai.mindify.astra:/other", "challenge": challenge}),
+    )
+    .await;
+    assert_eq!(status, 400);
+
     let code = url
         .query_pairs()
         .find(|(k, _)| k == "astraCode")
