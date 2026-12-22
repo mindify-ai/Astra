@@ -8,7 +8,9 @@ val core = layout.buildDirectory.dir("generated/astra-core").get().asFile
 
 android {
     namespace = "ai.mindify.astra"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
