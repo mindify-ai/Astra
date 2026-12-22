@@ -236,6 +236,13 @@ jobs:
             if-no-files-found: error,
           }
       - run: cargo build -p astra-server && cargo build -p astra-mobile --example demo_computer
+      # Before the test, not by it: launching the app on a phone that is still starting can pass XCUITest's one minute.
+      - name: Start the phone
+        timeout-minutes: 15
+        run: |
+          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
+          xcrun simctl bootstatus "$phone" -b
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
       - name: Sign in, follow missions live, sign out
         working-directory: apps/ios
         env:
@@ -245,9 +252,8 @@ jobs:
           ASTRA_DEV_AUTH=1 PORT=8787 nohup ../../target/debug/astra-server > "$RUNNER_TEMP/relay.log" 2>&1 &
           for _ in $(seq 60); do curl -sf http://127.0.0.1:8787/healthz && break; sleep 0.5; done
           nohup ../../target/debug/examples/demo_computer http://127.0.0.1:8787 Lin > "$RUNNER_TEMP/computer.log" 2>&1 &
-          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
           xcodebuild test-without-building -project Astra.xcodeproj -scheme Astra -derivedDataPath build \
-            -destination "id=$phone" -resultBundlePath "$RUNNER_TEMP/result.xcresult" | tail -n 60
+            -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" | tail -n 60
       - name: Keep what the phone saw
         if: always()
         run: |
