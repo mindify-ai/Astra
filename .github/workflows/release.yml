@@ -226,7 +226,13 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
       - name: Build APK
-        env: { NDK_HOME: "${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973" }
+        env:
+          NDK_HOME: "${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973"
+          # Maven Central rate-limits shared runner addresses (429 Too Many Requests). Gradle gives up after 3 tries
+          # in about a second by default; this makes 8 tries, waiting 1 s and then doubling (about 2 minutes in all).
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.repository.max.tentatives=8
+            -Dorg.gradle.internal.repository.initial.backoff=1000
         working-directory: apps/desktop
         run: pnpm tauri android init --ci && pnpm tauri android build --apk --ci
       # Gradle leaves the release APK unsigned, and Android refuses to install that. Sign it with the release
