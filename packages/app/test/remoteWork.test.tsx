@@ -124,7 +124,7 @@ describe('working on a connected host', () => {
     }
     mount({ files: localFiles(), ssh, terminal })
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'TERMINAL' }))
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
     await waitFor(() => expect(opened).toHaveLength(1))
     expect(opened[0]).toMatchObject({ cwd: '/work/gateway', remote: null })
 
@@ -200,7 +200,7 @@ describe('starting a mission while working on a host', () => {
 
     await user.click(screen.getByRole('button', { name: /Start mission/ }))
     await waitFor(() => expect(started(client)).toBeTruthy())
-    await user.click(screen.getByRole('link', { name: 'NEW MISSION' }))
+    await user.click(screen.getByRole('link', { name: 'New mission' }))
     await user.type(await screen.findByRole('textbox', { name: 'Goal' }), 'Second goal')
     await user.click(screen.getByRole('button', { name: /Start mission/ }))
     await waitFor(() =>

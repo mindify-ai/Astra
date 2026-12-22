@@ -1,9 +1,10 @@
 import { newSideThreadId, sendMessage, setWorkMode } from '@astra/client'
 import { buttonClass, CloseIcon, cx, Eyebrow, Select, Spec, Status } from '@astra/ui'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { canSteer, missionAgentName, missionAgents, sideAnswerer } from '../select'
 import { Composer } from './composer'
+import { useFollowEnd } from './followEnd'
 import { agentMentions, sideQuestion, workDirective } from './harness'
 import { MessageItem, sideMessagesOf, sideThreadsOf } from './thread'
 
@@ -93,10 +94,7 @@ export function SideChat({
   const mayAsk = canSteer(s, s.me, missionId)
   const lastFromPerson = messages[messages.length - 1]?.author.type === 'person'
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the newest message
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' })
-  }, [messages.length])
+  useFollowEnd(end, messages.length)
 
   const send = async () => {
     const text = draft.trim()

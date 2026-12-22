@@ -95,6 +95,8 @@ export interface ComposerProps {
   /** Called when someone picks an agent mention (to address that agent). */
   onPickMention?: (mention: Mention) => void
   className?: string
+  /** No border of its own: the box around it carries the border and the focus. */
+  bare?: boolean
 }
 
 /**
@@ -114,6 +116,7 @@ export function Composer({
   repoId,
   onPickMention,
   className,
+  bare = false,
 }: ComposerProps) {
   const listId = useId()
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -241,7 +244,12 @@ export function Composer({
         onClick={track}
         onKeyDown={onKeyDown}
         onBlur={() => setDismissed(tokenKey)}
-        className="box-border min-h-10 w-full resize-none rounded-sm border border-line-strong bg-surface-raised px-3 py-[9px] text-ink leading-5"
+        className={cx(
+          'box-border min-h-10 w-full resize-none text-ink leading-5',
+          bare
+            ? 'border-0 bg-transparent px-4 pt-4 pb-3 focus-visible:shadow-none placeholder:text-ink-muted'
+            : 'rounded-sm border border-line-strong bg-surface-raised px-3 py-[9px]',
+        )}
       />
       {showList ? (
         <div

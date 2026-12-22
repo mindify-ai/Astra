@@ -28,6 +28,7 @@ import { findRobotFiles, type RobotFile } from '../robotics/scan'
 import { allInstances, type Load, useGpu } from '../shared/gpu'
 import { sshStatusOf, useSsh } from '../shared/ssh'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { PageIntro } from '../shell/PageIntro'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
@@ -520,16 +521,14 @@ export function Robotics() {
   const simulator = chosenSim ?? defaultSimulator(file?.format ?? null)
 
   return (
-    <Page header={<AppHeader repoSelect nav={null} />}>
-      <main className="flex min-w-0 max-w-[1200px] grow flex-col gap-10 p-8">
-        <div className="flex max-w-[640px] flex-col gap-2">
-          <Eyebrow>Robotics</Eyebrow>
-          <h1 className="m-0 text-title">Develop, simulate and train robots</h1>
+    <Page header={<AppHeader title="Robotics" />}>
+      <main className="flex min-w-0 max-w-[1200px] grow flex-col gap-10 px-6 py-8">
+        <PageIntro title="Develop, simulate and train robots">
           <p className="m-0 text-ink-muted">
             Astra reads the robot descriptions in your repository, opens them in a simulator, and hands the
             building and training to your agents, on a GPU when the work needs one.
           </p>
-        </div>
+        </PageIntro>
 
         <section aria-labelledby="robot-files" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">

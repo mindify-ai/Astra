@@ -13,12 +13,12 @@ export function TerminalButton() {
   return (
     <button
       type="button"
-      className={buttonClass('text', 'sm')}
+      className={buttonClass('text', 'sm', ui.terminalOpen ? 'px-0! text-ink' : 'px-0!')}
       aria-pressed={ui.terminalOpen}
       title="Terminal (Ctrl+`)"
       onClick={() => ui.setTerminalOpen(!ui.terminalOpen)}
     >
-      TERMINAL
+      Terminal
     </button>
   )
 }
@@ -46,10 +46,10 @@ export function WithTerminal({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [host.terminal, ui.tools.terminal, terminalOpen, setTerminalOpen])
 
-  if (!host.terminal || layout === 'mobile') return <>{children}</>
+  if (!host.terminal || layout === 'mobile') return <div className="h-full overflow-auto">{children}</div>
   const edge = ui.layout.terminal
   return (
-    <div className={cx('flex h-dvh bg-surface', edge === 'right' ? 'flex-row' : 'flex-col')}>
+    <div className={cx('flex h-full bg-surface', edge === 'right' ? 'flex-row' : 'flex-col')}>
       <div className="min-h-0 min-w-0 grow overflow-auto">{children}</div>
       <TerminalDock
         host={host.terminal}

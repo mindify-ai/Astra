@@ -43,7 +43,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
     how: [
       'Open a folder that git manages, or choose Clone from GitHub and pick one of your repositories.',
       'Astra reads the branch the repository has. Missions branch from it.',
-      'Switch repositories at any time from the selector in the top bar.',
+      'Switch repositories at any time from the selector at the top of the sidebar.',
     ],
     tip: 'Add every repository you work on. Each mission belongs to one.',
     cta: 'Add a repository',

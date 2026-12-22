@@ -8,7 +8,7 @@ import {
   type PullRequest,
   resolveConflicts,
 } from '@astra/client'
-import { Button, Data, Eyebrow, Select, Spec, Status, TextInput } from '@astra/ui'
+import { Button, Data, Select, Spec, Status, TextInput } from '@astra/ui'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useConnectivity, useHost, useUi } from '../context'
@@ -229,8 +229,7 @@ export function GitContent({ mobile = false }: { mobile?: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Eyebrow>Git</Eyebrow>
-        <h1 className="m-0 text-title">{repo.name}</h1>
+        <h1 className="m-0 font-mono text-title">{repo.name}</h1>
         <Spec>
           {status ? `${status.branch} · ↑${status.ahead} ↓${status.behind}` : 'Loading repository…'}
           {!online ? ' · OFFLINE' : ''}
@@ -391,7 +390,7 @@ export function GitContent({ mobile = false }: { mobile?: boolean }) {
 }
 export function Git() {
   return (
-    <Page header={<AppHeader repoSelect nav="git" />}>
+    <Page header={<AppHeader title="Git" />}>
       <main className="mx-auto box-border w-full max-w-5xl grow px-8 pt-6 pb-8">
         <GitContent />
       </main>

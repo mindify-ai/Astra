@@ -355,7 +355,7 @@ describe('code editor', () => {
     render(<AstraApp client={client} platform="mac" history={{ memory: '/' }} />)
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: 'Start a mission.' })
-    expect(screen.getByRole('link', { name: 'CODE' }).getAttribute('href')).toBe('/code')
+    expect(screen.getByRole('link', { name: 'Code' }).getAttribute('href')).toBe('/code')
     await user.keyboard('{Meta>}k{/Meta}')
     await user.type(
       screen.getByRole('combobox', { name: 'Search missions, screens and actions' }),

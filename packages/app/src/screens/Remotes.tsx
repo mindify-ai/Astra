@@ -18,6 +18,7 @@ import { codespaceStateLabel, type SshApi, sshLive, sshStateLabel, sshStatusOf, 
 import { CommandWell, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { paletteShortcut } from '../shell/CommandPalette'
+import { PageIntro } from '../shell/PageIntro'
 
 /** How long building astrad takes, said wherever an install is offered or running. */
 export const INSTALL_TIME = 'It builds on the host, which takes about ten minutes the first time.'
@@ -572,11 +573,9 @@ export function Remotes({ focus }: { focus?: string } = {}) {
   const ssh = useSsh()
   const { platform } = usePlatform()
   return (
-    <Page header={<AppHeader nav={null} />}>
-      <main className="flex min-w-0 max-w-[960px] grow flex-col gap-8 p-8">
-        <div className="flex max-w-[640px] flex-col gap-2">
-          <Eyebrow>Remote hosts</Eyebrow>
-          <h1 className="m-0 text-title">Run agents on a machine you reach over SSH</h1>
+    <Page header={<AppHeader title="Remote hosts" />}>
+      <main className="flex min-w-0 max-w-[1008px] grow flex-col gap-10 px-6 py-8">
+        <PageIntro title="Run agents on a machine you reach over SSH">
           <p className="m-0 text-ink-muted">
             Astra connects with your own ssh command, keys and agent, or your GitHub CLI for a codespace,
             starts astrad on the host and keeps it connected. The host then shows under Runs on when you set
@@ -588,7 +587,7 @@ export function Remotes({ focus }: { focus?: string } = {}) {
               connect, switch or disconnect a host.
             </Spec>
           ) : null}
-        </div>
+        </PageIntro>
         {ssh ? (
           <>
             <SshHosts ssh={ssh} focus={focus} />

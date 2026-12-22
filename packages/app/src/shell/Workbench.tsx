@@ -191,7 +191,7 @@ export function LayoutMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Arrange the code, chat, browser and terminal"
-        className={buttonClass('text', 'sm')}
+        className={buttonClass('text', 'sm', 'px-0!')}
         onClick={() => setOpen((o) => !o)}
       >
         LAYOUT

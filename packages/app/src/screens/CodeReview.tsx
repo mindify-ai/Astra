@@ -34,7 +34,7 @@ import {
 import { Link } from '@tanstack/react-router'
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useClient } from '../context'
-import { agentOf, canApprove, canSteer, hhmm, members, missionNo, roleLetter, roleName } from '../select'
+import { agentOf, canApprove, canSteer, hhmm, roleLetter, roleName } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import {
   anchorOf,
@@ -52,7 +52,8 @@ import {
 } from '../shared/review'
 import { SimulationPanel } from '../shared/simulation'
 import { messagesOf } from '../shared/thread'
-import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
+import { Page } from '../shell/AppHeader'
+import { MissionHeader } from '../shell/MissionHeader'
 import { MissionNotFound, useMissionPresence } from './common'
 import { checksStatus, useVerdict } from './Review'
 
@@ -417,7 +418,7 @@ function FileDiff(props: FileDiffProps) {
 
 function ResultNotFound({ missionId }: { missionId: string }) {
   return (
-    <Page header={<AppHeader repoSelect nav={null} />}>
+    <Page header={<MissionHeader missionId={missionId} view="review" />}>
       <main className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-6 py-24">
         <Eyebrow>Code review</Eyebrow>
         <h1 className="m-0 text-title">This result is not here.</h1>
@@ -502,7 +503,6 @@ function ReviewBody({ missionId, result }: { missionId: string; result: RaceResu
   if (!mission) return null
   const ma = s.missionAgents[result.missionAgentId]
   const agent = agentOf(s, ma)
-  const people = members(s, missionId)
   const merged = mission.status === 'merged'
   const allowed = canApprove(s, s.me, missionId, result.missionAgentId)
   const mayComment = canSteer(s, s.me, missionId)
@@ -545,18 +545,9 @@ function ReviewBody({ missionId, result }: { missionId: string; result: RaceResu
   }
 
   return (
-    <Page
-      header={
-        <AppHeader
-          repoSelect
-          nav={null}
-          people={people.map((p) => p.person)}
-          actions={<ShareButton missionId={missionId} />}
-        />
-      }
-    >
+    <Page header={<MissionHeader missionId={missionId} view="review" />}>
       <MergeNotice action={mergeAction} />
-      <section aria-label="Summary" className="flex flex-col gap-4 border-b border-line px-8 pt-6 pb-4">
+      <section aria-label="Summary" className="flex flex-col gap-4 border-b border-line px-6 pt-5 pb-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-2">
             <Link
@@ -566,9 +557,7 @@ function ReviewBody({ missionId, result }: { missionId: string; result: RaceResu
             >
               ← All results
             </Link>
-            <Eyebrow>Mission {missionNo(mission)} · Code review</Eyebrow>
-            <h1 className="m-0 text-title">Result {label}</h1>
-            <p className="m-0 text-ink-muted">{mission.title}</p>
+            <h2 className="m-0 text-title">Result {label}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             {merged ? <Status tone="success">Merged</Status> : null}
@@ -594,7 +583,7 @@ function ReviewBody({ missionId, result }: { missionId: string; result: RaceResu
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span>
+          <span className="flex items-baseline gap-2">
             {ma ? roleName[ma.role] : 'Agent'} <Spec>{agent?.name}</Spec>
           </span>
           <Data className="text-ink-muted">{result.branch}</Data>

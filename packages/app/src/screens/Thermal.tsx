@@ -6,7 +6,6 @@ import {
   Eyebrow,
   Field,
   KVList,
-  MobileTopBar,
   SectionHeading,
   Segmented,
   Select,
@@ -18,7 +17,7 @@ import {
 } from '@astra/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useHost, usePlatform } from '../context'
-import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
+import { BackBar, MobileFrame } from '../mobile/MobileShell'
 import {
   type Axis,
   buildCase,
@@ -777,12 +776,11 @@ export function Thermal() {
   const sim = useThermal()
   const drawing = sim.lightening === 'running'
   return (
-    <Page header={<AppHeader repoSelect nav={null} />}>
+    <Page header={<AppHeader title="Thermal design" />}>
       <div className="flex min-h-0 grow flex-wrap">
         <main className="flex min-w-0 flex-[1_1_640px] flex-col gap-4 p-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex flex-col gap-2">
-              <Eyebrow>Thermal design · fluid and heat</Eyebrow>
               <h1 className="m-0 text-title">{sim.simCase.name || 'Untitled case'}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-4">
@@ -851,18 +849,11 @@ export function Thermal() {
 export function MobileThermal() {
   const sim = useThermal()
   const { mobileVariant } = usePlatform()
-  const render = useLinkRenderer()
   const ios = mobileVariant === 'ios'
   return (
     <MobileFrame
-      top={
-        <MobileTopBar
-          variant={mobileVariant}
-          title="Thermal design"
-          back={{ to: '/', label: 'Home' }}
-          renderLink={render}
-        />
-      }
+      top={<BackBar title="Thermal design" />}
+      pushed
       className="flex flex-col gap-5 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <div className="flex flex-col gap-2">

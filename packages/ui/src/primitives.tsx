@@ -17,9 +17,11 @@ const heights: Record<ButtonSize, string> = {
 }
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-invert text-on-invert hover:text-on-invert border-0',
-  outline: 'border-2 border-ink text-ink bg-transparent hover:bg-invert hover:text-on-invert',
-  text: 'text-ink-muted bg-transparent border-0 px-0 hover:text-ink',
+  primary:
+    'border-2 border-invert bg-invert text-on-invert hover:border-ink hover:bg-transparent hover:text-ink disabled:border-line-strong disabled:bg-transparent disabled:text-ink-muted',
+  outline:
+    'border-2 border-ink bg-transparent text-ink hover:border-invert hover:bg-invert hover:text-on-invert disabled:border-line-strong disabled:bg-transparent disabled:text-ink-muted',
+  text: 'text-ink-muted bg-transparent border-0 px-0 hover:text-ink disabled:opacity-50',
 }
 
 /** Class string for anything that should look like a button (also router links). */
@@ -30,8 +32,8 @@ export function buttonClass(
 ): string {
   return cx(
     'inline-flex shrink-0 items-center justify-center gap-3 box-border rounded-0 no-underline',
-    'text-label uppercase whitespace-nowrap transition-colors duration-100',
-    'disabled:cursor-not-allowed disabled:opacity-50',
+    'text-label uppercase whitespace-nowrap transition-colors duration-200 ease-out',
+    'disabled:cursor-not-allowed',
     heights[size],
     variants[variant],
     extra,
@@ -304,10 +306,12 @@ export function Card({
 
 /** Kicker section heading with an optional status dot: "NEEDS YOU · 2". */
 export function SectionHeading({
+  id,
   tone,
   children,
   className,
 }: {
+  id?: string
   tone?: Tone
   children: ReactNode
   className?: string
@@ -315,6 +319,7 @@ export function SectionHeading({
   const colored = tone && tone !== 'idle'
   return (
     <h2
+      id={id}
       className={cx(
         'm-0 flex items-center gap-2 text-kicker uppercase',
         colored ? toneText[tone] : 'text-ink-muted',

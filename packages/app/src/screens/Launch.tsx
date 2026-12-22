@@ -214,30 +214,28 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
     <Page
       header={
         <AppHeader
-          repoSelect
-          nav={null}
+          title="New mission"
           actions={
             cancelTo ? (
               <Link
                 to="/missions/$missionId"
                 params={{ missionId: cancelTo }}
-                className={buttonClass('text', 'sm')}
+                className={buttonClass('text', 'sm', 'px-0!')}
               >
-                CANCEL
+                Cancel
               </Link>
             ) : (
-              <Link to="/" className={buttonClass('text', 'sm')}>
-                CANCEL
+              <Link to="/" className={buttonClass('text', 'sm', 'px-0!')}>
+                Cancel
               </Link>
             )
           }
         />
       }
     >
-      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-6 py-12">
+      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-4 py-6 sm:px-6 sm:py-12">
         <div className="flex flex-col gap-2">
-          <Eyebrow>New mission</Eyebrow>
-          <h1 className="m-0 text-title">What should the agents do?</h1>
+          <h1 className="m-0 text-display-sm uppercase">What should the agents do?</h1>
         </div>
         <div className="flex flex-col gap-3" ref={goalField}>
           <Field label="Goal">

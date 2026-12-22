@@ -116,7 +116,7 @@ describe('remote access on a phone', () => {
   it('opens a paired computer, and pairs another with its key', async () => {
     const ra = new MockRemoteAccess()
     const user = userEvent.setup()
-    mount('/settings', { remoteAccess: ra }, 'ios')
+    mount('/settings#computers', { remoteAccess: ra }, 'ios')
     const section = await screen.findByRole('region', { name: 'Your computers' })
     expect(await within(section).findByText('MacBook Pro')).toBeTruthy()
     expect(within(section).getByText('Paired')).toBeTruthy()
@@ -139,7 +139,11 @@ describe('remote access on a phone', () => {
   })
 
   it('asks for Astra Member, and shows which computer the phone is on', async () => {
-    const { unmount } = mount('/settings', { remoteAccess: new MockRemoteAccess({ pro: false }) }, 'android')
+    const { unmount } = mount(
+      '/settings#computers',
+      { remoteAccess: new MockRemoteAccess({ pro: false }) },
+      'android',
+    )
     const section = await screen.findByRole('region', { name: 'Your computers' })
     expect(await within(section).findByText(/Remote access is part of Astra Member/)).toBeTruthy()
     unmount()
@@ -149,6 +153,7 @@ describe('remote access on a phone', () => {
     mount('/', { remoteAccess: ra }, 'ios')
     expect(await screen.findByText('ON MacBook Pro')).toBeTruthy()
     await user.click(screen.getByRole('link', { name: /Settings/ }))
+    await user.click(await screen.findByRole('link', { name: /Your computers/ }))
     const viewing = await screen.findByRole('region', { name: 'Your computers' })
     await user.click(within(viewing).getByRole('button', { name: 'Back to this phone' }))
     expect(ra.calls).toContain('disconnect')

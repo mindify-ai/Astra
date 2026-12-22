@@ -33,11 +33,11 @@ describe('agent output in the thread', () => {
     await user.click(summary as HTMLElement)
     expect(folds[0]?.open).toBe(true)
 
-    await user.click(screen.getByRole('button', { name: 'SHOW OUTPUT' }))
+    await user.click(screen.getByRole('button', { name: 'Show output' }))
     for (const d of screen.getByRole('list', { name: 'Thread' }).querySelectorAll('details'))
       expect(d.open).toBe(true)
     expect(window.localStorage.getItem('astra.thread.output')).toBe('open')
-    await user.click(screen.getByRole('button', { name: 'FOLD OUTPUT' }))
+    await user.click(screen.getByRole('button', { name: 'Fold output' }))
     for (const d of screen.getByRole('list', { name: 'Thread' }).querySelectorAll('details'))
       expect(d.open).toBe(false)
   })
@@ -176,7 +176,7 @@ describe('workbench layout', () => {
     const terminal = { open: async () => ({ write() {}, resize() {}, close() {} }) }
     mount('/code', { terminal })
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'TERMINAL' }))
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
     const dock = await screen.findByRole('region', { name: 'Terminal' })
     await user.click(within(dock).getByRole('button', { name: 'DOCK RIGHT' }))
     const handle = within(dock).getByRole('separator', { name: 'Resize terminal' })
@@ -197,7 +197,8 @@ describe('mini browser', () => {
   it('floats over any screen and stays open between them', async () => {
     mount('/board')
     const user = userEvent.setup()
-    const toggle = await screen.findByRole('button', { name: 'Mini browser' })
+    await user.click(await screen.findByRole('button', { name: 'More tools' }))
+    const toggle = screen.getByRole('button', { name: 'Mini browser' })
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     expect(screen.queryByRole('region', { name: 'Mini browser' })).toBeNull()
 
@@ -213,8 +214,8 @@ describe('mini browser', () => {
     expect(within(mini).getByTitle('Browser: http://localhost:3000/')).toBeTruthy()
 
     // Another screen: the same window, with the page still in it.
-    await user.click(screen.getByRole('link', { name: 'GIT' }))
-    await screen.findByRole('link', { name: 'GIT', current: 'page' })
+    await user.click(screen.getByRole('link', { name: 'Git' }))
+    await screen.findByRole('link', { name: 'Git', current: 'page' })
     expect(screen.getByRole('region', { name: 'Mini browser' })).toBe(mini)
     expect(within(mini).getByTitle('Browser: http://localhost:3000/')).toBeTruthy()
 
@@ -225,7 +226,8 @@ describe('mini browser', () => {
   it('runs pages in the isolated sandbox when it is turned on, and remembers that', async () => {
     mount('/board')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Mini browser' }))
+    await user.click(await screen.findByRole('button', { name: 'More tools' }))
+    await user.click(screen.getByRole('button', { name: 'Mini browser' }))
     const mini = screen.getByRole('region', { name: 'Mini browser' })
     await user.type(within(mini).getByRole('textbox', { name: 'Address' }), 'example.com{Enter}')
     const frame = () => within(mini).getByTitle('Browser: https://example.com/') as HTMLIFrameElement
@@ -270,7 +272,8 @@ describe('mini browser', () => {
   it('moves and resizes, by dragging or from the keyboard, and remembers where it sits', async () => {
     mount('/board')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Mini browser' }))
+    await user.click(await screen.findByRole('button', { name: 'More tools' }))
+    await user.click(screen.getByRole('button', { name: 'Mini browser' }))
     const mini = screen.getByRole('region', { name: 'Mini browser' })
     const start = rectOf(mini)
     const handle = within(mini).getByRole('button', { name: 'Move mini browser' })

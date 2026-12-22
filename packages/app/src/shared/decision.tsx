@@ -273,13 +273,22 @@ export function DecisionPanel({ mission }: { mission: Mission }) {
  * The decision in a strip above a thread: one line once it is made, and the choices while it waits for a
  * person, so a mission can be unblocked from the thread on a phone as well as from the map.
  */
-export function DecisionBanner({ missionId, mobile }: { missionId: Id; mobile?: boolean }) {
+export function DecisionBanner({
+  missionId,
+  mobile,
+  flush,
+}: {
+  missionId: Id
+  mobile?: boolean
+  /** Inside something that has its own margins. */
+  flush?: boolean
+}) {
   const s = useAstraState()
   const mission = s.missions[missionId]
   const decision = decisionOf(mission)
   if (!mission || !decision) return null
   const agents = missionAgents(s, missionId)
-  const pad = mobile ? 'px-4' : 'px-8'
+  const pad = flush ? 'px-0' : mobile ? 'px-4' : 'px-8'
   if (decision.state === 'decided') {
     const shape = topologyOf(mission, agents.length)
     return (

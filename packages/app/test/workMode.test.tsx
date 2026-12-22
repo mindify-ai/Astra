@@ -139,8 +139,10 @@ describe('work mode on the phone', () => {
     it(`${platform}: the thread sets it for every agent, and /build sets it back`, async () => {
       const client = mount('/missions/m-014', platform)
       const user = userEvent.setup()
-      await user.click(await screen.findByRole(platform === 'ios' ? 'button' : 'tab', { name: 'Chat' }))
+      await user.click(await screen.findByRole('button', { name: 'Mission details' }))
+      await user.click(screen.getByRole(platform === 'ios' ? 'button' : 'tab', { name: 'Chat' }))
       await waitFor(() => expect(new Set(Object.values(modes(client)))).toEqual(new Set(['chat'])))
+      await user.click(screen.getByRole('button', { name: platform === 'ios' ? 'Done' : 'Close' }))
       await user.type(screen.getByRole('textbox', { name: 'Message' }), '/build{Enter}')
       await waitFor(() => expect(new Set(Object.values(modes(client)))).toEqual(new Set(['build'])))
     })

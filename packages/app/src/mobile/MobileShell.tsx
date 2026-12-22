@@ -1,116 +1,124 @@
 import {
-  Avatar,
   ChipIcon,
   cx,
+  GitBranchIcon,
   HomeIcon,
-  type LinkRenderer,
   ListIcon,
   LogoMark,
   MobileTopBar,
+  PlusIcon,
+  SettingsIcon,
+  Spec,
   TabBar,
-  UsersIcon,
 } from '@astra/ui'
-import { useRouter } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { useAstraState, useConnectivity, useHost, usePlatform, useUi } from '../context'
-import { currentMissionId } from '../select'
+import { useConnectivity, useHost, usePlatform, useUi } from '../context'
+import { useNeedsYou } from '../needsYou'
 import { SyncPaused } from '../shell/SyncPaused'
 import { TrialReminder } from '../shell/TrialReminder'
 import { UpdateBanner } from '../shell/UpdateBanner'
+import { useArrivedForward, useBackRenderer, useLinkRenderer } from './links'
 
-/** Anchor that navigates through the router with a plain path (works with hash or browser history). */
-export function useLinkRenderer(): LinkRenderer {
-  const router = useRouter()
-  return ({ to, className, children, ariaLabel, current }) => (
-    <a
-      href={router.history.createHref(to)}
-      aria-label={ariaLabel}
-      aria-current={current ? 'page' : undefined}
-      className={className}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-        e.preventDefault()
-        router.history.push(to)
-      }}
-    >
-      {children}
-    </a>
-  )
-}
+export type MobileTab = 'home' | 'missions' | 'agents' | 'git' | 'settings'
 
-export type MobileTab = 'home' | 'missions' | 'agents' | 'people' | 'git'
-
+/** The five places of the phone app. Home carries a mark while something waits on you. */
 export function MobileTabs({ active }: { active: MobileTab }) {
   const { mobileVariant } = usePlatform()
-  const s = useAstraState()
   const ui = useUi()
   const render = useLinkRenderer()
-  const mission = currentMissionId(s, ui.lastMissionId)
+  const needs = useNeedsYou().length
   return (
     <TabBar
       variant={mobileVariant}
       renderLink={render}
       items={[
-        { key: 'home', label: 'Home', icon: <HomeIcon />, to: '/', active: active === 'home' },
+        { key: 'home', label: 'Home', icon: <HomeIcon />, to: '/', active: active === 'home', badge: needs },
         {
           key: 'missions',
           label: 'Missions',
           icon: <ListIcon />,
-          to: mission ? `/missions/${mission}` : '/board',
+          to: '/board',
           active: active === 'missions',
         },
         { key: 'agents', label: 'Agents', icon: <ChipIcon />, to: '/agents', active: active === 'agents' },
         ...(ui.tools.git
-          ? [{ key: 'git', label: 'Git', icon: <ListIcon />, to: '/git', active: active === 'git' }]
+          ? [{ key: 'git', label: 'Git', icon: <GitBranchIcon />, to: '/git', active: active === 'git' }]
           : []),
-        { key: 'people', label: 'People', icon: <UsersIcon />, to: '/people', active: active === 'people' },
+        {
+          key: 'settings',
+          label: 'Settings',
+          icon: <SettingsIcon size={20} />,
+          to: '/settings',
+          active: active === 'settings',
+        },
       ]}
     />
   )
 }
 
-/** Phone frame: status-bar inset, a top bar, scrolling content and a bottom bar (tabs or a composer). */
+/**
+ * Phone frame: status-bar inset, a top bar, scrolling content and a bottom bar (tabs or a composer). A screen opened
+ * from another one (`pushed`) arrives the way the platform's own do.
+ */
 export function MobileFrame({
   top,
   bottom,
+  floating,
+  pushed = false,
+  chat = false,
   children,
   className,
 }: {
   top: ReactNode
   bottom?: ReactNode
+  /** Held over the content's bottom right corner: Android's floating action button. */
+  floating?: ReactNode
+  pushed?: boolean
+  /** Opens at the newest message rather than at the top. */
+  chat?: boolean
   children: ReactNode
   className?: string
 }) {
+  const { mobileVariant } = usePlatform()
+  const forward = useArrivedForward()
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-surface pt-[env(safe-area-inset-top)] text-ink">
       {top}
       <SyncPaused />
       <TrialReminder />
       <UpdateBanner />
-      <div className={cx('min-h-0 flex-[1_1_0] overflow-y-auto', className)}>{children}</div>
+      <div className="relative flex min-h-0 flex-[1_1_0] flex-col">
+        <div
+          id={chat ? undefined : 'astra-screen'}
+          className={cx(
+            'min-h-0 flex-[1_1_0] overflow-y-auto overscroll-contain',
+            pushed && forward && (mobileVariant === 'ios' ? 'astra-push-ios' : 'astra-push-android'),
+            className,
+          )}
+        >
+          {children}
+        </div>
+        {floating ? <div className="absolute right-4 bottom-4 z-20">{floating}</div> : null}
+      </div>
       {bottom}
     </div>
   )
 }
 
-/** Brand bar for top-level tabs: mark on the left, your avatar on the right. */
-export function BrandBar() {
-  const { mobileVariant } = usePlatform()
-  const s = useAstraState()
-  const me = s.people[s.me]
+/**
+ * Brand bar for the tabs: the mark on the left; on the right where you are connected and, on iOS, a new mission
+ * (`plain` leaves that out, before there is a project to start one in).
+ */
+export function BrandBar({ plain = false }: { plain?: boolean } = {}) {
+  const ios = usePlatform().mobileVariant === 'ios'
   const { online: connected, relay } = useConnectivity()
   // Refused for the membership is not "offline": the strip under the bar says what it is.
   const online = connected || relay === 'proRequired'
-  const router = useRouter()
+  const render = useLinkRenderer()
   // Remote access: this phone is showing one of your computers.
   const viewing = useHost().remoteAccess?.viewing ?? null
   return (
-    <div
-      className={cx(
-        'flex shrink-0 items-center justify-between px-4',
-        mobileVariant === 'ios' ? 'h-11' : 'h-16',
-      )}
-    >
+    <div className={cx('flex shrink-0 items-center justify-between px-4', ios ? 'h-11' : 'h-16')}>
       <span className="flex items-center gap-3">
         <LogoMark />
         <span className="text-label tracking-[0.22em]">ASTRA</span>
@@ -121,49 +129,40 @@ export function BrandBar() {
             ON {viewing.name}
           </span>
         ) : null}
-        {!online ? <span className="font-mono text-spec text-ink-muted">OFFLINE</span> : null}
-        <a
-          href={router.history.createHref('/settings')}
-          aria-label="Settings"
-          className="flex min-h-11 min-w-11 items-center justify-end no-underline"
-          onClick={(e) => {
-            e.preventDefault()
-            router.history.push('/settings')
-          }}
-        >
-          {me ? (
-            <Avatar initials={me.initials} name={`${me.name}, you`} />
-          ) : (
-            <span className="text-label uppercase text-ink-muted">Settings</span>
-          )}
-        </a>
+        {!online ? <Spec>OFFLINE</Spec> : null}
+        {ios && !plain
+          ? render({
+              to: '/missions/new',
+              ariaLabel: 'New mission',
+              className: 'flex size-11 items-center justify-end text-ink no-underline',
+              children: <PlusIcon size={22} />,
+            })
+          : null}
       </span>
     </div>
   )
 }
 
-export function MissionTopBar({
+/** The bar of a screen you opened from another: back, its name, and what it offers on the right. */
+export function BackBar({
   title,
-  people,
+  to = '/',
+  trailing,
 }: {
-  title: string
-  people: { initials: string; name: string }[]
+  title: ReactNode
+  /** Where back leads when this screen was opened directly. */
+  to?: string
+  trailing?: ReactNode
 }) {
   const { mobileVariant } = usePlatform()
-  const render = useLinkRenderer()
+  const back = useBackRenderer()
   return (
     <MobileTopBar
       variant={mobileVariant}
       title={title}
-      back={{ to: '/', label: 'Home' }}
-      renderLink={render}
-      trailing={
-        <span className="flex items-center gap-1">
-          {people.slice(0, 3).map((p) => (
-            <Avatar key={p.initials} initials={p.initials} name={p.name} size={24} />
-          ))}
-        </span>
-      }
+      back={{ to, label: 'Back' }}
+      renderLink={back}
+      trailing={trailing}
     />
   )
 }

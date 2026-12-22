@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { useAstraState, useHost, useTelemetry } from '../context'
 import { useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
+import { useStandAlone } from '../shell/Frame'
 import { SyncPaused } from '../shell/SyncPaused'
 import { TrialReminder } from '../shell/TrialReminder'
 import { UpdateBanner } from '../shell/UpdateBanner'
@@ -30,6 +31,7 @@ export function Welcome() {
 
 /** Step 2: the project agents work on. `source` opens it on GitHub. */
 export function ProjectStep({ source }: { source?: 'github' | 'gitlab' | 'local' }) {
+  useStandAlone()
   const { pickFolder, github, account, signOut } = useHost()
   const s = useAstraState()
   // The desktop app says who signed in; the web app is signed in before it opens, as the person in the workspace.

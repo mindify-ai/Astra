@@ -261,7 +261,7 @@ export function Editor() {
   ) : null
 
   return (
-    <Page className="h-dvh" header={<AppHeader repoSelect nav={null} actions={<LayoutMenu />} />}>
+    <Page fill header={<AppHeader title="Code" actions={<LayoutMenu />} />}>
       <h1 className="sr-only">Code editor</h1>
       <Workbench>
         {where ? (

@@ -37,9 +37,13 @@ describe('sync is part of Astra Member', () => {
   })
 
   it('shows it on phones too, and in Settings beside the sync status', async () => {
-    mount('proRequired', '/settings', 'ios')
+    const { unmount } = mount('proRequired', '/settings#account', 'ios')
     expect((await screen.findAllByText('SYNC PAUSED', { exact: false })).length).toBeGreaterThan(0)
     expect(screen.getByText('Paused: Astra Member needed', { exact: false })).toBeTruthy()
+    unmount()
+
+    mount('proRequired', '/settings#membership', 'ios')
+    await screen.findByRole('region', { name: 'Astra Member' })
     expect(screen.getByText(/Sync: your workspace on the sync server/)).toBeTruthy()
   })
 

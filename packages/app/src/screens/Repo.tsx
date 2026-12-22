@@ -35,22 +35,21 @@ function Repositories({ source }: { source?: 'github' | 'gitlab' | 'local' }) {
     <Page
       header={
         <AppHeader
-          step="REPOSITORIES"
+          title="Repositories"
           actions={
-            <Link to="/" className={cx(buttonClass('text', 'sm'))}>
-              BACK
+            <Link to="/" className={buttonClass('text', 'sm', 'px-0!')}>
+              Back
             </Link>
           }
         />
       }
     >
-      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-6 py-12">
+      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-4 py-6 sm:px-6 sm:py-12">
         <div className="flex flex-col gap-2">
-          <Eyebrow>Repositories</Eyebrow>
-          <h1 className="m-0 text-title">Select a repository</h1>
+          <h1 className="m-0 text-display-sm uppercase">Select a repository</h1>
           <p className="m-0 text-ink-muted">
             Agents work on a branch of the repository you pick. You can switch repositories at any time from
-            the top bar.
+            the sidebar.
           </p>
         </div>
         <div className="flex flex-col gap-2">

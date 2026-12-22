@@ -202,3 +202,83 @@
     display: none;
   }
 }
+
+/* A text link in the capitals voice (page tabs, section navigation): a 2px underline draws from the left, and
+   stays, in the signal, on the place you are. */
+.astra-tab {
+  position: relative;
+}
+.astra-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.astra-tab:hover::after {
+  transform: scaleX(1);
+}
+.astra-tab[aria-current]::after,
+.astra-tab[aria-selected="true"]::after {
+  background: var(--signal);
+  transform: scaleX(1);
+}
+
+/* One caret for every menu of choices, on every platform. The menu it opens stays the system's own. */
+select {
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%),
+    linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+  background-position:
+    right 14px center,
+    right 10px center;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  padding-inline-end: 26px;
+  text-overflow: ellipsis;
+}
+
+/* Phone screens arrive the way the platform's own do: iOS slides in from the right, Android rises and fades. */
+@keyframes astra-push-ios {
+  from {
+    opacity: 0.4;
+    transform: translateX(28%);
+  }
+}
+@keyframes astra-push-android {
+  from {
+    opacity: 0;
+    transform: translateY(4%);
+  }
+}
+.astra-push-ios {
+  animation: astra-push-ios 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.astra-push-android {
+  animation: astra-push-android 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes astra-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+.astra-sheet[open] {
+  animation: astra-sheet 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .astra-sheet[open],
+  .astra-tab::after {
+    animation: none;
+  }
+  .astra-tab::after {
+    transition: none;
+  }
+  .astra-push-ios,
+  .astra-push-android {
+    animation: none;
+  }
+}

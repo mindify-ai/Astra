@@ -32,9 +32,7 @@ afterEach(() => {
 describe('settings', () => {
   it('shows the account, workspace and this device', async () => {
     mount('/settings', { syncServer: 'https://sync.example.com', appVersion: '9.9.9' })
-    expect(
-      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
-    ).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
     const account = screen.getByRole('region', { name: 'Account' })
     expect(within(account).getByText('https://sync.example.com')).toBeTruthy()
     expect(within(account).getByText('SIGNED IN TO SYNC')).toBeTruthy()
@@ -220,7 +218,7 @@ describe('agents', () => {
         <AstraApp
           client={new MockClient({ seed, latency: 0 })}
           platform={platform}
-          history={{ memory: '/settings' }}
+          history={{ memory: '/settings#agents' }}
         />,
       )
       const box = await claudeBox()
@@ -234,7 +232,7 @@ describe('agents', () => {
     })
 
     it(`is on with Claude Code connected, and turns off for this device (${platform})`, async () => {
-      mount('/settings', {}, platform)
+      mount('/settings#agents', {}, platform)
       const user = userEvent.setup()
       const box = await claudeBox()
       expect(box.checked).toBe(true)
@@ -266,7 +264,7 @@ describe('features', () => {
     expect(within(section).queryByRole('checkbox', { name: 'Remote hosts' })).toBeNull()
   })
 
-  it('turning a tool off hides it from the menu, the header and the palette, and keeps the choice', async () => {
+  it('turning a tool off hides it from the sidebar and the palette, and keeps the choice', async () => {
     mount('/settings', {}, 'windows')
     const user = userEvent.setup()
     const section = await screen.findByRole('region', { name: 'Features' })
@@ -279,10 +277,15 @@ describe('features', () => {
       git: true,
     })
 
-    await user.click(screen.getByRole('button', { name: /astra/i }))
-    expect(screen.queryByRole('menuitem', { name: 'Thermal design' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Board' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: 'Git' })).toBeTruthy()
+    const main = screen.getByRole('navigation', { name: 'Main' })
+    await user.click(within(main).getByRole('button', { name: 'More tools' }))
+    expect(within(main).getByRole('link', { name: 'Robotics' })).toBeTruthy()
+    expect(within(main).queryByRole('link', { name: 'Thermal design' })).toBeNull()
+    expect(within(main).queryByRole('link', { name: 'Board' })).toBeNull()
+    expect(within(main).getByRole('link', { name: 'Git' })).toBeTruthy()
+
+    // The way back is in the account menu.
+    await user.click(screen.getByRole('button', { name: /^Account and settings/ }))
     expect(screen.getByRole('menuitem', { name: 'Turn features on or off' })).toBeTruthy()
 
     await user.keyboard('{Escape}')
@@ -292,13 +295,13 @@ describe('features', () => {
     expect(screen.queryByRole('option', { name: /Thermal design/ })).toBeNull()
   })
 
-  it('drops BOARD and GIT from the header when they are off', async () => {
+  it('drops Board and Git from the sidebar when they are off', async () => {
     localStorage.setItem('astra.tools', JSON.stringify({ board: false, git: false }))
     mount('/settings')
-    const views = await screen.findByRole('navigation', { name: 'Views' })
-    expect(within(views).getByText('THREAD')).toBeTruthy()
-    expect(within(views).queryByText('BOARD')).toBeNull()
-    expect(within(views).queryByText('GIT')).toBeNull()
+    const main = await screen.findByRole('navigation', { name: 'Main' })
+    expect(within(main).getByRole('link', { name: /^Home/ })).toBeTruthy()
+    expect(within(main).queryByRole('link', { name: 'Board' })).toBeNull()
+    expect(within(main).queryByRole('link', { name: 'Git' })).toBeNull()
   })
 
   it('exports the tools with the preferences, and old files keep every tool on', () => {
@@ -310,7 +313,7 @@ describe('features', () => {
   })
 
   it('has a phone form with the tools phones show', async () => {
-    mount('/settings', {}, 'ios')
+    mount('/settings#features', {}, 'ios')
     const section = await screen.findByRole('region', { name: 'Features' })
     expect(within(section).getByRole('checkbox', { name: 'Git' })).toBeTruthy()
     expect(within(section).queryByRole('checkbox', { name: 'Code editor' })).toBeNull()
@@ -411,31 +414,27 @@ describe('usage data', () => {
 })
 
 describe('getting to settings', () => {
-  it('opens from the app menu on Windows', async () => {
+  it('opens from the account menu on Windows', async () => {
     mount('/', {}, 'windows')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /astra/i }))
+    await user.click(await screen.findByRole('button', { name: /^Account and settings/ }))
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }))
-    expect(
-      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
-    ).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
   })
 
   it('opens with ⌘, on macOS', async () => {
     mount('/board')
-    await screen.findByRole('navigation', { name: 'Views' })
+    await screen.findByRole('navigation', { name: 'Main' })
     fireEvent.keyDown(window, { key: ',', metaKey: true })
-    expect(
-      await screen.findByRole('heading', { name: 'Your account, features and this device' }),
-    ).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
   })
 
-  it('has a phone form, opened from your avatar', async () => {
+  it('has a phone form: a tab that lists the sections, each on its own screen', async () => {
     mount('/', { signOut: vi.fn() }, 'ios')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('link', { name: 'Settings' }))
-    expect(await screen.findByText('Settings', { selector: 'span' })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Account' })).toBeTruthy()
+    await user.click(await screen.findByRole('link', { name: /^Account/ }))
+    expect(await screen.findByRole('region', { name: 'Account' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Configuration' })).toBeNull()
   })

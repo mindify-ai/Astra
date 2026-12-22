@@ -17,7 +17,7 @@ import {
   type SeedFile,
   starterSeed,
 } from '@astra/client'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AstraApp, type HostCapabilities } from '../src'
@@ -257,6 +257,9 @@ describe('first launch, step 1: the account', () => {
   })
 })
 
+/** The sync server has said what it offers (credit, Astra Agent), as it has long before anyone clicks. */
+const serverAnswered = () => act(async () => {})
+
 describe('first launch, step 2: the project', () => {
   it('signed in on the trial: a folder is all it takes, and Astra Agent is connected on the way', async () => {
     const { client, pickFolder, user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true })
@@ -264,8 +267,7 @@ describe('first launch, step 2: the project', () => {
     expect(steps()[0]?.textContent).toMatch(/Account.*done/)
     expect(screen.getByText('Signed in as Ada')).toBeTruthy()
     expect(screen.getByText('Sync trial, 7 days left')).toBeTruthy()
-    // Wait for the sync server to say it runs Astra Agent, as the app does before you can click.
-    await screen.findByRole('button', { name: /^AI usage/ })
+    await serverAnswered()
 
     await user.click(screen.getByRole('button', { name: /Open a folder/ }))
     expect(pickFolder).toHaveBeenCalledOnce()
@@ -286,7 +288,7 @@ describe('first launch, step 2: the project', () => {
   it('greets the person by their first name, and welcomes them to their first mission', async () => {
     const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true })
     expect(await screen.findByText('Welcome, Ada')).toBeTruthy()
-    await screen.findByRole('button', { name: /^AI usage/ })
+    await serverAnswered()
     await user.click(screen.getByRole('button', { name: /Open a folder/ }))
     expect(await screen.findByRole('heading', { name: 'Start your first mission.' })).toBeTruthy()
     expect(screen.queryByText(/Welcome back/)).toBeNull()
@@ -298,7 +300,7 @@ describe('first launch, step 2: the project', () => {
     await out.user.click(await screen.findByRole('button', { name: 'Get started →' }))
     out.unmount()
     const { user } = mount({ signedIn: true, seed: trialSeed, astraAgent: true, telemetry })
-    await screen.findByRole('button', { name: /^AI usage/ })
+    await serverAnswered()
     await user.click(screen.getByRole('button', { name: /Open a folder/ }))
     await screen.findByRole('textbox', { name: 'Goal' })
 

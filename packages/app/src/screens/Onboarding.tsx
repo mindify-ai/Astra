@@ -5,6 +5,7 @@
 import { ASTRA_MEMBER, memberLevel, type PlanLevel } from '@astra/client'
 import { Badge, CheckIcon, cx, Eyebrow, LogoMark, Spec } from '@astra/ui'
 import type { ReactNode } from 'react'
+import { BranchDiagram } from './BranchDiagram'
 
 export type OnboardingStep = 'account' | 'project' | 'mission'
 
@@ -46,20 +47,6 @@ export function Steps({ current }: { current: OnboardingStep }) {
   )
 }
 
-/** The decorative orbit: an arc at the window's edge, clear of the column so no line runs behind the words. */
-function Orbit() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute top-1/2 left-1/2 ml-[480px] hidden h-[640px] w-[900px] -translate-y-1/2 lg:block"
-    >
-      <div className="absolute -top-[72px] -left-24 box-border h-[784px] w-[1092px] rounded-[50%] border border-line-subtle" />
-      <div className="absolute inset-0 box-border rounded-[50%] border border-line" />
-      <div className="astra-pulse absolute top-[316px] -left-1 size-2 rounded-full bg-signal" />
-    </div>
-  )
-}
-
 /** The plain brand bar, for a step drawn outside the app (the web app's sign-in). */
 function BrandHeader() {
   return (
@@ -89,7 +76,7 @@ export interface OnboardingShellProps {
   children: ReactNode
 }
 
-/** One step: a single column in the middle of the window, with one thing to do. */
+/** One step: what to do on the left, one thing at a time; on the right, the part of Astra it sets up. */
 export function OnboardingShell({
   header,
   step,
@@ -102,17 +89,29 @@ export function OnboardingShell({
   return (
     <div className="flex min-h-dvh flex-col bg-surface text-ink">
       {header ?? <BrandHeader />}
-      <main className="relative box-border flex grow flex-col items-center overflow-hidden px-6 pt-8 pb-12 sm:justify-center sm:pt-12">
-        <Orbit />
-        <div className={cx('relative flex w-full flex-col', wide ? 'max-w-[720px]' : 'max-w-[560px]')}>
-          {step ? <Steps current={step} /> : null}
-          {/* Each step arrives: keyed, so the next one does too. */}
-          <div key={step ?? 'none'} className={cx('astra-pop flex flex-col', step ? 'mt-10' : 'mt-0')}>
-            {eyebrow ? <Eyebrow className="mb-4">{eyebrow}</Eyebrow> : null}
-            <h1 className="m-0 text-display-sm uppercase sm:text-display-md">{title}</h1>
-            {lead ? <p className="m-0 mt-4 text-lead text-ink-muted">{lead}</p> : null}
-            {children}
+      <main className="flex grow border-t border-line">
+        <div className="box-border flex min-w-0 flex-[1.2_1_0] flex-col px-6 pt-8 pb-12 sm:px-12 lg:px-16 lg:pt-12">
+          <div
+            className={cx(
+              'mx-auto flex w-full grow flex-col lg:mx-0',
+              wide ? 'max-w-[680px]' : 'max-w-[560px]',
+            )}
+          >
+            {step ? <Steps current={step} /> : null}
+            {/* Each step arrives: keyed, so the next one does too. */}
+            <div
+              key={step ?? 'none'}
+              className={cx('astra-pop flex grow flex-col', step ? 'pt-10 lg:pt-16' : 'pt-0 sm:pt-12')}
+            >
+              {eyebrow ? <Eyebrow className="mb-4">{eyebrow}</Eyebrow> : null}
+              <h1 className="m-0 text-display-sm uppercase sm:text-display-md">{title}</h1>
+              {lead ? <p className="m-0 mt-4 text-lead text-ink-muted">{lead}</p> : null}
+              {children}
+            </div>
           </div>
+        </div>
+        <div className="hidden flex-[1_1_0] items-center justify-center border-l border-line bg-surface-alt p-12 lg:flex">
+          <BranchDiagram step={step ?? 'mission'} className="w-full max-w-[440px]" />
         </div>
       </main>
     </div>

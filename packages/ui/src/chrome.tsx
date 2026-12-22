@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { cx } from './cx'
 import { ArrowLeftIcon, ChevronLeftIcon } from './icons'
+import { Dot } from './primitives'
 
 export type DesktopPlatform = 'mac' | 'windows' | 'linux'
 export type MobilePlatform = 'ios' | 'android'
@@ -142,6 +143,8 @@ export interface TabItem {
   icon: ReactNode
   to?: string
   active?: boolean
+  /** Things waiting there: a dot on the icon, and the number for a screen reader. */
+  badge?: number
   onSelect?: () => void
 }
 
@@ -170,10 +173,16 @@ export function TabBar({
           ios ? 'h-[49px] gap-0.5' : 'h-14 gap-1',
           it.active ? 'text-ink' : 'text-ink-muted',
         )
+        const icon = (
+          <span className="relative flex">
+            {it.icon}
+            {it.badge ? <Dot tone="needsYou" className="absolute -top-0.5 -right-1.5" /> : null}
+          </span>
+        )
         const body = (
           <>
             {ios ? (
-              it.icon
+              icon
             ) : (
               <span
                 className={cx(
@@ -181,12 +190,13 @@ export function TabBar({
                   it.active ? 'bg-line' : 'bg-transparent',
                 )}
               >
-                {it.icon}
+                {icon}
               </span>
             )}
             <span className={cx('font-medium', ios ? 'text-[10px] leading-3' : 'text-[12px] leading-4')}>
               {it.label}
             </span>
+            {it.badge ? <span className="sr-only">, {it.badge} waiting on you</span> : null}
           </>
         )
         if (it.to)
@@ -236,7 +246,7 @@ export function MobileTopBar({
               })
             : null}
         </div>
-        <span className="text-heading">{title}</span>
+        <span className="min-w-0 truncate text-heading">{title}</span>
         <div className="flex flex-1 items-center justify-end pr-2">{trailing}</div>
       </div>
     )
@@ -246,12 +256,12 @@ export function MobileTopBar({
       {back
         ? renderLink({
             to: back.to,
-            ariaLabel: `Back to ${back.label.toLowerCase()}`,
+            ariaLabel: back.label === 'Back' ? 'Back' : `Back to ${back.label.toLowerCase()}`,
             className: 'flex size-12 items-center justify-center text-ink no-underline',
             children: <ArrowLeftIcon />,
           })
         : null}
-      <span className="grow text-heading">{title}</span>
+      <span className="min-w-0 grow truncate text-heading">{title}</span>
       <div className="flex items-center pr-3">{trailing}</div>
     </div>
   )

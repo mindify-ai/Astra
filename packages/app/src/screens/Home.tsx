@@ -1,20 +1,13 @@
 import { createMission, rosterOf, type WorkMode, workModeInfo } from '@astra/client'
-import {
-  Button,
-  buttonClass,
-  Eyebrow,
-  inlineLinkClass,
-  SectionHeading,
-  Spec,
-  SpecStatus,
-  Status,
-} from '@astra/ui'
+import { Button, buttonClass, Data, Eyebrow, inlineLinkClass, SectionHeading, Spec, Status } from '@astra/ui'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAstraState, useClient, useTelemetry, useUi } from '../context'
-import { agentOf, connectedAgents, missionNo, missionStatus, orderedMissions, roleName } from '../select'
+import { type NeedsYouItem, useNeedsYou } from '../needsYou'
+import { connectedAgents, missionNo, missionRoute, orderedMissions } from '../select'
 import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
+import { ApprovalActions } from '../shared/thread'
 import {
   aTopology,
   type Shape,
@@ -26,53 +19,15 @@ import {
 } from '../shared/topology'
 import { workModes } from '../shared/workMode'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
+import { missionLine } from '../shell/Sidebar'
 import { GettingStartedCard } from './Guide'
 import { firstName } from './Onboarding'
 
-const rowLink = 'flex flex-col gap-0.5 border-b border-line-subtle py-3 text-ink no-underline'
+const rowLink =
+  'flex min-h-11 items-center gap-4 border-b border-line-subtle text-ink no-underline transition-colors hover:bg-surface-raised'
 /** A choice in the prompt's toolbar: quiet until you reach for it. */
 const chipCls =
   'h-8 max-w-56 cursor-pointer rounded-sm border border-line bg-transparent px-2 text-[13px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink focus:text-ink'
-
-export function useNeedsYou() {
-  const s = useAstraState()
-  const approvals = Object.values(s.approvals)
-    .filter((a) => a.state === 'pending')
-    .map((a) => {
-      const m = s.missions[a.missionId]
-      const ma = s.missionAgents[a.missionAgentId]
-      const agent = agentOf(s, ma)
-      const task = Object.values(s.tasks).find((t) => t.approvalId === a.id)
-      return {
-        key: a.id,
-        title: task?.title ?? a.prompt,
-        meta: `${m ? missionNo(m) : ''} · ${ma ? roleName[ma.role].toUpperCase() : ''} · ${agent?.name.toUpperCase() ?? ''}`,
-        missionId: a.missionId,
-        kind: 'thread' as const,
-      }
-    })
-  const picks = Object.values(s.missions)
-    .filter(
-      (m) =>
-        !m.archivedAt &&
-        m.status === 'needsYou' &&
-        Object.values(s.results).some((r) => r.missionId === m.id),
-    )
-    .map((m) => {
-      const results = Object.values(s.results).filter((r) => r.missionId === m.id)
-      const names = results
-        .map((r) => agentOf(s, s.missionAgents[r.missionAgentId])?.name.toUpperCase())
-        .filter(Boolean)
-      return {
-        key: `pick-${m.id}`,
-        title: `Pick one of ${results.length === 2 ? 'two' : results.length} results`,
-        meta: `${missionNo(m)} · ${names.join(' AND ')} RACED`,
-        missionId: m.id,
-        kind: 'review' as const,
-      }
-    })
-  return [...approvals, ...picks]
-}
 
 /** Goals that show the whole loop on any repository, offered until you have started a mission of your own. */
 const EXAMPLE_GOALS = [
@@ -83,6 +38,43 @@ const EXAMPLE_GOALS = [
   { label: 'Test', goal: 'Find a function with no tests and add tests for it' },
   { label: 'Tidy', goal: 'Read the README, follow its setup steps, and fix whatever is out of date' },
 ]
+
+/** One thing waiting on you, settled where it shows: approve the command, or go and compare the results. */
+function NeedsYouRow({ item }: { item: NeedsYouItem }) {
+  const command = item.approval?.command
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line-subtle px-4 py-3 last:border-b-0">
+      <span className="flex min-w-0 grow basis-72 flex-col gap-0.5">
+        <Link
+          to={item.kind === 'review' ? '/missions/$missionId/review' : '/missions/$missionId'}
+          params={{ missionId: item.missionId }}
+          className="text-ink no-underline hover:underline"
+        >
+          {item.title}
+        </Link>
+        <Spec>{item.meta}</Spec>
+        {command ? (
+          <Data className="truncate text-ink-muted" title={command}>
+            {command}
+          </Data>
+        ) : null}
+      </span>
+      {item.approval ? (
+        <span className="-mt-2">
+          <ApprovalActions approval={item.approval} variant="desktop" />
+        </span>
+      ) : (
+        <Link
+          to="/missions/$missionId/review"
+          params={{ missionId: item.missionId }}
+          className={buttonClass('outline', 'sm')}
+        >
+          Compare →
+        </Link>
+      )}
+    </li>
+  )
+}
 
 /** Under the goal box while no agent is connected: a mission needs one. */
 function NoAgent() {
@@ -123,7 +115,7 @@ export function Home() {
   const onHost = useMissionHost()
   const [placeError, setPlaceError] = useState<string | null>(null)
   const needs = useNeedsYou()
-  const missions = orderedMissions(s, ui.repoId).slice(0, 3)
+  const missions = orderedMissions(s, ui.repoId).slice(0, 5)
   const agents = connectedAgents(s)
   // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
   const roster = rosterOf(s)
@@ -178,19 +170,18 @@ export function Home() {
     <Page
       header={
         <AppHeader
-          repoSelect
-          nav={null}
+          title="Home"
           people={Object.values(s.people)}
           actions={<ShareButton missionId={ui.lastMissionId} />}
         />
       }
     >
-      <main className="mx-auto box-border flex w-full max-w-[1056px] flex-col px-6 pt-24 pb-12 sm:px-12">
+      <main className="mx-auto box-border flex w-full max-w-[1056px] flex-col px-6 pt-14 pb-16 sm:px-12">
         <Eyebrow>{newHere ? `Welcome, ${firstName(me?.name)}` : `Welcome back, ${me?.name ?? ''}`}</Eyebrow>
-        <h1 className="m-0 mt-6 text-display-md uppercase">
+        <h1 className="m-0 mt-4 text-display-md uppercase">
           {newHere ? 'Start your first mission.' : 'Start a mission.'}
         </h1>
-        <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
+        <p className="m-0 mt-4 max-w-[640px] text-lead text-ink-muted">
           {newHere
             ? 'Describe what you want done. Your agents get to work, each on its own branch, and you choose what to merge.'
             : 'Give one goal to every agent you have connected, from any vendor or harness.'}
@@ -319,87 +310,73 @@ export function Home() {
           </section>
         ) : null}
 
-        <GettingStartedCard />
-
-        <div className="mt-16 flex flex-wrap gap-x-12 gap-y-8">
-          <section className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
-            <SectionHeading tone={needs.length > 0 ? 'needsYou' : 'idle'}>
+        {needs.length > 0 ? (
+          <section aria-labelledby="home-needs" className="mt-10 flex flex-col gap-3">
+            <SectionHeading id="home-needs" tone="needsYou">
               Needs you · {needs.length}
             </SectionHeading>
-            <div className="flex flex-col border-t border-line">
-              {needs.map((n) =>
-                n.kind === 'review' ? (
-                  <Link
-                    key={n.key}
-                    to="/missions/$missionId/review"
-                    params={{ missionId: n.missionId }}
-                    className={rowLink}
-                  >
-                    <span>{n.title}</span>
-                    <Spec>{n.meta}</Spec>
-                  </Link>
-                ) : (
-                  <Link
-                    key={n.key}
-                    to="/missions/$missionId"
-                    params={{ missionId: n.missionId }}
-                    className={rowLink}
-                  >
-                    <span>{n.title}</span>
-                    <Spec>{n.meta}</Spec>
-                  </Link>
-                ),
-              )}
-              {needs.length === 0 ? (
-                <p className="m-0 py-3 text-ink-muted">Nothing is waiting on you.</p>
-              ) : null}
-            </div>
+            <ul className="m-0 flex list-none flex-col border border-line bg-surface-raised p-0">
+              {needs.map((n) => (
+                <NeedsYouRow key={n.key} item={n} />
+              ))}
+            </ul>
           </section>
+        ) : null}
 
-          <section className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
-            <SectionHeading>Missions</SectionHeading>
-            <div className="flex flex-col border-t border-line">
+        {newHere ? <GettingStartedCard /> : null}
+
+        <div className="mt-10 grid gap-x-12 gap-y-10 lg:grid-cols-[1.6fr_1fr]">
+          <section aria-labelledby="home-missions" className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-4">
+              <SectionHeading id="home-missions">Missions</SectionHeading>
+              <Link to="/board" className={inlineLinkClass}>
+                All missions →
+              </Link>
+            </div>
+            <ul className="m-0 list-none border-t border-line p-0">
               {missions.map((m) => {
-                const st = missionStatus[m.status]
-                const to =
-                  m.status === 'needsYou'
-                    ? '/missions/$missionId/review'
-                    : m.status === 'merged'
-                      ? '/missions/$missionId/merged'
-                      : '/missions/$missionId'
+                const line = missionLine(s, m)
                 return (
-                  <Link key={m.id} to={to} params={{ missionId: m.id }} className={rowLink}>
-                    <span>{m.title}</span>
-                    <SpecStatus tone={st.tone}>
-                      {missionNo(m)} · {st.label}
-                    </SpecStatus>
-                  </Link>
+                  <li key={m.id}>
+                    <Link to={missionRoute(s, m)} params={{ missionId: m.id }} className={rowLink}>
+                      <Spec className="w-9 shrink-0">{missionNo(m)}</Spec>
+                      <span className="min-w-0 grow truncate">{m.title}</span>
+                      <Status tone={line.tone} className="shrink-0">
+                        {line.words}
+                      </Status>
+                    </Link>
+                  </li>
                 )
               })}
-            </div>
-            <Link to="/board" className={inlineLinkClass}>
-              All missions →
-            </Link>
+              {missions.length === 0 ? (
+                <li className="border-b border-line-subtle py-3 text-ink-muted">
+                  Your missions show here once you start one.
+                </li>
+              ) : null}
+            </ul>
           </section>
 
-          <section className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
-            <SectionHeading>Agents · {agents.length} connected</SectionHeading>
+          <section aria-labelledby="home-agents" className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-4">
+              <SectionHeading id="home-agents">Agents · {agents.length} connected</SectionHeading>
+              <Link to="/setup/agents" className={inlineLinkClass}>
+                + Connect an agent
+              </Link>
+            </div>
             <ul className="m-0 list-none border-t border-line p-0">
               {agents.map((a) => (
                 <li
                   key={a.id}
-                  className="flex min-h-10 items-center justify-between gap-3 border-b border-line-subtle"
+                  className="flex min-h-11 items-center justify-between gap-3 border-b border-line-subtle"
                 >
-                  <span>{a.name}</span>
-                  <Spec>{a.vendor}</Spec>
+                  <span className="truncate">{a.name}</span>
+                  <Spec className="shrink-0">{a.vendor}</Spec>
                 </li>
               ))}
             </ul>
-            <Link to="/setup/agents" className={inlineLinkClass}>
-              + Connect an agent
-            </Link>
           </section>
         </div>
+        {newHere ? null : <GettingStartedCard />}
       </main>
     </Page>
   )

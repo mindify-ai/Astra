@@ -127,6 +127,7 @@ export function MessageItem({
   last,
   outputOpen = false,
   dense = false,
+  docked = false,
 }: {
   message: Message
   showStatus: boolean
@@ -136,6 +137,8 @@ export function MessageItem({
   outputOpen?: boolean
   /** Tighter rows for narrow panes (side chat, workbench). */
   dense?: boolean
+  /** Pending approvals are answered in the dock above the composer; here they only say so. */
+  docked?: boolean
 }) {
   const s = useAstraState()
   // A hosted agent's run that reached the thread as its event stream reads as its answer and its tool calls.
@@ -221,8 +224,63 @@ export function MessageItem({
             className="mt-1"
           />
         ) : null}
-        {approval ? <ApprovalActions approval={approval} variant={variant} /> : null}
+        {approval ? (
+          docked && approval.state === 'pending' ? (
+            <Status tone="needsYou" className="mt-2">
+              Waiting for an answer, below
+            </Status>
+          ) : (
+            <ApprovalActions approval={approval} variant={variant} />
+          )
+        ) : null}
       </div>
     </li>
+  )
+}
+
+/**
+ * The command that is waiting, held over the composer so it never scrolls away: who asks, what they want to run,
+ * and the answer. With several waiting it shows them one at a time, oldest first.
+ */
+export function ApprovalDock({
+  missionId,
+  variant = 'desktop',
+  className,
+}: {
+  missionId: string
+  variant?: ActionsVariant
+  className?: string
+}) {
+  const s = useAstraState()
+  const waiting = Object.values(s.approvals)
+    .filter((a) => a.missionId === missionId && a.state === 'pending')
+    .sort((a, b) => a.id.localeCompare(b.id))
+  const approval = waiting[0]
+  if (!approval) return null
+  const ma = s.missionAgents[approval.missionAgentId]
+  return (
+    <section
+      aria-label="Waiting for your answer"
+      className={cx(
+        'astra-pop flex flex-wrap items-end gap-x-6 gap-y-1 border border-line-strong bg-surface-raised p-4',
+        className,
+      )}
+    >
+      <div className="flex min-w-0 grow basis-60 flex-col gap-1.5">
+        <Status tone="needsYou">
+          {ma ? roleName[ma.role] : 'An agent'} needs you
+          {waiting.length > 1 ? ` · 1 of ${waiting.length}` : ''}
+        </Status>
+        <p className="m-0">{approval.prompt}</p>
+        {approval.command ? (
+          <code className="block overflow-x-auto border border-line bg-surface px-3 py-2 font-mono text-data whitespace-pre">
+            {approval.command}
+          </code>
+        ) : null}
+      </div>
+      <div className={variant === 'desktop' ? 'shrink-0' : 'w-full'}>
+        <ApprovalActions approval={approval} variant={variant} />
+      </div>
+    </section>
   )
 }

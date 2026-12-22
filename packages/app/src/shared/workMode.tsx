@@ -43,12 +43,15 @@ export function WorkModeToggles({
   onChange,
   disabled,
   label = 'Work mode',
+  dense = false,
   className,
 }: {
   value: WorkMode | null
   onChange: (mode: WorkMode) => void
   disabled?: boolean
   label?: string
+  /** For a narrow pane. */
+  dense?: boolean
   className?: string
 }) {
   return (
@@ -65,7 +68,8 @@ export function WorkModeToggles({
           title={`${workModeInfo[m].label}: ${workModeInfo[m].description}`}
           onClick={() => onChange(m)}
           className={cx(
-            'h-8 border-0 px-3 text-label uppercase not-first:border-l not-first:border-line-strong disabled:opacity-50',
+            'h-8 border-0 uppercase not-first:border-l not-first:border-line-strong disabled:opacity-50',
+            dense ? 'px-2 text-[11px] font-semibold tracking-[0.08em]' : 'px-3 text-label',
             m === value ? 'bg-invert text-on-invert' : 'bg-transparent text-ink hover:bg-surface-raised',
           )}
         >
