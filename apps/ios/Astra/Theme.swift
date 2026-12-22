@@ -101,12 +101,14 @@ struct Field: View {
     let label: String
     @Binding var value: String
     var keyboard = UIKeyboardType.default
+    @FocusState private var focused: Bool
     @Environment(\.astra) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Capitals(label, .kicker).foregroundStyle(colors.inkMuted).accessibilityHidden(true)
             TextField("", text: $value)
+                .focused($focused)
                 .text(.body)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)
@@ -115,6 +117,9 @@ struct Field: View {
                 .frame(minHeight: 48)
                 .background(colors.surfaceRaised, in: .rect(cornerRadius: 2))
                 .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(colors.lineStrong, lineWidth: 1) }
+                // The text field itself ends inside the padding; the whole box is the target.
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
                 .accessibilityLabel(label)
         }
     }

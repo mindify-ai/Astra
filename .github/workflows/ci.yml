@@ -192,8 +192,9 @@ jobs:
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          adb pull /sdcard/Android/data/ai.mindify.astra.preview/files/shots "$RUNNER_TEMP/shots" || true
-          adb logcat -d > "$RUNNER_TEMP/shots/logcat.txt" || true
+          # Without a phone, adb waits for one forever.
+          timeout 60 adb pull /sdcard/Android/data/ai.mindify.astra.preview/files/shots "$RUNNER_TEMP/shots" || true
+          timeout 60 adb logcat -d > "$RUNNER_TEMP/shots/logcat.txt" || true
           cp "$RUNNER_TEMP"/*.log "$RUNNER_TEMP/shots/" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

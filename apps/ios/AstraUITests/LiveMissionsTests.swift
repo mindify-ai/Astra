@@ -59,7 +59,7 @@ final class LiveMissionsTests: XCTestCase {
 
     private func fill(_ field: String, with text: String) {
         let element = app.textFields[field]
-        // At the end of the text, so deleting takes all of it.
+        // In the box's edge, which puts the cursor at the end of the text, so deleting takes all of it.
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         let old = element.value as? String ?? ""
         element.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
