@@ -24,23 +24,22 @@ import {
   Avatar,
   Button,
   buttonClass,
+  ChevronRightIcon,
   cx,
   Data,
-  Eyebrow,
   Field,
   Fieldset,
   inlineLinkClass,
   KVList,
   Meter,
-  MobileTopBar,
   Radio,
   Spec,
   Status,
   TextArea,
   TextInput,
 } from '@astra/ui'
-import { Link } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import {
   useAstraState,
   useClient,
@@ -52,7 +51,8 @@ import {
   useUi,
 } from '../context'
 import { useCredit } from '../credit'
-import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
+import { useLinkRenderer } from '../mobile/links'
+import { BackBar, BrandBar, MobileFrame, MobileTabs } from '../mobile/MobileShell'
 import {
   defaultPreferences,
   exportPreferences,
@@ -64,6 +64,7 @@ import { Check } from '../shared/check'
 import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { PlanCards } from '../shared/plans'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { PageIntro } from '../shell/PageIntro'
 import { usageTone } from '../shell/UsageMeter'
 import { TOOLS, type ToolInfo } from '../tools'
 import { progressWords, useUpdates } from '../updates'
@@ -71,10 +72,14 @@ import { RemoteAccessSection, RemoteComputersSection } from './RemoteAccess'
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={`settings-${id}`} className="flex scroll-mt-6 flex-col gap-4" id={id}>
-      <Eyebrow as="h2" id={`settings-${id}`}>
+    <section
+      aria-labelledby={`settings-${id}`}
+      className="flex scroll-mt-0 flex-col gap-5 border-t border-line pt-8 pb-12"
+      id={id}
+    >
+      <h2 id={`settings-${id}`} className="m-0 text-label uppercase">
         {title}
-      </Eyebrow>
+      </h2>
       {children}
     </section>
   )
@@ -511,11 +516,14 @@ const CORE = [
   { name: 'Getting started', description: 'A short guide to your first mission.', to: '/guide' },
 ] as const
 
+/** OPEN beside a feature: a button, or on a phone a quiet label at the end of the row. */
+const openClass = (mobile?: boolean) =>
+  mobile ? buttonClass('text', 'touchSm', 'px-0! text-ink') : buttonClass('outline', 'sm')
+
 function ToolRow({ tool, mobile }: { tool: ToolInfo; mobile?: boolean }) {
   const ui = useUi()
   const telemetry = useTelemetry()
   const on = ui.tools[tool.id]
-  const size = mobile ? 'touch' : 'sm'
   const panel =
     tool.id === 'terminal'
       ? () => ui.setTerminalOpen(true)
@@ -524,7 +532,7 @@ function ToolRow({ tool, mobile }: { tool: ToolInfo; mobile?: boolean }) {
         : null
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
-      <span className="flex min-w-0 grow basis-60 flex-col">
+      <span className={cx('flex min-w-0 grow flex-col', mobile ? 'basis-0' : 'basis-60')}>
         <Check
           checked={on}
           touch={mobile}
@@ -537,13 +545,13 @@ function ToolRow({ tool, mobile }: { tool: ToolInfo; mobile?: boolean }) {
         </Check>
         <span className="pl-6 text-[13px] leading-5 text-ink-muted">{tool.description}</span>
       </span>
-      <Status tone={on ? 'success' : 'idle'}>{on ? 'On' : 'Off'}</Status>
+      {mobile ? null : <Status tone={on ? 'success' : 'idle'}>{on ? 'On' : 'Off'}</Status>}
       {on && tool.to ? (
-        <Link to={tool.to} className={buttonClass('outline', size)} aria-label={`Open ${tool.name}`}>
+        <Link to={tool.to} className={openClass(mobile)} aria-label={`Open ${tool.name}`}>
           Open
         </Link>
       ) : on && panel ? (
-        <Button variant="outline" size={size} onClick={panel} aria-label={`Open ${tool.name}`}>
+        <Button variant="outline" size="sm" onClick={panel} aria-label={`Open ${tool.name}`}>
           Open
         </Button>
       ) : null}
@@ -553,30 +561,29 @@ function ToolRow({ tool, mobile }: { tool: ToolInfo; mobile?: boolean }) {
 
 /**
  * Every optional tool in one place: turn each on or off on this device, and open it from here. A tool that is
- * off leaves the menu, the command palette, the header and the phone tabs.
+ * off leaves the sidebar, the command palette and the phone tabs.
  */
 function FeaturesSection({ mobile }: { mobile?: boolean }) {
   const host = useHost()
   const { layout } = usePlatform()
-  const size = mobile ? 'touch' : 'sm'
   const tools = TOOLS.filter(
     (t) => (!t.needs || host[t.needs]) && (!t.desktopOnly || layout === 'desktop') && (!mobile || t.phone),
   )
   return (
     <Section id="features" title="Features">
       <p className="m-0 max-w-[640px] text-ink-muted">
-        Turn tools on or off on this device. A tool that is off leaves the menu, the command palette and the
-        header; your workspace does not change.
+        Turn tools on or off on this device. A tool that is off leaves the {mobile ? 'tabs' : 'sidebar'} and
+        the command palette; your workspace does not change.
       </p>
       <ul className="m-0 flex max-w-[720px] list-none flex-col border-t border-line p-0">
         {CORE.map((c) => (
           <li key={c.to} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
-            <span className="flex min-w-0 grow basis-60 flex-col">
+            <span className={cx('flex min-w-0 grow flex-col', mobile ? 'basis-0' : 'basis-60')}>
               <span className="font-medium">{c.name}</span>
               <span className="text-[13px] leading-5 text-ink-muted">{c.description}</span>
             </span>
-            <Status tone="success">Always on</Status>
-            <Link to={c.to} className={buttonClass('outline', size)} aria-label={`Open ${c.name}`}>
+            {mobile ? null : <Status tone="success">Always on</Status>}
+            <Link to={c.to} className={openClass(mobile)} aria-label={`Open ${c.name}`}>
               Open
             </Link>
           </li>
@@ -1135,12 +1142,52 @@ const GROUPS: { label: string; sections: SectionLink[] }[] = [
   },
 ]
 
+/** Shows only the sections whose words match what is typed; null while nothing is. */
+function useSettingSearch(body: RefObject<HTMLElement | null>, query: string): string[] | null {
+  const [found, setFound] = useState<string[] | null>(null)
+  useEffect(() => {
+    const words = query.trim().toLowerCase()
+    const sections = [...(body.current?.querySelectorAll<HTMLElement>(':scope > section[id]') ?? [])]
+    const hits = sections.filter((el) => (el.textContent ?? '').toLowerCase().includes(words))
+    for (const el of sections) el.hidden = words !== '' && !hits.includes(el)
+    setFound(words ? hits.map((el) => el.id) : null)
+  }, [body, query])
+  return found
+}
+
+/** The section being read: the last one whose top has passed the top of the window. */
+function useSectionInView(body: RefObject<HTMLElement | null>): string | null {
+  const [at, setAt] = useState<string | null>(null)
+  useEffect(() => {
+    const scroller = document.getElementById('astra-screen')
+    if (!scroller) return
+    const read = () => {
+      const top = scroller.getBoundingClientRect().top + 96
+      const sections = [
+        ...(body.current?.querySelectorAll<HTMLElement>(':scope > section[id]') ?? []),
+      ].filter((el) => !el.hidden)
+      const end =
+        scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+      const passed = sections.filter((el) => el.getBoundingClientRect().top <= top)
+      setAt((end ? sections.at(-1) : (passed.at(-1) ?? sections[0]))?.id ?? null)
+    }
+    read()
+    scroller.addEventListener('scroll', read, { passive: true })
+    return () => scroller.removeEventListener('scroll', read)
+  }, [body])
+  return at
+}
+
 /**
  * Settings: your account and membership, the features you use (turned on or off here, and opened from here),
  * remote access, and this device's preferences.
  */
 export function Settings() {
   const host = useHost()
+  const body = useRef<HTMLElement>(null)
+  const [query, setQuery] = useState('')
+  const found = useSettingSearch(body, query)
+  const at = useSectionInView(body)
   // The web app opens your computers; a computer offers itself.
   const remote = host.remoteAccess ? (host.remoteAccess.viewerOnly ? 'view' : 'offer') : null
   const groups = GROUPS.map((g) => ({
@@ -1150,24 +1197,44 @@ export function Settings() {
     ),
   }))
   return (
-    <Page header={<AppHeader nav={null} />}>
-      <div className="flex min-w-0 grow gap-12 p-8">
-        <nav aria-label="Settings sections" className="sticky top-8 hidden w-44 shrink-0 self-start md:block">
-          <div className="flex flex-col gap-6">
-            {groups.map((g) => (
+    <Page header={<AppHeader title="Settings" />}>
+      <div className="flex min-w-0 grow gap-12 px-6 py-8">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-8 hidden max-h-[calc(100dvh-120px)] w-48 shrink-0 flex-col gap-6 self-start overflow-y-auto md:flex"
+        >
+          <TextInput
+            type="search"
+            size="sm"
+            aria-label="Find a setting"
+            placeholder="Find a setting"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+            }}
+          />
+          {groups.map((g) => {
+            const shown = g.sections.filter((sec) => !found || found.includes(sec.id))
+            if (shown.length === 0) return null
+            return (
               <div key={g.label} className="flex flex-col gap-2">
                 <Spec>{g.label.toUpperCase()}</Spec>
                 <ul className="m-0 flex list-none flex-col border-l border-line p-0">
-                  {g.sections.map((sec) => (
+                  {shown.map((sec) => (
                     <li key={sec.id}>
                       <a
                         href={`#${sec.id}`}
+                        aria-current={at === sec.id ? 'true' : undefined}
                         onClick={(e) => {
                           // Hash routing owns the address bar on the desktop app: scroll instead of navigating.
                           e.preventDefault()
                           document.getElementById(sec.id)?.scrollIntoView?.({ block: 'start' })
                         }}
-                        className="flex h-8 items-center pl-4 text-ink-muted no-underline hover:text-ink"
+                        className={cx(
+                          '-ml-px flex h-8 items-center border-l pl-4 no-underline transition-colors hover:text-ink',
+                          at === sec.id ? 'border-signal text-ink' : 'border-transparent text-ink-muted',
+                        )}
                       >
                         {sec.label}
                       </a>
@@ -1175,18 +1242,21 @@ export function Settings() {
                   ))}
                 </ul>
               </div>
-            ))}
-          </div>
+            )
+          })}
         </nav>
-        <main className="flex min-w-0 max-w-[720px] grow flex-col gap-12">
-          <div className="flex flex-col gap-2">
-            <Eyebrow>Settings</Eyebrow>
-            <h1 className="m-0 text-title">Your account, features and this device</h1>
+        <main ref={body} className="flex min-w-0 max-w-[720px] grow flex-col">
+          <PageIntro title="Settings" className="pb-10">
             <p className="m-0 text-ink-muted">
               Turn features on or off and open them from here. Preferences are kept on this device; workspace
               data syncs as before.
             </p>
-          </div>
+          </PageIntro>
+          {found?.length === 0 ? (
+            <p role="status" className="m-0 border-t border-line pt-8 text-ink-muted">
+              No setting matches “{query.trim()}”.
+            </p>
+          ) : null}
           <AccountSection />
           <MembershipSection />
           <WorkspacesSection />
@@ -1204,31 +1274,109 @@ export function Settings() {
   )
 }
 
-/** Settings on phones: account, membership, your computers (remote access), features, theme and usage data. */
+/**
+ * Settings on phones, as the system's own settings are: a list of places with what each is set to, and each one its
+ * own screen (`/settings#features`), which a link from elsewhere opens directly.
+ */
 export function MobileSettings() {
   const { mobileVariant } = usePlatform()
+  const s = useAstraState()
+  const ui = useUi()
+  const host = useHost()
   const render = useLinkRenderer()
+  const hash = useRouterState({ select: (r) => r.location.hash })
+  const ios = mobileVariant === 'ios'
+  const me = s.people[s.me]
+  const groups: { label: string; rows: { id: string; label: string; value?: string; body: ReactNode }[] }[] =
+    [
+      {
+        label: 'You',
+        rows: [
+          { id: 'account', label: 'Account', value: me?.name, body: <AccountSection mobile /> },
+          { id: 'membership', label: ASTRA_MEMBER.name, body: <MembershipSection mobile /> },
+          ...(host.workspaces
+            ? [{ id: 'workspaces', label: 'Workspaces', body: <WorkspacesSection mobile /> }]
+            : []),
+          ...(host.remoteAccess
+            ? [
+                {
+                  id: 'computers',
+                  label: 'Your computers',
+                  value: host.remoteAccess.viewing?.name,
+                  body: <RemoteComputersSection />,
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        label: 'Astra',
+        rows: [
+          { id: 'features', label: 'Features', body: <FeaturesSection mobile /> },
+          { id: 'agents', label: 'Agents', body: <AgentsSection mobile /> },
+        ],
+      },
+      {
+        label: 'This phone',
+        rows: [
+          {
+            id: 'appearance',
+            label: 'Appearance',
+            value: ui.theme === 'system' ? 'Automatic' : ui.theme === 'dark' ? 'Dark' : 'Light',
+            body: <AppearanceSection />,
+          },
+          { id: 'privacy', label: 'Usage data', body: <PrivacySection mobile /> },
+          { id: 'about', label: 'About', body: <AboutSection /> },
+        ],
+      },
+    ]
+  const open = groups.flatMap((g) => g.rows).find((r) => r.id === hash)
+  if (open)
+    return (
+      <MobileFrame
+        key={open.id}
+        top={<BackBar title={open.label} to="/settings" />}
+        pushed
+        className="px-4 pb-[max(env(safe-area-inset-bottom),24px)] [&>section]:border-t-0 [&>section]:pt-4 [&>section>h2]:sr-only"
+      >
+        {open.body}
+      </MobileFrame>
+    )
+  const row = (to: string, label: string, value?: string) =>
+    render({
+      to,
+      className:
+        'flex min-h-13 items-center gap-3 border-b border-line-subtle text-ink no-underline last:border-b-0 active:bg-surface-overlay',
+      children: (
+        <>
+          <span className="grow text-[16px] leading-6">{label}</span>
+          {value ? <span className="max-w-[45%] truncate text-ink-muted">{value}</span> : null}
+          {ios ? <ChevronRightIcon className="shrink-0 text-ink-muted" /> : null}
+        </>
+      ),
+    })
   return (
     <MobileFrame
-      top={
-        <MobileTopBar
-          variant={mobileVariant}
-          title="Settings"
-          back={{ to: '/', label: 'Home' }}
-          renderLink={render}
-        />
-      }
-      className="flex flex-col gap-8 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
+      top={<BrandBar />}
+      bottom={<MobileTabs active="settings" />}
+      className="flex flex-col gap-6 px-4 pt-2 pb-8"
     >
-      <AccountSection mobile />
-      <MembershipSection mobile />
-      <WorkspacesSection mobile />
-      <RemoteComputersSection />
-      <FeaturesSection mobile />
-      <AgentsSection mobile />
-      <AppearanceSection />
-      <PrivacySection mobile />
-      <AboutSection />
+      <h1 className="m-0 text-display-sm uppercase">Settings</h1>
+      {groups.map((g) => (
+        <section key={g.label} aria-label={g.label} className="flex flex-col gap-2">
+          <Spec>{g.label}</Spec>
+          {/* iOS groups its rows in a panel; Android runs them the full width. */}
+          <div className={ios ? 'border border-line bg-surface-raised px-4' : 'border-t border-line'}>
+            {g.rows.map((r) => row(`/settings#${r.id}`, r.label, r.value))}
+            {g.label === 'Astra' ? (
+              <>
+                {row('/people', 'People')}
+                {row('/guide', 'Getting started')}
+              </>
+            ) : null}
+          </div>
+        </section>
+      ))}
     </MobileFrame>
   )
 }

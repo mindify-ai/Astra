@@ -28,6 +28,7 @@ import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useConnectivity, useHost, usePlatform, useTelemetry } from '../context'
 import { AppHeader } from '../shell/AppHeader'
+import { useStandAlone } from '../shell/Frame'
 import { noServer } from './AccountSignIn'
 import { SignIn } from './SignIn'
 
@@ -572,6 +573,7 @@ export function RemoteComputersSection() {
  * computer keeps its threads where they are, and a phone keeps its own.
  */
 export function RemoteSignIn() {
+  useStandAlone()
   const { account, remoteAccess, openUrl, copy, focusWindow } = useHost()
   const { layout } = usePlatform()
   const navigate = useNavigate()

@@ -6,7 +6,7 @@ stays under a limit you set.
 
 There is one solver, used two ways:
 
-- **People** use the Thermal design screen (`/thermal`: app menu, command palette, or Settings → About). It works
+- **People** use the Thermal design screen (`/thermal`: More tools in the sidebar, the command palette, or Settings → Features). It works
   on desktop, web and phones, and offline.
 - **Agents** run the same solver on case files in the repository, as a tool on the runner node.
 

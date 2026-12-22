@@ -98,12 +98,19 @@ A change is live only once that run is green, so check it before telling anyone 
    - Labels and buttons use the uppercase capitals voice; body copy is sentence case.
 6. **Every screen has a desktop and a phone form.**
    - Register routes in `src/router.tsx`, using `<Adaptive desktop mobile/>` when a phone layout exists.
-   - Desktop screens use `Page` + `AppHeader` with the right variant: `nav`, `repoSelect`, `step`, `actions`.
-   - Phone screens use `MobileFrame`, `BrandBar`/`MissionTopBar` and `MobileTabs`.
+   - The desktop has one way around: `shell/Sidebar.tsx`, drawn once by `shell/Frame.tsx` around every route. It
+     folds to a rail of icons (⌘\ / Ctrl+\, narrow windows, the code editor). Never add navigation to a screen.
+   - Desktop screens use `Page` + `AppHeader` (`title`, `lead`, `people`, `actions`). `Page` owns the scroller
+     (`#astra-screen`); a screen that fills the window passes `fill`. Mission screens use `MissionHeader`, whose
+     tabs (Thread, Map, Results, Summary) are the only way between a mission's views.
+   - Phone screens use `MobileFrame` with `BrandBar` and `MobileTabs` at the top level, and `BackBar` or
+     `MobileMissionBar` with `pushed` one level down. Extra detail goes in a `MobileSheet`.
+   - What waits on the person (`needsYou.ts`) can be answered where it is shown: Home, the board, the thread's dock.
    - iOS and Android differ on purpose: back affordance, title alignment, approve/deny order, segmented
      control vs. tabs, tab-bar style. Follow the existing components.
 7. **Platform chrome.** macOS draws red, amber and green window controls on the left (`window-*` tokens) and uses the system menu bar.
-   Windows, Linux and the web open the app menu from the Astra mark. Window actions and native capabilities
+   Windows and Linux draw their controls on the right of the header. The account menu at the foot of the sidebar
+   holds Settings, features, repositories and signing out on every platform. Window actions and native capabilities
    (`pickFolder`, `copy`, `signOut`) arrive through `AstraProvider` props (`windowActions`, `host`). Check
    `useHost()` for the capability; never import Tauri APIs in `packages/app`.
 8. **Offline is a feature.**

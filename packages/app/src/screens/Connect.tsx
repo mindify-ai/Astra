@@ -49,6 +49,7 @@ import { useAstraState, useClient, useHost } from '../context'
 import { useCredit } from '../credit'
 import { ASTRA_CLOUD_AGENT_ID, agentCatalog, personName, platformLabel } from '../select'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { PageIntro } from '../shell/PageIntro'
 import { AgentTypesSection } from './AgentTypes'
 import { McpServersSection } from './McpServers'
 import { SkillsSection } from './Skills'
@@ -892,26 +893,23 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
     <Page
       header={
         <AppHeader
-          repoSelect
-          nav={null}
+          title="Agents"
           actions={
-            <Link to="/" className={buttonClass('primary', 'sm')}>
-              CONTINUE →
+            <Link to="/" className={buttonClass('outline', 'sm')}>
+              Continue →
             </Link>
           }
         />
       }
     >
       <div className="flex grow flex-wrap">
-        <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 p-8">
-          <div className="flex max-w-[640px] flex-col gap-2">
-            <Eyebrow>Agents</Eyebrow>
-            <h1 className="m-0 text-title">Your agents</h1>
+        <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-6 py-8">
+          <PageIntro title="Your agents">
             <p className="m-0 text-ink-muted">
               Pick an agent, set it up on the right, and connect. Each one runs where you put it and keeps its
               keys there.
             </p>
-          </div>
+          </PageIntro>
           <div className="max-w-[720px]">
             <UnderlineTabs options={AGENTS_TABS} value={tab} onChange={setTab} />
           </div>
@@ -956,7 +954,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
                       />
                     )}
                   </Field>
-                  <fieldset className="m-0 min-w-0 flex-[1_1_360px] border-0 p-0">
+                  <fieldset className="m-0 min-w-0 flex-[1_1_520px] border-0 p-0">
                     <legend className="sr-only">Kind of agent</legend>
                     <Segmented options={kinds} value={kind} onChange={setKind} />
                   </fieldset>

@@ -36,24 +36,24 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useAstraState, useClient, useUi } from '../context'
+import { useAstraState, useClient, usePlatform, useUi } from '../context'
 import {
   agentNames,
   agentOf,
   agentStatus,
   canSteer,
   hhmm,
-  members,
   missionAgents,
   missionNo,
   personName,
 } from '../select'
 import { DecisionPanel, decidedBy, oddsOf, shapeTitle, useChooseTopology } from '../shared/decision'
-import { ArchivedBanner, MissionActions } from '../shared/missionActions'
+import { ArchivedBanner } from '../shared/missionActions'
 import { AddAgentForm, AgentControls, useCanChangeTeam } from '../shared/missionTeam'
 import { TopologyGlyph } from '../shared/topology'
 import { workModeShort } from '../shared/workMode'
-import { AppHeader, NewMissionButton, Page, ShareButton } from '../shell/AppHeader'
+import { Page } from '../shell/AppHeader'
+import { MissionHeader } from '../shell/MissionHeader'
 import { MissionNotFound, useMissionPresence } from './common'
 import {
   CENTER,
@@ -80,7 +80,10 @@ import {
 
 export { placeAgents } from './mapLayout'
 
-const ZOOM = { min: 0.5, max: 1.75, step: 0.25 }
+const ZOOM = { min: 0.3, max: 1.75, step: 0.25 }
+/** The zoom that shows the whole map in a viewport of this size, never past its natural size. */
+const fitZoom = (w: number, h: number) =>
+  Math.min(1, Math.max(ZOOM.min, Math.min((w - 32) / W, h > 0 ? (h - 48) / H : 1)))
 const TWEEN_MS = 320
 const KEY_STEP = 16
 
@@ -210,7 +213,7 @@ function StageStrip({
   return (
     <ol
       aria-label="Stages"
-      className="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-2 border border-t-0 border-line-subtle bg-surface-alt px-4 py-3"
+      className="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface-alt px-6 py-3"
     >
       {steps.map((step, i) => (
         <li key={step.key} className="flex items-center gap-3">
@@ -336,6 +339,7 @@ export function MapView({ missionId }: { missionId: string }) {
   const s = useAstraState()
   const client = useClient()
   const ui = useUi()
+  const mobile = usePlatform().layout === 'mobile'
   const mission = s.missions[missionId]
   const agents = missionAgents(s, missionId)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -410,7 +414,8 @@ export function MapView({ missionId }: { missionId: string }) {
   // The whole map is in view when it opens, however narrow the window.
   useEffect(() => {
     const w = viewport.current?.clientWidth ?? 0
-    if (w > 0) setZoom(Math.min(1, Math.max(ZOOM.min, (w - 32) / W)))
+    const h = viewport.current?.clientHeight ?? 0
+    if (w > 0) setZoom(fitZoom(w, h))
   }, [])
 
   if (!mission) return <MissionNotFound />
@@ -423,13 +428,6 @@ export function MapView({ missionId }: { missionId: string }) {
   const selected = coreSelected
     ? undefined
     : (selectedId && s.missionAgents[selectedId]) || agents.find((a) => a.status === 'working') || agents[0]
-  const counts = {
-    working: agents.filter((a) => a.status === 'working').length,
-    // A decision waiting for a person is the mission's own "needs you", before any agent exists.
-    needs:
-      agents.filter((a) => a.status === 'needsYou').length +
-      (decisionOf(mission)?.state === 'review' ? 1 : 0),
-  }
   const label = (id: string) => (id === MISSION ? `Mission ${missionNo(mission)}` : (names[id] ?? 'Agent'))
 
   const startDrag = (id: string, e: ReactPointerEvent<HTMLElement>) => {
@@ -521,8 +519,7 @@ export function MapView({ missionId }: { missionId: string }) {
     setZoom((z) => Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round((z + dz) * 100) / 100)))
   const fit = () => {
     setPan({ x: 0, y: 0 })
-    const w = viewport.current?.clientWidth ?? W
-    setZoom(Math.min(1, Math.max(ZOOM.min, (w - 32) / W)))
+    setZoom(fitZoom(viewport.current?.clientWidth ?? W, viewport.current?.clientHeight ?? H))
   }
   const resetLayout = () => {
     setCustom(null)
@@ -572,47 +569,20 @@ export function MapView({ missionId }: { missionId: string }) {
   const branches = parallelBuilders(topology)
 
   return (
-    <Page
-      header={
-        <AppHeader
-          repoSelect
-          nav="map"
-          people={members(s, missionId).map((p) => p.person)}
-          actions={
-            <>
-              <MissionActions missionId={missionId} />
-              <ShareButton missionId={missionId} />
-              <NewMissionButton />
-            </>
-          }
-        />
-      }
-    >
-      <div className="flex grow flex-wrap">
-        <main className="flex min-w-0 flex-[999_1_560px] flex-col">
+    <Page fill header={<MissionHeader missionId={missionId} view="map" />}>
+      <div className={cx('flex min-h-0 grow', mobile && 'flex-col overflow-y-auto')}>
+        <main className={cx('flex min-w-0 grow flex-col', mobile && 'min-h-[60dvh] shrink-0')}>
           <ArchivedBanner missionId={missionId} />
-          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-8 py-6">
-            <div className="flex flex-col gap-2">
-              <Eyebrow>Mission {missionNo(mission)}</Eyebrow>
-              <h1 className="m-0 text-title">{mission.title}</h1>
-            </div>
-            <Spec>
-              {shapeTitle(mission, agents.length)} ·{' '}
-              {agents.length === 1 ? '1 agent' : `${agents.length} agents`} · {counts.working} working ·{' '}
-              {counts.needs} needs you
-            </Spec>
-          </div>
-          <div className="px-8 pb-8">
+          <div className="flex min-h-0 grow flex-col">
             <div
               ref={viewport}
               role="application"
               aria-label="Mission map"
               aria-describedby="astra-map-hint"
               className={cx(
-                'relative touch-none overflow-hidden border border-line-subtle bg-surface select-none',
+                'relative min-h-80 grow touch-none overflow-hidden bg-surface select-none',
                 isPanning ? 'cursor-grabbing' : 'cursor-grab',
               )}
-              style={{ height: H }}
               onPointerDown={startPan}
               onPointerMove={movePan}
               onPointerUp={endPan}
@@ -967,9 +937,11 @@ export function MapView({ missionId }: { missionId: string }) {
               </div>
               <div className="pointer-events-none absolute inset-x-3 bottom-3 z-40 flex flex-wrap items-end justify-between gap-x-8 gap-y-1 font-mono text-spec text-ink-muted uppercase">
                 <p id="astra-map-hint" className="m-0">
-                  Drag to arrange · Drop on an agent to swap · Arrow keys nudge · ⌘ + scroll to zoom
+                  {mobile
+                    ? 'Tap an agent for its detail'
+                    : 'Drag to arrange · Drop on an agent to swap · Arrow keys nudge · ⌘ + scroll to zoom'}
                 </p>
-                <Legend />
+                {mobile ? null : <Legend />}
               </div>
               <p className="sr-only" aria-live="polite">
                 {announce}
@@ -980,91 +952,96 @@ export function MapView({ missionId }: { missionId: string }) {
         </main>
 
         <aside
-          style={{ flexBasis: asideWidth }}
-          className="relative box-border flex flex-[1_1_320px] flex-col gap-6 border-l border-line bg-surface-alt p-6"
+          style={mobile ? undefined : { width: asideWidth }}
+          className={cx(
+            'relative box-border flex shrink-0 flex-col bg-surface-alt',
+            mobile ? 'border-t border-line' : 'min-h-0 border-l border-line',
+          )}
         >
-          <ResizeHandle {...asideHandle} label="Resize details" />
-          {coreSelected ? (
-            <>
-              <DecisionPanel mission={mission} />
-              <div className="flex flex-wrap gap-3">
-                <Link
-                  to="/missions/$missionId"
-                  params={{ missionId }}
-                  className={buttonClass('primary', 'md')}
-                >
-                  Open thread
-                </Link>
-              </div>
-            </>
-          ) : selected ? (
-            <>
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Selected agent</Eyebrow>
-                <h2 className="m-0 text-title">{names[selected.id]}</h2>
-                <Spec>
-                  {[
-                    agentOf(s, selected)?.name,
-                    agentOf(s, selected)?.vendor,
-                    agentOf(s, selected)?.runsOn === 'server'
-                      ? 'Your server'
-                      : agentOf(s, selected)?.transport,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Spec>
-                <Status tone={agentStatus[selected.status].tone}>
-                  {agentStatus[selected.status].label}
-                  {selected.steeredBy ? ` · steered by ${personName(s, selected.steeredBy)}` : ''}
-                </Status>
-              </div>
-              <KVList
-                dense
-                items={[
-                  { k: 'Task', v: selected.task ?? '—' },
-                  { k: 'Branch', v: <Data>{selected.branch ?? mission.branch}</Data> },
-                  { k: 'Started', v: <Data>{hhmm(selected.startedAt) || '—'}</Data> },
-                  ...(selected.status === 'working'
-                    ? [{ k: 'Running', v: <Data>{elapsed(selected.startedAt, now) || '—'}</Data> }]
-                    : []),
-                  { k: 'May', v: workModeShort[workModeOf(selected)] },
-                ]}
-              />
-              {selected.latest.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  <Eyebrow>Latest</Eyebrow>
-                  <LogWell lines={selected.latest} />
-                </div>
-              ) : null}
-              <div className="flex flex-wrap gap-3">
-                <Link
-                  to="/missions/$missionId"
-                  params={{ missionId }}
-                  className={buttonClass('primary', 'md')}
-                >
-                  Open thread
-                </Link>
-                {canSteer(s, s.me, missionId) &&
-                (selected.status === 'working' || selected.statusDetail === 'paused') ? (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      agentCommand(client, selected.id, selected.status === 'working' ? 'pause' : 'resume')
-                    }
+          {mobile ? null : <ResizeHandle {...asideHandle} label="Resize details" />}
+          <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto p-6">
+            {coreSelected ? (
+              <>
+                <DecisionPanel mission={mission} />
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to="/missions/$missionId"
+                    params={{ missionId }}
+                    className={buttonClass('primary', 'md')}
                   >
-                    {selected.status === 'working' ? 'Pause' : 'Resume'}
-                  </Button>
+                    Open thread
+                  </Link>
+                </div>
+              </>
+            ) : selected ? (
+              <>
+                <div className="flex flex-col gap-2">
+                  <Eyebrow>Selected agent</Eyebrow>
+                  <h2 className="m-0 text-title">{names[selected.id]}</h2>
+                  <Spec>
+                    {[
+                      agentOf(s, selected)?.name,
+                      agentOf(s, selected)?.vendor,
+                      agentOf(s, selected)?.runsOn === 'server'
+                        ? 'Your server'
+                        : agentOf(s, selected)?.transport,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Spec>
+                  <Status tone={agentStatus[selected.status].tone}>
+                    {agentStatus[selected.status].label}
+                    {selected.steeredBy ? ` · steered by ${personName(s, selected.steeredBy)}` : ''}
+                  </Status>
+                </div>
+                <KVList
+                  dense
+                  items={[
+                    { k: 'Task', v: selected.task ?? '—' },
+                    { k: 'Branch', v: <Data>{selected.branch ?? mission.branch}</Data> },
+                    { k: 'Started', v: <Data>{hhmm(selected.startedAt) || '—'}</Data> },
+                    ...(selected.status === 'working'
+                      ? [{ k: 'Running', v: <Data>{elapsed(selected.startedAt, now) || '—'}</Data> }]
+                      : []),
+                    { k: 'May', v: workModeShort[workModeOf(selected)] },
+                  ]}
+                />
+                {selected.latest.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <Eyebrow>Latest</Eyebrow>
+                    <LogWell lines={selected.latest} />
+                  </div>
                 ) : null}
-                <Button variant="text" onClick={() => setSelectedId(MISSION)}>
-                  How this runs
-                </Button>
-              </div>
-              {changeTeam ? <AgentControls key={selected.id} ma={selected} /> : null}
-            </>
-          ) : null}
-          {changeTeam && !deciding && !choosing ? (
-            <AddAgentForm missionId={missionId} onAdded={setSelectedId} />
-          ) : null}
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to="/missions/$missionId"
+                    params={{ missionId }}
+                    className={buttonClass('primary', 'md')}
+                  >
+                    Open thread
+                  </Link>
+                  {canSteer(s, s.me, missionId) &&
+                  (selected.status === 'working' || selected.statusDetail === 'paused') ? (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        agentCommand(client, selected.id, selected.status === 'working' ? 'pause' : 'resume')
+                      }
+                    >
+                      {selected.status === 'working' ? 'Pause' : 'Resume'}
+                    </Button>
+                  ) : null}
+                  <Button variant="text" onClick={() => setSelectedId(MISSION)}>
+                    How this runs
+                  </Button>
+                </div>
+                {changeTeam ? <AgentControls key={selected.id} ma={selected} /> : null}
+              </>
+            ) : null}
+            {changeTeam && !deciding && !choosing ? (
+              <AddAgentForm missionId={missionId} onAdded={setSelectedId} />
+            ) : null}
+          </div>
         </aside>
       </div>
     </Page>

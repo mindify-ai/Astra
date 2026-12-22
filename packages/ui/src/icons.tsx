@@ -124,3 +124,73 @@ export const PopOutIcon = ({ size = 16, ...p }: IconProps) => (
     <path d="M21 10V5H3v14h7M13 13h8v6h-8z" />
   </svg>
 )
+export const BoardIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z" />
+  </svg>
+)
+export const CodeIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+  </svg>
+)
+export const SearchIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />
+  </svg>
+)
+export const MoreIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" />
+  </svg>
+)
+export const SidebarIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M3 5h18v14H3zM9 5v14" />
+  </svg>
+)
+export const SettingsIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+  </svg>
+)
+export const TerminalIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M4 6l6 6-6 6M12 19h8" />
+  </svg>
+)
+export const RobotIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M5 9h14v10H5zM12 9V5M10 5h4M9 13v2M15 13v2M2 13v3M22 13v3" />
+  </svg>
+)
+export const ServerIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01" />
+  </svg>
+)
+export const GpuIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M3 7h18v10H3zM7 10h4v4H7zM14 10h4v4h-4zM6 17v3M10 17v3M14 17v3" />
+  </svg>
+)
+export const ThermalIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M12 3v11M12 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 5h4M16 9h3M16 13h4" />
+  </svg>
+)
+export const PlusIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+export const ChevronDownIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+)
+export const ChevronRightIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+)

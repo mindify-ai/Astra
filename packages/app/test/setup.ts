@@ -23,6 +23,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false
 }
 window.scrollTo = () => {}
+Element.prototype.scrollTo ??= () => {}
 
 // CodeMirror measures text with Range rects, which jsdom doesn't lay out.
 const emptyRect = () => ({

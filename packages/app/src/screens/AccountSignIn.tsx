@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react'
 import { useAstraState, useHost, usePlatform, useTelemetry } from '../context'
 import { useCredit } from '../credit'
 import { AppHeader } from '../shell/AppHeader'
+import { useStandAlone } from '../shell/Frame'
 import { accountLead, TrialPerks } from './Onboarding'
 import { SignIn } from './SignIn'
 
@@ -30,6 +31,7 @@ export const noServer: Auth = {
  * it goes on to choosing a project.
  */
 export function AccountSignIn({ provider }: { provider?: Provider }) {
+  useStandAlone()
   const { account, openUrl, copy, focusWindow } = useHost()
   const telemetry = useTelemetry()
   const state = useAstraState()
@@ -93,6 +95,7 @@ export function AccountSignIn({ provider }: { provider?: Provider }) {
  * server; that is `AccountSignIn`. Without the capability (web, phones) it goes on to choosing a project.
  */
 export function GithubSignIn() {
+  useStandAlone()
   const { github, openUrl, copy, focusWindow } = useHost()
   // Already signed in (or no GitHub here): straight on to your repositories.
   if (!github || github.login) return <Navigate to="/setup/repo" search={{ source: 'github' }} />

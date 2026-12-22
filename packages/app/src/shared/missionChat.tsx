@@ -1,12 +1,13 @@
 import { Button, cx, Eyebrow, Select, Status } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useAstraState, useClient, useUi } from '../context'
 import { canSteer, missionNo, missionStatus, orderedMissions, roleName } from '../select'
 import { Composer } from './composer'
+import { useFollowEnd } from './followEnd'
 import { agentMentions, commandsFor, missionHarnesses } from './harness'
 import { SideChat, sendFromComposer } from './sideChat'
-import { latestPerAgent, MessageItem, messagesOf } from './thread'
+import { ApprovalDock, latestPerAgent, MessageItem, messagesOf } from './thread'
 import { useWorkMode, WorkModeToggles } from './workMode'
 
 type Tab = 'thread' | 'side'
@@ -115,10 +116,7 @@ function CompactThread({ missionId, onSide }: { missionId: string; onSide: () =>
   const mayWrite = canSteer(s, s.me, missionId)
   const work = useWorkMode(missionId, to)
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the newest message
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' })
-  }, [messages.length])
+  useFollowEnd(end, messages.length)
 
   if (!mission) return null
   const st = missionStatus[mission.status]
@@ -157,10 +155,12 @@ function CompactThread({ missionId, onSide }: { missionId: string; onSide: () =>
             showStatus={latest.has(m.id)}
             last={i === messages.length - 1}
             dense
+            docked
           />
         ))}
         <div ref={end} />
       </ol>
+      <ApprovalDock missionId={missionId} className="mx-3 mb-3 shrink-0" />
       <form
         className="flex shrink-0 flex-col gap-2 border-t border-line p-3"
         onSubmit={(e) => {
@@ -194,6 +194,7 @@ function CompactThread({ missionId, onSide }: { missionId: string; onSide: () =>
             </button>
           ) : null}
           <WorkModeToggles
+            dense
             label={target ? 'Work mode for this agent' : 'Work mode for all agents'}
             value={work.value}
             onChange={(m) => void work.set(m)}

@@ -11,12 +11,12 @@ function mount(platform: 'mac' | 'ios' = 'mac') {
   return client
 }
 describe('Git screen', () => {
-  it('places GIT immediately after BOARD, with a working commit form', async () => {
+  it('places Git beside the board and the code, with a working commit form', async () => {
     mount()
-    const git = await screen.findByRole('link', { name: 'GIT' })
+    const git = await screen.findByRole('link', { name: 'Git' })
     expect(git.getAttribute('aria-current')).toBe('page')
-    const links = within(screen.getByRole('navigation', { name: 'Views' })).getAllByRole('link')
-    expect(links.map((l) => l.textContent).slice(-2)).toEqual(['BOARD', 'GIT'])
+    const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')
+    expect(links.map((l) => l.textContent).slice(1, 4)).toEqual(['Board', 'Code', 'Git'])
     const commit = screen.getByRole('button', { name: 'COMMIT' }) as HTMLButtonElement
     expect(commit.disabled).toBe(true)
     const user = userEvent.setup()

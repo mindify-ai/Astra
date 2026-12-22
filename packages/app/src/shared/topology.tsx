@@ -276,7 +276,7 @@ export function SpecChips({
 }) {
   const summary = specSummary(parseMissionSpec(prompt).spec)
   const chip =
-    'h-7 cursor-pointer rounded-full border border-line bg-transparent px-3 text-kicker uppercase text-ink-muted hover:border-ink hover:text-ink'
+    'h-7 cursor-pointer rounded-sm border border-line bg-transparent px-3 text-kicker uppercase text-ink-muted hover:border-ink hover:text-ink'
   const add = (section: 'doneWhen' | 'constraints') => {
     onChange(withSection(prompt, section))
     focus?.()

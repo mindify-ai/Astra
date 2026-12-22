@@ -6,7 +6,8 @@ import { formatLabel } from '../robotics/model'
 import { defaultSimulator, RECIPES, simulatorInfo } from '../robotics/recipes'
 import { useRobotFiles, useRobotSource } from '../screens/Robotics'
 import { platformLabel } from '../select'
-import { BrandBar, MobileFrame, MobileTabs, useLinkRenderer } from './MobileShell'
+import { useLinkRenderer } from './links'
+import { BackBar, MobileFrame, MobileTabs } from './MobileShell'
 
 const rowLink =
   'flex min-h-14 flex-col justify-center gap-0.5 border-b border-line-subtle py-1 text-ink no-underline'
@@ -22,7 +23,8 @@ export function MobileRobotics() {
   const simulator = defaultSimulator(file?.format ?? null)
   return (
     <MobileFrame
-      top={<BrandBar />}
+      top={<BackBar title="" to="/agents" />}
+      pushed
       bottom={<MobileTabs active="agents" />}
       className="flex flex-col gap-6 px-4 pt-2 pb-6"
     >
@@ -101,7 +103,8 @@ export function MobileGpu() {
   const nodes = runnerNodes(s)
   return (
     <MobileFrame
-      top={<BrandBar />}
+      top={<BackBar title="" to="/agents" />}
+      pushed
       bottom={<MobileTabs active="agents" />}
       className="flex flex-col gap-4 px-4 pt-2 pb-6"
     >

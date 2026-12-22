@@ -1,10 +1,11 @@
 import { buttonClass, Data, Dot, formatDiffStats, KVList, Spec } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useAstraState } from '../context'
-import { agentOf, members, missionNo, personName, roleName } from '../select'
-import { AppHeader, Page } from '../shell/AppHeader'
+import { useNeedsYou } from '../needsYou'
+import { agentOf, missionNo, personName, roleName } from '../select'
+import { Page } from '../shell/AppHeader'
+import { MissionHeader } from '../shell/MissionHeader'
 import { MissionNotFound } from './common'
-import { useNeedsYou } from './Home'
 import { checksStatus } from './Review'
 
 /** 8 · Merged. */
@@ -22,8 +23,8 @@ export function Merged({ missionId }: { missionId: string }) {
     : 'This mission has not been merged yet.'
 
   return (
-    <Page header={<AppHeader repoSelect nav={null} people={members(s, missionId).map((m) => m.person)} />}>
-      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-6 pt-24 pb-12">
+    <Page header={<MissionHeader missionId={missionId} view="merged" />}>
+      <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-4 py-8 sm:px-6 sm:py-16">
         <div className="flex flex-col gap-3">
           <span className="flex items-center gap-2 text-kicker uppercase text-success">
             <Dot tone="success" />

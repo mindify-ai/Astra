@@ -8,11 +8,14 @@ export const controlClass = (
   opts: { size?: 'sm' | 'md' | 'touch'; mono?: boolean; ground?: 'raised' | 'page' } = {},
 ) =>
   cx(
-    'box-border min-w-0 rounded-sm border border-line-strong text-ink',
+    'box-border min-w-0 rounded-sm border border-line-strong text-ink transition-colors hover:border-ink-muted',
     opts.ground === 'page' ? 'bg-surface' : 'bg-surface-raised',
     opts.size === 'sm' ? 'h-8 px-2' : opts.size === 'touch' ? 'h-12 px-3 text-[16px]' : 'h-10 px-3',
     opts.mono ? 'font-mono text-data' : opts.size === 'touch' ? '' : 'text-body-sm',
   )
+
+/** A control's label: the capitals voice, a size under a button's. */
+export const fieldLabelClass = 'text-[12px] leading-4 font-semibold tracking-[0.14em] text-ink uppercase'
 
 export function Field({
   label,
@@ -25,8 +28,8 @@ export function Field({
 }) {
   const id = useId()
   return (
-    <div className={cx('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[13px] leading-5 text-ink-muted">
+    <div className={cx('flex flex-col gap-2', className)}>
+      <label htmlFor={id} className={fieldLabelClass}>
         {label}
       </label>
       {children(id)}
@@ -129,7 +132,7 @@ export function Fieldset({
 }) {
   return (
     <fieldset className={cx('m-0 flex flex-col border-0 p-0', className)}>
-      <legend className="mb-1.5 p-0 text-[13px] leading-5 text-ink-muted">{legend}</legend>
+      <legend className={cx('mb-2 p-0', fieldLabelClass)}>{legend}</legend>
       {children}
     </fieldset>
   )

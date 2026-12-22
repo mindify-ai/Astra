@@ -72,7 +72,7 @@ now.
   - If anything is wrong, sign-in says so and the relay logs it.
 - Add `?signin` to the demo URL to try the sign-in screen without a relay.
 - The desktop app has two separate sign-ins, and neither signs in to the other:
-  - **Sign in to sync** (the first screen of a first launch, Settings, the app menu; one button, **Get started** on
+  - **Sign in to sync** (the first screen of a first launch, Settings, the account menu at the foot of the sidebar; one button, **Get started** on
     a first launch and **Sign up or log in** after it, which says what the free trial includes on a sync server
     that sells memberships): your Astra account, on a sync server, by default
     `https://goastra.cloud.run` (override at build time with `VITE_ASTRA_RELAY_URL`, or type another address).

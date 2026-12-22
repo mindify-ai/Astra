@@ -101,12 +101,13 @@ describe('archiving and deleting missions', () => {
   it('archives a mission from its thread, lists it on the board, and brings it back', async () => {
     const { client, user } = mount('/missions/m-014')
     await screen.findByRole('list', { name: 'Thread' })
+    await user.click(screen.getByRole('button', { name: 'Mission options' }))
     await user.click(screen.getByRole('button', { name: 'Archive' }))
     expect(await screen.findByText('Archived')).toBeTruthy()
     expect(client.getState().missions['m-014']?.archivedAt).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Unarchive' })).toBeTruthy()
 
-    await user.click(screen.getByRole('link', { name: 'BOARD' }))
+    await user.click(screen.getByRole('link', { name: 'Board' }))
     const archived = await screen.findByRole('region', { name: 'Archived missions' })
     expect(within(archived).getByText('Add rate limiting to the gateway')).toBeTruthy()
     await user.click(within(archived).getByRole('button', { name: 'Unarchive' }))
@@ -117,6 +118,7 @@ describe('archiving and deleting missions', () => {
   it('deletes a mission after asking, and goes home', async () => {
     const { client, user } = mount('/missions/m-015')
     await screen.findByRole('list', { name: 'Thread' })
+    await user.click(screen.getByRole('button', { name: 'Mission options' }))
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     await user.click(screen.getByRole('button', { name: 'Delete mission 015' }))
     expect(client.getState().missions['m-015']).toBeUndefined()

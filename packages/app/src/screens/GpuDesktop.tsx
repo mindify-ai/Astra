@@ -84,7 +84,7 @@ export function GpuDesktop({ provider, id }: { provider: GpuProvider; id: string
   useEffect(() => activate?.(), [activate])
 
   return (
-    <Page className="h-dvh" header={<AppHeader nav={null} />}>
+    <Page fill header={<AppHeader title="GPU desktop" />}>
       {gpu ? (
         <Viewer gpu={gpu} provider={provider} id={id} />
       ) : (

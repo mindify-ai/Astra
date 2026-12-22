@@ -14,7 +14,7 @@ import {
 } from '../select'
 import { MissionActions } from '../shared/missionActions'
 import { ApprovalActions } from '../shared/thread'
-import { AppHeader, NewMissionButton, Page, ShareButton } from '../shell/AppHeader'
+import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 
 const columns: TaskColumn[] = ['queued', 'working', 'needsYou', 'done']
 
@@ -89,22 +89,15 @@ export function Board() {
     <Page
       header={
         <AppHeader
-          repoSelect
-          nav="board"
+          title="Board"
           people={Object.values(s.people)}
-          actions={
-            <>
-              <ShareButton missionId={ui.lastMissionId} />
-              <NewMissionButton />
-            </>
-          }
+          actions={<ShareButton missionId={ui.lastMissionId} />}
         />
       }
     >
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line px-8 py-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line px-6 py-5">
         <div className="flex flex-col gap-2">
-          <span className="text-kicker uppercase text-ink-muted">Board</span>
-          <h1 className="m-0 text-title">All missions</h1>
+          <h1 className="m-0 text-display-sm uppercase">All missions</h1>
         </div>
         <Spec>
           {missions.length} missions · {tasks.length} tasks · {connectedAgents(s).length} agents
@@ -136,7 +129,7 @@ export function Board() {
       {archived.length > 0 ? (
         <section
           aria-label="Archived missions"
-          className="flex flex-col gap-2 border-t border-line px-8 py-6"
+          className="flex flex-col gap-2 border-t border-line px-6 py-5"
         >
           <SectionHeading tone="idle" className="mb-1">
             Archived · {archived.length}

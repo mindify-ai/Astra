@@ -67,6 +67,7 @@ import {
 import { sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
 import { CreateSshKey, SshDeniedHelp } from '../shared/sshHelp'
 import { AppHeader, Page } from '../shell/AppHeader'
+import { PageIntro } from '../shell/PageIntro'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback)
 
@@ -1433,9 +1434,7 @@ function KeyNotice() {
 
 function Intro({ children }: { children?: ReactNode }) {
   return (
-    <div className="flex max-w-[640px] flex-col gap-2">
-      <Eyebrow>GPU compute</Eyebrow>
-      <h1 className="m-0 text-title">Rent a GPU and train on it</h1>
+    <PageIntro title="Rent a GPU and train on it">
       <p className="m-0 text-ink-muted">
         Rent a machine from Lambda or Glows.AI: compare models, regions and prices, choose the image it boots,
         how many units, extra resources and what it runs at start. Once it is running, attach it: Astra
@@ -1443,7 +1442,7 @@ function Intro({ children }: { children?: ReactNode }) {
         under Runs on when you set up an agent.
       </p>
       {children}
-    </div>
+    </PageIntro>
   )
 }
 
@@ -1459,8 +1458,8 @@ export function Gpu() {
   const selected = picked && ready.includes(picked) ? picked : (ready[0] ?? null)
 
   return (
-    <Page header={<AppHeader nav={null} />}>
-      <main className="flex min-w-0 max-w-[1200px] grow flex-col gap-8 p-8">
+    <Page header={<AppHeader title="GPU compute" />}>
+      <main className="flex min-w-0 max-w-[1200px] grow flex-col gap-10 px-6 py-8">
         <Intro>
           {gpu ? (
             <Spec as="p" className="m-0">

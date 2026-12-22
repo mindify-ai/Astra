@@ -26,7 +26,7 @@ describe('desktop', () => {
       <AstraApp client={client} platform="mac" history={{ memory: '/' }} host={{ terminal }} />,
     )
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'TERMINAL' }))
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
     expect(await screen.findByRole('region', { name: 'Terminal' })).toBeTruthy()
     expect(screen.getByRole('tab', { selected: true })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'HIDE' }))
@@ -35,7 +35,7 @@ describe('desktop', () => {
 
     mount('/')
     await screen.findByRole('heading', { name: 'Start a mission.' })
-    expect(screen.queryByRole('button', { name: 'TERMINAL' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull()
   })
 
   it('resizes the terminal dock from its top edge with the keyboard', async () => {
@@ -44,7 +44,7 @@ describe('desktop', () => {
     const client = new MockClient({ seed: demoSeed, latency: 0 })
     render(<AstraApp client={client} platform="mac" history={{ memory: '/' }} host={{ terminal }} />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'TERMINAL' }))
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
     const dock = await screen.findByRole('region', { name: 'Terminal' })
     const handle = within(dock).getByRole('separator', { name: 'Resize terminal' })
     expect(handle.getAttribute('aria-orientation')).toBe('horizontal')
@@ -132,7 +132,7 @@ describe('desktop', () => {
   it('hides SHARE while the feature is off', async () => {
     mount('/missions/m-014')
     await screen.findByRole('list', { name: 'Thread' })
-    expect(screen.queryByRole('button', { name: 'SHARE' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
   })
 
   it('opens the people panel from SHARE and changes access (when sharing is on)', async () => {
@@ -140,7 +140,7 @@ describe('desktop', () => {
     try {
       const { client } = mount('/missions/m-014')
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: 'SHARE' }))
+      await user.click(await screen.findByRole('button', { name: 'Share' }))
       await user.selectOptions(await screen.findByLabelText('Access for Jo'), 'steer')
       expect(client.getState().memberships['m-014:p-jo']?.access).toBe('steer')
     } finally {

@@ -1,4 +1,4 @@
-// The header's AI usage meter: how much of the signed-in person's Astra credit is spent, on every desktop screen
+// The sidebar's AI usage meter: how much of the signed-in person's Astra credit is spent, on every desktop screen
 // of the web and desktop apps. Clicking it opens what the balance is made of (this month's member allowance and
 // the one-time grant) and a way to Settings. Shown only once there is a balance, so only when signed in to a
 // sync server that gives credit.
@@ -80,7 +80,7 @@ export function UsageMeter() {
   const amount = `${formatCredit(usage.usedMicros)} of ${formatCredit(usage.totalMicros)} used`
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative border-b border-line">
       <button
         type="button"
         aria-haspopup="dialog"
@@ -91,11 +91,11 @@ export function UsageMeter() {
           if (!open) refresh()
           setOpen((o) => !o)
         }}
-        className="flex h-8 items-center gap-2 rounded-sm border border-line bg-transparent px-2 hover:border-line-strong"
+        className="flex h-10 w-full items-center gap-2 border-0 bg-transparent px-4 hover:bg-surface-raised"
       >
         {tone ? <SpecStatus tone={tone}>{usage.level === 'out' ? 'OUT' : 'LOW'}</SpecStatus> : null}
         <Spec className={tone ? undefined : 'text-ink'}>AI</Spec>
-        <span className="block w-16 shrink-0">
+        <span className="block min-w-8 grow">
           <Meter
             value={usage.usedMicros}
             max={usage.totalMicros}
@@ -112,7 +112,7 @@ export function UsageMeter() {
         <div
           role="dialog"
           aria-label="AI usage"
-          className="absolute top-10 right-0 z-50 flex w-80 flex-col gap-4 border border-line bg-surface-overlay p-4 shadow-lg"
+          className="absolute bottom-11 left-2 z-50 flex w-80 flex-col gap-4 border border-line bg-surface-overlay p-4 shadow-lg"
         >
           <div className="flex flex-col gap-2">
             <Spec>AI usage · Astra credit</Spec>

@@ -70,6 +70,16 @@ look by carrying both attributes.
 | Chrome            | `WindowControls platform`, `TabBar variant`, `MobileTopBar variant`, `Segmented` (iOS), `UnderlineTabs` (Android)                                                                              |
 | Icons             | `LogoMark`, `CheckIcon`, `ArrowRightIcon`, `ArrowLeftIcon`, `ChevronLeftIcon`, `ArrowUpIcon`, `CloseIcon`, `HomeIcon`, `ListIcon`, `ChipIcon`, `UsersIcon`. Stroke icons at 1.5px, never emoji |
 
+## Layout
+
+- **One headline a screen**, in capitals, with one sentence under it (`shell/PageIntro.tsx`). Sections under it are
+  hairlines and headings, not cards in cards.
+- **One primary button in view.** The next step is `primary`; everything beside it is `outline` or `text`.
+- **Desktop**: sidebar 256px (72px as a rail), a 56px header, then the screen. Text columns stay under 960px; only
+  working surfaces (map, code, board, results) use the full window.
+- **Phones**: five tabs at the top level, a back bar one level down, sheets for detail. The main action sits at the
+  bottom, in reach of the thumb.
+
 ## Accessibility (part of the design)
 
 - Use real `<button>`, `<a href>`, `<label>`.

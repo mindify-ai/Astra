@@ -5,13 +5,13 @@ import {
   Eyebrow,
   inlineLinkClass,
   KVList,
-  MobileTopBar,
   Spec,
   Status,
 } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import { useAstraState, usePlatform, useUi } from '../context'
-import { MobileFrame, useLinkRenderer } from '../mobile/MobileShell'
+import { useLinkRenderer } from '../mobile/links'
+import { BackBar, MobileFrame } from '../mobile/MobileShell'
 import {
   type GuideProgress,
   type GuideStep,
@@ -148,10 +148,9 @@ export function Guide() {
   const shortcuts = useShortcuts()
   const allDone = progress.next === null
   return (
-    <Page header={<AppHeader nav={null} />}>
+    <Page header={<AppHeader title="Getting started" />}>
       <main className="mx-auto box-border flex w-full max-w-[1056px] flex-col px-6 pt-16 pb-16 sm:px-12">
-        <Eyebrow>Getting started</Eyebrow>
-        <h1 className="m-0 mt-6 text-display-md uppercase">Learn Astra in {progress.total} steps.</h1>
+        <h1 className="m-0 text-display-md uppercase">Learn Astra in {progress.total} steps.</h1>
         <p className="m-0 mt-6 max-w-[640px] text-lead text-ink-muted">
           Each step takes a minute or two. Steps tick themselves off as you do them, on any device.
         </p>
@@ -243,20 +242,13 @@ export function Guide() {
 export function MobileGuide() {
   const s = useAstraState()
   const ui = useUi()
-  const { mobileVariant } = usePlatform()
   const render = useLinkRenderer()
   const progress = guideProgress(s)
   const [hidden, setHidden] = useGuideHidden()
   return (
     <MobileFrame
-      top={
-        <MobileTopBar
-          variant={mobileVariant}
-          title="Getting started"
-          back={{ to: '/', label: 'Home' }}
-          renderLink={render}
-        />
-      }
+      top={<BackBar title="Getting started" />}
+      pushed
       className="flex flex-col gap-5 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),24px)]"
     >
       <div className="flex flex-col gap-3">

@@ -438,7 +438,7 @@ describe('a decision that waits for a person', () => {
     // No agents yet: the panel is the decision, with all five shapes.
     const panel = await screen.findByRole('list', { name: 'Odds of each shape' })
     expect(within(panel).getAllByRole('button', { name: /^Run as / })).toHaveLength(5)
-    expect(screen.getByText(/1 needs you/i)).toBeTruthy()
+    expect(screen.getAllByText(/choose how to run/i).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '+ Add agent' })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: /^Run as Pipeline ·/ }))
@@ -468,6 +468,8 @@ describe('a decision that waits for a person', () => {
 
     expect(client.getState().missions[id]?.decision).toMatchObject({ source: 'person', topology: 'loop' })
     expect(teamOf(client, id).map((ma) => ma.role)).toEqual(['builder', 'reviewer'])
+    // Settled, it steps out of the thread and into the mission's details.
+    await user.click(screen.getByRole('button', { name: 'Mission details' }))
     expect(
       within(screen.getByRole('region', { name: 'How this mission runs' })).getByText('Review loop'),
     ).toBeTruthy()

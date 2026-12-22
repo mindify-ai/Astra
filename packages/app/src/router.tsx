@@ -17,6 +17,8 @@ import {
   MobileAgents,
   MobileGit,
   MobileHome,
+  MobileMissions,
+  MobileNotFound,
   MobilePeople,
   MobileRemotes,
   MobileReview,
@@ -26,6 +28,7 @@ import { AccountSignIn, GithubSignIn } from './screens/AccountSignIn'
 import { Board } from './screens/Board'
 import { CodeReview } from './screens/CodeReview'
 import { type AgentsTab, agentsTab, Connect } from './screens/Connect'
+import { PageNotFound } from './screens/common'
 import { Editor } from './screens/Editor'
 import { Git } from './screens/Git'
 import { Gpu } from './screens/Gpu'
@@ -45,16 +48,16 @@ import { MobileSettings, Settings } from './screens/Settings'
 import { Thread } from './screens/Thread'
 import { Welcome } from './screens/Welcome'
 import { CommandPalette } from './shell/CommandPalette'
+import { Frame } from './shell/Frame'
 import { MiniBrowser } from './shell/MiniBrowser'
 import { TelemetryBridge } from './shell/TelemetryBridge'
-import { WithTerminal } from './shell/Terminal'
 
 const rootRoute = createRootRoute({
   component: () => (
     <>
-      <WithTerminal>
+      <Frame>
         <Outlet />
-      </WithTerminal>
+      </Frame>
       <MiniBrowser />
       <PeopleDialog />
       <CommandPalette />
@@ -205,7 +208,11 @@ const mergedRoute = createRoute({
     return <Merged missionId={missionId} />
   },
 })
-const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: '/board', component: Board })
+const boardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/board',
+  component: () => <Adaptive desktop={<Board />} mobile={<MobileMissions />} />,
+})
 const gitRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/git',
@@ -267,7 +274,7 @@ const thermalRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/thermal',
   component: () => (
-    <Suspense fallback={<div className="min-h-dvh bg-surface" />}>
+    <Suspense fallback={<div className="h-dvh bg-surface" />}>
       <Adaptive desktop={<Thermal />} mobile={<MobileThermal />} />
     </Suspense>
   ),
@@ -318,7 +325,15 @@ export function createAstraRouter(history: HistoryKind = 'browser') {
   let h: RouterHistory | undefined
   if (history === 'hash') h = createHashHistory()
   else if (typeof history === 'object') h = createMemoryHistory({ initialEntries: [history.memory] })
-  return createRouter({ routeTree, history: h, defaultPreload: 'intent', scrollRestoration: true })
+  return createRouter({
+    routeTree,
+    history: h,
+    defaultPreload: 'intent',
+    defaultNotFoundComponent: () => <Adaptive desktop={<PageNotFound />} mobile={<MobileNotFound />} />,
+    scrollRestoration: true,
+    // Screens scroll inside the window, beside the sidebar, so a new one starts at its own top.
+    scrollToTopSelectors: ['#astra-screen'],
+  })
 }
 
 declare module '@tanstack/react-router' {

@@ -8,7 +8,6 @@ import {
   cx,
   Data,
   DiffView,
-  Eyebrow,
   formatDiffStats,
   inlineLinkClass,
   Markdown,
@@ -18,12 +17,12 @@ import {
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { useAstraState } from '../context'
-import { agentOf, canApprove, hhmm, members, missionNo, roleLetter, roleName } from '../select'
-import { shapeLabel } from '../shared/decision'
+import { agentOf, canApprove, hhmm, roleLetter, roleName } from '../select'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { SimulationPanel } from '../shared/simulation'
 import { messagesOf } from '../shared/thread'
-import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
+import { Page } from '../shell/AppHeader'
+import { MissionHeader } from '../shell/MissionHeader'
 import { MissionNotFound, useMissionPresence } from './common'
 
 export function resultsOf(s: ReturnType<typeof useAstraState>, missionId: string): RaceResult[] {
@@ -71,7 +70,7 @@ function ResultCard({ result, merged }: { result: RaceResult; merged: boolean })
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line p-4">
         <h2 className="m-0 text-heading">Result {result.label}</h2>
-        <span>
+        <span className="flex items-baseline gap-2">
           {ma ? roleName[ma.role] : ''} <Spec>{agentOf(s, ma)?.name}</Spec>
         </span>
         {result.reviewerPick ? <Badge>Reviewer's pick</Badge> : null}
@@ -120,7 +119,6 @@ export function Review({ missionId }: { missionId: string }) {
   useMissionPresence(missionId, 'Comparing results')
   if (!mission) return <MissionNotFound />
   const results = resultsOf(s, missionId)
-  const people = members(s, missionId)
   const reading = s.presence.find(
     (p) => p.missionId === missionId && p.personId !== s.me && /result/i.test(p.activity),
   )
@@ -128,23 +126,18 @@ export function Review({ missionId }: { missionId: string }) {
   const merged = mission.status === 'merged'
 
   return (
-    <Page
-      header={
-        <AppHeader
-          repoSelect
-          nav={null}
-          people={people.map((p) => p.person)}
-          actions={<ShareButton missionId={missionId} />}
-        />
-      }
-    >
-      <main className="flex grow flex-col gap-6 px-8 pt-6 pb-8">
+    <Page header={<MissionHeader missionId={missionId} view="review" />}>
+      <main className="flex grow flex-col gap-6 p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            <Eyebrow>
-              Mission {missionNo(mission)} · {shapeLabel(s, mission)} · {results.length} results
-            </Eyebrow>
-            <h1 className="m-0 text-title">{mission.title}</h1>
+          <div className="flex flex-col gap-1">
+            <h2 className="m-0 text-title">
+              {results.length > 1 ? 'Pick what to merge' : 'Check the result'}
+            </h2>
+            <p className="m-0 text-ink-muted">
+              {results.length > 1
+                ? 'Merging one keeps the others on their own branches.'
+                : 'Read the change, then merge it.'}
+            </p>
           </div>
           {reader && reading ? (
             <span className="flex items-center gap-2 text-[13px] text-ink-muted">

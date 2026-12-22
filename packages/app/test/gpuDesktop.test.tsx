@@ -57,7 +57,7 @@ describe('the desktop viewer', () => {
       expect(gpu.calls.filter((c) => c.startsWith('desktop ubuntu@astra-ue'))).toHaveLength(2),
     )
     expect(gpu.calls.some((c) => c.startsWith('close desktop'))).toBe(false)
-    await user.click(screen.getByRole('link', { name: 'GPU compute' }))
+    await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'GPU compute' }))
     await screen.findByRole('list', { name: 'Your machines' })
     await waitFor(() => expect(gpu.calls).toContain(`close desktop ubuntu@astra-ue.gpu.example|8080`))
     expect(gpu.desktops.size).toBe(0)
