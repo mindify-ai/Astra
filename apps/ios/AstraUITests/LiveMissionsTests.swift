@@ -42,7 +42,7 @@ final class LiveMissionsTests: XCTestCase {
         // Ended and started again, the missions are there without signing in.
         app.terminate()
         app.launch()
-        XCTAssert(live.waitForExistence(timeout: 30))
+        XCTAssert(live.waitForExistence(timeout: 30), app.debugDescription)
 
         app.buttons["Done"].tap()
         XCTAssert(containing("Refresh the onboarding docs").waitForExistence(timeout: 10))

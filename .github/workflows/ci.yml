@@ -218,8 +218,9 @@ jobs:
         working-directory: apps/ios
         run: |
           set -o pipefail
+          # Signed for this computer only ("-"): an app with no signature cannot use the Keychain.
           xcodebuild build-for-testing -project Astra.xcodeproj -scheme Astra -derivedDataPath build \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | grep -E "error|\*\*"
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY=- | grep -E "error|\*\*"
           ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Astra.app "$RUNNER_TEMP/Astra-simulator.zip"
       - name: Build for a phone (unsigned)
         working-directory: apps/ios
