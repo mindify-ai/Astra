@@ -6,14 +6,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -79,16 +83,24 @@ private fun LogoMark() {
 /** A screen with something to say at the top and something to do at the bottom, within reach of a thumb. */
 @Composable
 fun Welcome(headline: String, body: String, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        BrandBar()
+    // It scrolls when the keyboard or large text leaves too little room.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            Arrangement.spacedBy(12.dp, Alignment.Bottom),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+            Arrangement.SpaceBetween,
         ) {
-            Capitals(headline, AstraTextStyle.DisplaySm)
-            Text(body, AstraTextStyle.Lead, color = LocalColors.current.inkMuted)
+            BrandBar()
+            Column {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                    Arrangement.spacedBy(12.dp),
+                ) {
+                    Capitals(headline, AstraTextStyle.DisplaySm)
+                    Text(body, AstraTextStyle.Lead, color = LocalColors.current.inkMuted)
+                }
+                Hairline()
+                Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) { actions() }
+            }
         }
-        Hairline()
-        Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) { actions() }
     }
 }

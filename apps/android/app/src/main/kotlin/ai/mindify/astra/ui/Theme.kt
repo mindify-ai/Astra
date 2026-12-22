@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -164,7 +165,8 @@ fun Field(
 ) {
     val colors = LocalColors.current
     Column(modifier, Arrangement.spacedBy(8.dp)) {
-        Capitals(label, AstraTextStyle.Kicker, color = colors.inkMuted)
+        // The field says its own name to a screen reader, so the words above it stay quiet.
+        Text(label.uppercase(), AstraTextStyle.Kicker, Modifier.clearAndSetSemantics {}, colors.inkMuted)
         BasicTextField(
             value,
             onChange,
@@ -172,12 +174,13 @@ fun Field(
                 .fillMaxWidth()
                 .background(colors.surfaceRaised, RoundedCornerShape(2.dp))
                 .border(1.dp, colors.lineStrong, RoundedCornerShape(2.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp)
                 .semantics { contentDescription = label },
             textStyle = AstraTextStyle.Body.style(colors.ink),
             keyboardOptions = keyboard,
             singleLine = true,
             cursorBrush = SolidColor(colors.signal),
+            // Padding inside the field, so a tap anywhere in the box starts typing.
+            decorationBox = { text -> Box(Modifier.padding(12.dp)) { text() } },
         )
     }
 }
