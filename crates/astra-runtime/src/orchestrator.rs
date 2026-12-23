@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use astra_llm::{ChatMessage, Provider, Router, StopReason, TurnRequest};
+use astra_llm::{Provider, Router};
 use astra_protocol::*;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use crate::adapters::{
     self, AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver,
     PermissionRequest,
 };
+use crate::commander;
 use crate::gateway::LlmGateway;
 use crate::git;
 use crate::policy::{may_decide, may_manage, may_steer};
@@ -591,6 +592,9 @@ impl Orchestrator {
         side: Option<&str>,
         actor: &str,
     ) -> CmdResult {
+        if mission_id == MISSION_CONTROL {
+            return self.commander_question(to, body, side, actor);
+        }
         let (exists, steerable, target) = read(self.host(), |s| {
             (
                 s.missions
@@ -894,33 +898,85 @@ impl Orchestrator {
         let config = &self.inner.config;
         let turn = async {
             let provider = (config.side_provider)(config.secrets.clone()).await?;
-            let messages = [ChatMessage::user(prompt)];
-            provider
-                .turn(
-                    TurnRequest {
-                        system: SIDE_SYSTEM,
-                        tools: &[],
-                        messages: &messages,
-                    },
-                    &|_| {},
-                )
-                .await
-                .map_err(|e| e.to_string())
+            adapters::one_turn(provider.as_ref(), SIDE_SYSTEM, prompt).await
         };
-        let response = tokio::time::timeout(config.side_timeout, turn)
+        tokio::time::timeout(config.side_timeout, turn)
             .await
-            .map_err(|_| "the model took too long to answer".to_string())??;
-        if response.stop_reason == StopReason::Refusal {
+            .map_err(|_| "the model took too long to answer".to_string())?
+    }
+
+    /// A question for the commander in Mission Control, answered in the same conversation (`side`) by the built-in
+    /// Astra Agent from a briefing on every mission. `about` is the mission the person has selected. The commander
+    /// only reads: it has no tools, and nothing it says reaches a mission.
+    fn commander_question(
+        &self,
+        about: Option<&str>,
+        question: &str,
+        side: Option<&str>,
+        actor: &str,
+    ) -> CmdResult {
+        let side = side
+            .filter(|s| !s.is_empty())
+            .ok_or("a question for the commander needs a conversation (side)")?
+            .to_string();
+        let question = question.trim().to_string();
+        if question.is_empty() {
+            return Err("the question is empty".into());
+        }
+        let node = self.host().node_id();
+        let now = now_rfc3339();
+        let (owner, prompt, (provider, model)) = read(self.host(), |s| {
+            (
+                commander::owner_name(s, &node, actor),
+                commander::prompt(s, &side, &question, about, actor, &now),
+                commander::setup(s, &node),
+            )
+        });
+        // It spends this node's key, or its owner's credit: only they may ask it.
+        if let Some(owner) = owner {
             return Err(format!(
-                "the model declined: {}",
-                response.refusal.unwrap_or_else(|| "no details".into())
+                "this computer's commander answers only {owner}. Open Astra on your own computer to ask yours"
             ));
         }
-        let answer = response.message.text().trim().to_string();
-        if answer.is_empty() {
-            return Err("the model gave no answer".into());
-        }
-        Ok(answer)
+        let o = self.clone();
+        tokio::spawn(async move {
+            let config = &o.inner.config;
+            let ask = config.astra_agent.ask(
+                provider,
+                model.as_deref(),
+                config.secrets.as_ref(),
+                config.llm_gateway.as_deref(),
+                commander::SYSTEM,
+                &prompt,
+                &question,
+            );
+            let answer = tokio::time::timeout(config.side_timeout, ask)
+                .await
+                .unwrap_or_else(|_| Err("Astra Agent took too long to answer".into()));
+            let (body, log) = match answer {
+                Ok(reply) => (reply.text, reply.log),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the commander did not answer");
+                    (format!("I can't answer right now: {e}"), vec![])
+                }
+            };
+            o.emit(vec![OpBody::put(Message {
+                id: format!("msg-{}", ulid_suffix()),
+                mission_id: MISSION_CONTROL.into(),
+                author: Author::Agent {
+                    mission_agent_id: COMMANDER.into(),
+                },
+                steering: None,
+                to: None,
+                body,
+                plan: vec![],
+                log,
+                approval_id: None,
+                at: now_rfc3339(),
+                side: Some(side),
+            })]);
+        });
+        Ok(())
     }
 
     /// Starts a new session for an agent that is not running (it finished, failed, or Astra restarted), in its
@@ -3557,7 +3613,7 @@ fn side_answerer(s: &State, mission_id: &str) -> Option<String> {
     agents.first().map(|m| m.id.clone())
 }
 
-fn role_title(r: Role) -> &'static str {
+pub(crate) fn role_title(r: Role) -> &'static str {
     match r {
         Role::Planner => "Planner",
         Role::Builder => "Builder",
@@ -3567,7 +3623,7 @@ fn role_title(r: Role) -> &'static str {
     }
 }
 
-fn author_name(s: &State, author: &Author) -> String {
+pub(crate) fn author_name(s: &State, author: &Author) -> String {
     match author {
         Author::Person { person_id } => s
             .people
@@ -3584,7 +3640,7 @@ fn author_name(s: &State, author: &Author) -> String {
     }
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &text[..i]),
@@ -3593,7 +3649,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// One thread message as context lines: `Name: body`, then its plan and activity in brief.
-fn side_line(s: &State, m: &Message) -> String {
+pub(crate) fn side_line(s: &State, m: &Message) -> String {
     let mut line = format!("{}: {}", author_name(s, &m.author), clip(&m.body, 1200));
     if !m.plan.is_empty() {
         let plan: Vec<String> = m
@@ -3715,7 +3771,7 @@ fn side_prompt(s: &State, mission: &Mission, side: &str, question: &str, asker: 
     out
 }
 
-fn role_rank(r: Role) -> u8 {
+pub(crate) fn role_rank(r: Role) -> u8 {
     match r {
         Role::Planner => 0,
         Role::Builder => 1,

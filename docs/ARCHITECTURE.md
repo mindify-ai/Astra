@@ -339,6 +339,10 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   picks. Without the model, a deterministic scorer on the node decides (`astra-protocol` `decision.rs`, mirrored in
   `@astra/client` and pinned by `fixtures/decision-conformance.json`), so a mission starts offline too. A prompt's
   `Done when:` and `Constraints:` lines become the mission's spec and go into every brief.
+- **Mission Control.** `/control` shows every mission in three views (`packages/app/src/control/model.ts` works out
+  what they draw) beside a conversation with the commander: one tool-less Astra Agent call on the person's own node,
+  over a briefing of the workspace (`crates/astra-runtime/src/commander.rs`). It only reads. The contract is in
+  [PROTOCOL.md](PROTOCOL.md), "Mission Control".
 - **The map.** The Map screen draws a mission round its decision: the core shows who decided and the odds of all
   five shapes, agents sit in the layout of their topology, and edges are the real hand-offs between stages, lit
   while work flows along them. Layouts and hand-offs are pure functions (`packages/app/src/screens/mapLayout.ts`).

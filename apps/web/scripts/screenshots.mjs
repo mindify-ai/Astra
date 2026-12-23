@@ -38,10 +38,12 @@ const desktop = [
   ['16-robotics', '/robotics'],
   ['17-gpu', '/gpu'],
   ['18-thermal', '/thermal'],
+  ['19-control', '/control'],
 ]
 const phone = [
   ['home', '/'],
   ['missions', '/board'],
+  ['control', '/control'],
   ['git', '/git'],
   ['thread', '/missions/m-014'],
   ['review', '/missions/m-015/review'],

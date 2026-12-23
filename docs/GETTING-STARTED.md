@@ -139,6 +139,11 @@ You stay in charge while agents work. A message in the thread changes course wit
 
 The **Map** view shows every agent, task and dependency of a mission at a glance.
 
+With several missions going, open **Mission Control**. Ask the commander, Astra's built-in agent, anything about
+them. Beside the conversation, three views show all of them at once: **Radar** (what needs you is closest),
+**Activity** (what happened last) and **Tickets** (where every task stands). Click a mission in any view to ask
+about that one, and to answer what it is waiting for.
+
 ## 5. Approve or deny a command
 
 Agents ask before they run anything you have not allowed. Requests wait under **Needs you** until someone who may
@@ -171,6 +176,7 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 | Review loop | A builder and a reviewer go rounds until the work passes.                                                         |
 | Steer       | Message agents mid-mission to change course without starting over.                                                |
 | Needs you   | Approvals and choices waiting on you, on every device.                                                            |
+| Commander   | The built-in Astra Agent in Mission Control. It reads how every mission stands and answers; it changes nothing.   |
 | Runner node | The machine that runs agents and keeps your keys: the desktop app, or `astrad`.                                   |
 | Astra Agent | Astra's own coding agent, built in: your Anthropic or OpenAI key, or your Astra credit. Nothing to set up.        |
 | Relay       | The sync server (`astra-server`). It passes ops between devices and meters Astra credit. It never sees your keys. |

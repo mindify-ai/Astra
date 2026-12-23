@@ -326,6 +326,33 @@ else of the message's target, else of every enabled agent, then sends what follo
 agents. `@astra/client` `missionWorkMode` gives the mode every enabled agent shares, and a new agent added with
 `addAgent` starts in it.
 
+## Mission Control
+
+The commander is the built-in Astra Agent of a person's own runner node, asked how all of their missions stand. Its
+conversations add no entity and no command, so a node or client from before them keeps syncing: they are `message`
+entities and `sendMessage` commands under a reserved mission id.
+
+- `missionId` is `mission-control`, which names no mission. Clients never list it as one.
+- `side` is the conversation (`side-<ulid>`, chosen by the client). It is required.
+- `to` is the id of the _mission_ the person had chosen while asking, or null for all of them. (On every other
+  message it is a missionAgent.)
+- A question's author is the person. An answer's is `{type:"agent", missionAgentId:"commander"}`, which names no
+  missionAgent; its `log` starts with `{verb:"using", target}`, what Astra Agent ran on.
+
+The client puts the question and sends the command to the person's own node (this computer's, else the one of
+theirs that started last). The node:
+
+- answers only its owner, since an answer spends their key or credit, and rejects anyone else by command result;
+- runs one Astra Agent call without tools, on the provider and model Astra Agent is set to there ("Astra Agent",
+  below) and never on another vendor's agent. The call reads a briefing made from the synced state: missions, their
+  agents, tickets (`task`), pending approvals, results, merges and recent messages, and the conversation so far;
+- writes one answer in the same conversation. When Astra Agent can't answer, that message says why.
+
+The commander only reads: it starts, steers, approves and merges nothing. Answers name missions as `#014`, which
+clients turn into links. A node from before Mission Control rejects the command with
+`unknown or archived mission mission-control`, which clients show as a request to update that computer. Messages
+sync like any other, so members of a shared workspace can read them.
+
 ## MCP servers
 
 An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (the `acp`
