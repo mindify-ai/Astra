@@ -11,6 +11,8 @@ pub mod names {
     pub const OPENAI_API_KEY: &str = "openai_api_key";
     /// Bearer run key for Viorant-hosted agents (`ASTRA_SECRET_VIORANT_RUN_KEY` as a fallback).
     pub const VIORANT_RUN_KEY: &str = "viorant_run_key";
+    /// Bearer token of the computer controller this node is linked to, for computer use (`crate::computer`).
+    pub const COMPUTER_TOKEN: &str = "computer_token";
 }
 
 /// A secret store.

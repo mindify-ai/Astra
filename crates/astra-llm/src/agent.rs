@@ -18,6 +18,10 @@ pub const DEFAULT_SYSTEM: &str = "You are the Astra agent, a careful software en
 worktree. Use the tools to read, search, edit and run code in the workspace. Keep changes focused on the goal. \
 When you finish, reply with a short summary of what you changed.";
 
+/// The most screenshots kept in the conversation, and how many survive when that is passed.
+const MAX_IMAGES: usize = 4;
+const KEPT_IMAGES: usize = 2;
+
 /// Progress events from the loop.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoopEvent {
@@ -75,7 +79,7 @@ impl AgentLoop {
         tools: Toolset,
         system: impl Into<String>,
     ) -> Result<Self> {
-        let specs = Toolset::specs();
+        let specs = tools.specs();
         let mut validators = HashMap::new();
         for s in &specs {
             let v = jsonschema::validator_for(&s.input_schema)
@@ -119,11 +123,41 @@ impl AgentLoop {
                 bytes += match b {
                     Block::Text { text } => text.len(),
                     Block::ToolUse { name, input, .. } => name.len() + input.to_string().len(),
-                    Block::ToolResult { content, .. } => content.len(),
+                    Block::ToolResult { content, image, .. } => {
+                        content.len() + image.as_ref().map_or(0, |_| IMAGE_CONTEXT_BYTES)
+                    }
                 };
             }
         }
         bytes.div_ceil(3)
+    }
+
+    /// Keeps only the newest screenshots: an old one shows a screen that is gone, and each costs about 1,500
+    /// tokens on every later request. They are dropped in batches (past [`MAX_IMAGES`], down to
+    /// [`KEPT_IMAGES`]), because every change to earlier messages costs the provider's prompt cache once.
+    fn drop_old_images(&mut self) {
+        let has = |b: &Block| matches!(b, Block::ToolResult { image: Some(_), .. });
+        let count = self
+            .history
+            .iter()
+            .flat_map(|m| &m.blocks)
+            .filter(|b| has(b))
+            .count();
+        if count <= MAX_IMAGES {
+            return;
+        }
+        let mut drop = count - KEPT_IMAGES;
+        for b in self.history.iter_mut().flat_map(|m| &mut m.blocks) {
+            if drop == 0 {
+                break;
+            }
+            if let Block::ToolResult { image, content, .. } = b
+                && image.take().is_some()
+            {
+                content.push_str("\n[This screenshot was dropped; the screen has changed since.]");
+                drop -= 1;
+            }
+        }
     }
 
     fn context_state(&self) -> ContextState {
@@ -274,6 +308,7 @@ impl AgentLoop {
                                       Retry with a smaller input (for example, split the edit into parts)."
                                 .into(),
                             is_error: true,
+                            image: None,
                         })
                         .collect();
                     self.history.push(ChatMessage {
@@ -291,6 +326,7 @@ impl AgentLoop {
                                 tool_use_id: call.id.clone(),
                                 content: msg,
                                 is_error: true,
+                                image: None,
                             },
                             Ok(input) => {
                                 let _ = events.send(LoopEvent::ToolStarted {
@@ -311,6 +347,7 @@ impl AgentLoop {
                                     tool_use_id: call.id.clone(),
                                     content: out.content,
                                     is_error: out.is_error,
+                                    image: out.image,
                                 }
                             }
                         };
@@ -322,6 +359,7 @@ impl AgentLoop {
                         blocks: results,
                         raw: None,
                     });
+                    self.drop_old_images();
                 }
                 _ => return Ok(LoopOutcome::Done { text }),
             }

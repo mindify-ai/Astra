@@ -145,12 +145,16 @@ impl OpenAiCompatProvider {
             match m.role {
                 ChatRole::User => {
                     let mut text = Vec::new();
+                    // A tool message carries text only, and all of a turn's tool messages must follow one
+                    // another: the pictures go after them, in one user message.
+                    let mut pictures = Vec::new();
                     for b in &m.blocks {
                         match b {
                             Block::ToolResult {
                                 tool_use_id,
                                 content,
                                 is_error,
+                                image,
                             } => {
                                 let content = if *is_error {
                                     format!("ERROR: {content}")
@@ -158,10 +162,20 @@ impl OpenAiCompatProvider {
                                     content.clone()
                                 };
                                 messages.push(json!({"role": "tool", "tool_call_id": tool_use_id, "content": content}));
+                                if let Some(i) = image {
+                                    pictures.push(json!({
+                                        "type": "image_url",
+                                        "image_url": {"url": format!("data:{};base64,{}", i.media_type, i.data)}
+                                    }));
+                                }
                             }
                             Block::Text { text: t } => text.push(t.clone()),
                             Block::ToolUse { .. } => {}
                         }
+                    }
+                    if !pictures.is_empty() {
+                        pictures.insert(0, json!({"type": "text", "text": "The screenshot from the tool result above."}));
+                        messages.push(json!({"role": "user", "content": pictures}));
                     }
                     if !text.is_empty() {
                         messages.push(json!({"role": "user", "content": text.join("\n")}));

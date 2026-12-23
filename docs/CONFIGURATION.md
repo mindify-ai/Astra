@@ -138,6 +138,13 @@ A key saved in the keychain comes first, then `ASTRA_SECRET_…`, then the vendo
 `OPENAI_API_KEY` if the node's environment has one. Keys never leave the runner node. Which provider Astra Agent
 uses, and its model, is chosen on its setup on the Agents screen ("Astra Agent" in [PROTOCOL.md](PROTOCOL.md)).
 
+## Computer use
+
+A runner node can be linked to one desktop that Astra Agent may see and operate, through an NVIDIA NOCA computer
+controller on that machine. It is off until the node has `ASTRA_COMPUTER_URL` and `ASTRA_SECRET_COMPUTER_TOKEN`
+(and usually `ASTRA_COMPUTER_CA`); `ASTRA_COMPUTER_AUTO=1` lets agents on _auto_ act without asking. The settings,
+and what each protects, are in [COMPUTER-USE.md](COMPUTER-USE.md).
+
 ## Topology decisions on Astra Cloud
 
 The relay asks a decision model (TypeSafe's Jev, on TypeSafe's own API) how to organise a mission's agents, for

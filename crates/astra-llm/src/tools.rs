@@ -89,6 +89,12 @@ pub trait CommandApprover: Send + Sync {
     /// Return true to run `command` in `cwd`.
     async fn approve(&self, command: &str, cwd: &Path) -> bool;
 
+    /// Return true to let the agent do `what` on the linked computer (see [`crate::computer`]): something no
+    /// command line describes, such as a click on a desktop. Refused unless an approver says otherwise.
+    async fn approve_action(&self, _what: &str) -> bool {
+        false
+    }
+
     /// False while the session is read-only (an agent kept to planning or chat): every tool that writes to the
     /// workspace refuses. Asked at each call, so it can change during a session.
     fn may_write(&self) -> bool {
@@ -110,6 +116,9 @@ impl CommandApprover for AllowAllCommands {
     async fn approve(&self, _command: &str, _cwd: &Path) -> bool {
         true
     }
+    async fn approve_action(&self, _what: &str) -> bool {
+        true
+    }
 }
 
 /// Denies everything.
@@ -129,21 +138,25 @@ pub struct ToolOutcome {
     pub is_error: bool,
     /// Activity line `(verb, target)` for the thread.
     pub log: Option<(String, String)>,
+    /// A screenshot that goes with the result.
+    pub image: Option<crate::types::Image>,
 }
 
 impl ToolOutcome {
-    fn ok(content: impl Into<String>, verb: &str, target: impl Into<String>) -> Self {
+    pub(crate) fn ok(content: impl Into<String>, verb: &str, target: impl Into<String>) -> Self {
         ToolOutcome {
             content: content.into(),
             is_error: false,
             log: Some((verb.into(), target.into())),
+            image: None,
         }
     }
-    fn err(content: impl Into<String>) -> Self {
+    pub(crate) fn err(content: impl Into<String>) -> Self {
         ToolOutcome {
             content: content.into(),
             is_error: true,
             log: None,
+            image: None,
         }
     }
 }
@@ -154,6 +167,8 @@ pub struct Toolset {
     pub workspace: Workspace,
     pub approver: Arc<dyn CommandApprover>,
     pub command_timeout: Duration,
+    /// The computer this session may see and operate, when its runner node is linked to one.
+    pub computer: Option<Arc<crate::computer::Computer>>,
 }
 
 fn schema(props: Value, required: &[&str]) -> Value {
@@ -167,11 +182,27 @@ impl Toolset {
             workspace,
             approver,
             command_timeout: Duration::from_secs(300),
+            computer: None,
         }
     }
 
-    /// Tool definitions, in a fixed order (stable for prompt caching).
-    pub fn specs() -> Vec<ToolSpec> {
+    /// The same tools, plus `computer` on `computer`.
+    pub fn with_computer(mut self, computer: Arc<crate::computer::Computer>) -> Self {
+        self.computer = Some(computer);
+        self
+    }
+
+    /// Tool definitions, in a fixed order (stable for prompt caching). `computer` comes last, and only in a
+    /// session that has one: without it the tool costs no tokens.
+    pub fn specs(&self) -> Vec<ToolSpec> {
+        let mut specs = Self::workspace_specs();
+        if self.computer.is_some() {
+            specs.push(crate::computer::spec());
+        }
+        specs
+    }
+
+    fn workspace_specs() -> Vec<ToolSpec> {
         let s = |t: &str| json!({"type": "string", "description": t});
         vec![
             ToolSpec {
@@ -382,11 +413,7 @@ impl Toolset {
                 };
                 let cwd = self.workspace.root().to_path_buf();
                 if !self.approver.approve(command, &cwd).await {
-                    return ToolOutcome {
-                        content: "The user denied running this command.".into(),
-                        is_error: true,
-                        log: None,
-                    };
+                    return ToolOutcome::err("The user denied running this command.");
                 }
                 let mut cmd = tokio::process::Command::new("sh");
                 cmd.arg("-c")
@@ -414,6 +441,7 @@ impl Toolset {
                             content: format!("exit code {code}\n{text}"),
                             is_error: !out.status.success(),
                             log: Some(("run".into(), command.into())),
+                            image: None,
                         }
                     }
                 }
@@ -475,6 +503,10 @@ impl Toolset {
                     Err(e) => ToolOutcome::err(format!("the simulation stopped unexpectedly: {e}")),
                 }
             }
+            "computer" => match &self.computer {
+                Some(c) => c.execute(input, self.approver.as_ref()).await,
+                None => ToolOutcome::err("no computer is linked to this runner node"),
+            },
             other => ToolOutcome::err(format!("unknown tool {other}")),
         }
     }
@@ -681,7 +713,11 @@ mod tests {
         );
         assert!(!dir.path().join("bad.sim.csv").exists());
         // Every tool the loop offers has a schema it can validate against.
-        assert!(Toolset::specs().iter().any(|t| t.name == "simulate"));
+        assert!(
+            Toolset::workspace_specs()
+                .iter()
+                .any(|t| t.name == "simulate")
+        );
     }
 
     #[tokio::test]
@@ -745,7 +781,7 @@ mod tests {
             .await;
         assert!(outside.is_error && outside.content.contains("escapes"));
         assert!(
-            Toolset::specs()
+            Toolset::workspace_specs()
                 .iter()
                 .any(|t| t.name == "simulate_thermal")
         );
