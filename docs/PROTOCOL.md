@@ -592,14 +592,14 @@ Signing in opens your own workspace (`ws-gh-<login>`, `ws-ck-<id>`; everyone sig
 The teammate opens it, signs in and confirms. The relay makes them a `member` of that workspace and gives them a session for it. Their clients
 then sync the same op log as everyone else in it, live (replay from the cursor, then fan-out, presence).
 
-| Request                                                                             | Response                                                                                                                              |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/workspaces` (bearer token)                                                 | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401`             |
-| `POST /v1/workspaces/switch` `{workspaceId}` (bearer token)                         | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                                         |
-| `POST /v1/invites` `{missionId, access}` (owner) | `200 {code, url, workspaceId, expiresAt}`. Both fields are optional. Invalid access returns `400 badAccess`. |
-| `POST /v1/invites/preview` `{code}` (bearer) | `200 {workspaceId, inviterId}`. The link remains unused. |
-| `POST /v1/invites/accept` `{code}` (bearer) | `200 {session, joined}`. The first successful request consumes the link. |
-| `POST /v1/invites/revoke` (owner) | `200 {revoked: true}`. Invalidates all unused links in the current workspace. Existing members keep access. |
+| Request                                                     | Response                                                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/workspaces` (bearer token)                         | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401` |
+| `POST /v1/workspaces/switch` `{workspaceId}` (bearer token) | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                             |
+| `POST /v1/invites` `{missionId, access}` (owner)            | `200 {code, url, workspaceId, expiresAt}`. Both fields are optional. Invalid access returns `400 badAccess`.              |
+| `POST /v1/invites/preview` `{code}` (bearer)                | `200 {workspaceId, inviterId}`. The link remains unused.                                                                  |
+| `POST /v1/invites/accept` `{code}` (bearer)                 | `200 {session, joined}`. The first successful request consumes the link.                                                  |
+| `POST /v1/invites/revoke` (owner)                           | `200 {revoked: true}`. Invalidates all unused links in the current workspace. Existing members keep access.               |
 
 - All four calls require a session. Creating and revoking links require the current workspace's owner role
   (`403 ownerRequired` for members, `403 notMember` for nonmembers). Preview and redemption both reject
