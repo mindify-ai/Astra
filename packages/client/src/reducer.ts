@@ -45,6 +45,10 @@ export function emptyState(workspaceId = '', me = ''): State {
     plans: {},
     skills: {},
     mcpServers: {},
+    notes: {},
+    noteBlocks: {},
+    noteShares: {},
+    noteComments: {},
     presence: [],
   }
 }

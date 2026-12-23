@@ -291,6 +291,35 @@ export interface McpServer {
   enabled: boolean
 }
 
+/**
+ * A note: a page of blocks that belongs to the workspace rather than to one repository (ideas, plans, specs).
+ * Clients put, patch and delete notes and their blocks; writing them is part of Astra Member.
+ */
+export interface Note {
+  kind: 'note'
+  id: Id
+  title: string
+  /** The person who made it. */
+  ownerId: Id
+  createdAt: Timestamp
+  /** When its title or a block last changed. */
+  updatedAt: Timestamp
+}
+
+/**
+ * One top-level block of a note. Each block is its own entity, so two people editing different blocks of a note
+ * both keep their work.
+ */
+export interface NoteBlock {
+  kind: 'noteBlock'
+  id: Id
+  noteId: Id
+  /** Where the block sits in its note: blocks sort by `pos` as plain strings, then by `id` (`notes.ts`). */
+  pos: string
+  /** The block as JSON text: `{type, attrs?, content?}` (docs/PROTOCOL.md, "Notes"). */
+  body: string
+}
+
 /** A runner node (the desktop app or astrad) that runs agents. Each node puts its own entry when it starts. */
 export interface RunnerNode {
   kind: 'node'
@@ -327,6 +356,45 @@ export interface Plan {
   trialEndsAt: Timestamp | null
 }
 
+/** What someone a note is shared with may do with it: read it, also comment, or also edit it. */
+export type NoteRole = 'view' | 'comment' | 'edit'
+/** Who a note share is for: anyone with its link, anyone who signs in with its link, or one person. */
+export type NoteShareScope = 'public' | 'invite' | 'person'
+
+/**
+ * Access to one note for people outside its workspace (docs/PROTOCOL.md, "Sharing a note"). A `public` or
+ * `invite` share is a link, and its `id` is the link's secret. A `person` share is one signed-in person who
+ * opened an invite link; the relay writes it.
+ */
+export interface NoteShare {
+  kind: 'noteShare'
+  id: Id
+  noteId: Id
+  role: NoteRole
+  scope: NoteShareScope
+  /** The person a `person` share is for; null for a link. */
+  personId: Id | null
+  /** That person's name, to list them without a `person` entity in the workspace. */
+  personName: string | null
+  createdBy: Id
+  createdAt: Timestamp
+}
+
+/** A comment on a note, or on one of its blocks. */
+export interface NoteComment {
+  kind: 'noteComment'
+  id: Id
+  noteId: Id
+  /** The block it is about; null for the note as a whole. */
+  blockId: Id | null
+  authorId: Id
+  /** The author's name: a guest has no `person` entity in the workspace. */
+  authorName: string
+  body: string
+  createdAt: Timestamp
+  resolved: boolean
+}
+
 export type Entity =
   | Person
   | Repository
@@ -344,6 +412,10 @@ export type Entity =
   | Plan
   | Skill
   | McpServer
+  | Note
+  | NoteBlock
+  | NoteShare
+  | NoteComment
 
 export type EntityKind = Entity['kind']
 export type EntityOf<K extends EntityKind> = Extract<Entity, { kind: K }>
@@ -374,6 +446,10 @@ export interface State {
   plans: Record<Id, Plan>
   skills: Record<Id, Skill>
   mcpServers: Record<Id, McpServer>
+  notes: Record<Id, Note>
+  noteBlocks: Record<Id, NoteBlock>
+  noteShares: Record<Id, NoteShare>
+  noteComments: Record<Id, NoteComment>
   presence: Presence[]
 }
 
@@ -444,4 +520,8 @@ export const collectionOf = {
   plan: 'plans',
   skill: 'skills',
   mcpServer: 'mcpServers',
+  note: 'notes',
+  noteBlock: 'noteBlocks',
+  noteShare: 'noteShares',
+  noteComment: 'noteComments',
 } as const satisfies Record<EntityKind, keyof State>

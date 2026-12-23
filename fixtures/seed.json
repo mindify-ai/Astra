@@ -1114,9 +1114,144 @@
         "type": "stdio",
         "command": "npx",
         "args": ["-y", "@modelcontextprotocol/server-github"],
-        "env": [{ "name": "GITHUB_PERSONAL_ACCESS_TOKEN", "value": null }]
+        "env": [
+          {
+            "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+            "value": null
+          }
+        ]
       },
       "enabled": true
+    },
+    {
+      "kind": "note",
+      "id": "nt-ideas",
+      "title": "Product ideas",
+      "ownerId": "p-mark",
+      "createdAt": "2026-11-18T10:00:00Z",
+      "updatedAt": "2026-11-21T09:12:00Z"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-01",
+      "noteId": "nt-ideas",
+      "pos": "F",
+      "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Where ideas for Astra go before they are missions. \"},{\"type\":\"text\",\"text\":\"Everything here syncs\",\"marks\":[{\"type\":\"bold\"}]},{\"type\":\"text\",\"text\":\" and is the same in every repository.\"}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-02",
+      "noteId": "nt-ideas",
+      "pos": "K",
+      "body": "{\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":\"This week\"}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-03",
+      "noteId": "nt-ideas",
+      "pos": "P",
+      "body": "{\"type\":\"taskList\",\"content\":[{\"type\":\"taskItem\",\"attrs\":{\"checked\":true},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Billing webhooks: retry with backoff\"}]}]},{\"type\":\"taskItem\",\"attrs\":{\"checked\":false},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Draft the pricing page copy\"}]}]},{\"type\":\"taskItem\",\"attrs\":{\"checked\":false},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Decide: race or review loop for the auth rewrite\"}]}]}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-04",
+      "noteId": "nt-ideas",
+      "pos": "V",
+      "body": "{\"type\":\"callout\",\"attrs\":{\"tone\":\"warning\"},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"The relay stays at one instance until fan-out moves out of process. Plan around it.\"}]}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-05",
+      "noteId": "nt-ideas",
+      "pos": "a",
+      "body": "{\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":\"Retry policy\"}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-06",
+      "noteId": "nt-ideas",
+      "pos": "f",
+      "body": "{\"type\":\"table\",\"content\":[{\"type\":\"tableRow\",\"content\":[{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Attempt\"}]}]},{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Wait\"}]}]},{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Gives up\"}]}]}]},{\"type\":\"tableRow\",\"content\":[{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"1\"}]}]},{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"1 s\"}]}]},{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"No\"}]}]}]},{\"type\":\"tableRow\",\"content\":[{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"5\"}]}]},{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"16 s\"}]}]},{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Yes, and it pages\"}]}]}]}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-07",
+      "noteId": "nt-ideas",
+      "pos": "k",
+      "body": "{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"typescript\"},\"content\":[{\"type\":\"text\",\"text\":\"const wait = (attempt: number) => Math.min(2 ** (attempt - 1), 30) * 1000\"}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-ideas-08",
+      "noteId": "nt-ideas",
+      "pos": "p",
+      "body": "{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Make it work offline first; syncing is then just catching up.\",\"marks\":[{\"type\":\"italic\"}]}]}]}"
+    },
+    {
+      "kind": "note",
+      "id": "nt-landing",
+      "title": "Landing page copy",
+      "ownerId": "p-lin",
+      "createdAt": "2026-11-19T15:30:00Z",
+      "updatedAt": "2026-11-20T16:02:00Z"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-landing-01",
+      "noteId": "nt-landing",
+      "pos": "V",
+      "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"What a first-time visitor should understand in ten seconds.\"}]}"
+    },
+    {
+      "kind": "noteBlock",
+      "id": "nb-landing-02",
+      "noteId": "nt-landing",
+      "pos": "k",
+      "body": "{\"type\":\"bulletList\",\"content\":[{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"One workspace, agents from every vendor\"}]}]},{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Runs on your machines; keys never leave them\"}]}]},{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Sync, remote access and notes with Astra Member\"}]}]}]}"
+    },
+    {
+      "kind": "noteShare",
+      "id": "ns-4f1c9a7e2b6d4c0a8e3f5d1b7a9c2e64",
+      "noteId": "nt-ideas",
+      "role": "comment",
+      "scope": "invite",
+      "personId": null,
+      "personName": null,
+      "createdBy": "p-mark",
+      "createdAt": "2026-11-20T10:00:00Z"
+    },
+    {
+      "kind": "noteShare",
+      "id": "ns-nt-ideas-p-gh-priya",
+      "noteId": "nt-ideas",
+      "role": "comment",
+      "scope": "person",
+      "personId": "p-gh-priya",
+      "personName": "Priya Nair",
+      "createdBy": "p-mark",
+      "createdAt": "2026-11-20T11:20:00Z"
+    },
+    {
+      "kind": "noteComment",
+      "id": "nc-ideas-01",
+      "noteId": "nt-ideas",
+      "blockId": "nb-ideas-04",
+      "authorId": "p-gh-priya",
+      "authorName": "Priya Nair",
+      "body": "Worth saying how long the trial lasts here.",
+      "createdAt": "2026-11-20T11:24:00Z",
+      "resolved": false
+    },
+    {
+      "kind": "noteComment",
+      "id": "nc-ideas-02",
+      "noteId": "nt-ideas",
+      "blockId": null,
+      "authorId": "p-lin",
+      "authorName": "Lin",
+      "body": "I can take the table once the pricing is settled.",
+      "createdAt": "2026-11-21T08:40:00Z",
+      "resolved": false
     }
   ]
 }

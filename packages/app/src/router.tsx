@@ -1,4 +1,4 @@
-import { GPU_PROVIDERS, type GpuProvider } from '@astra/client'
+import { GPU_PROVIDERS, type GpuProvider, guestOf } from '@astra/client'
 import {
   createHashHistory,
   createMemoryHistory,
@@ -11,7 +11,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect } from 'react'
-import { useAstraState, usePlatform } from './context'
+import { useAstraState, useClient, usePlatform } from './context'
 import { MobileGpu, MobileRobotics } from './mobile/MobileRobotics'
 import {
   MobileAgents,
@@ -53,7 +53,18 @@ import { MiniBrowser } from './shell/MiniBrowser'
 import { TelemetryBridge } from './shell/TelemetryBridge'
 
 const rootRoute = createRootRoute({
-  component: () => (
+  component: Root,
+})
+
+function Root() {
+  // Someone who opened a shared note's link has that note and nothing else: no workspace to move around in.
+  if (guestOf(useClient()))
+    return (
+      <Suspense fallback={null}>
+        <SharedNote />
+      </Suspense>
+    )
+  return (
     <>
       <Frame>
         <Outlet />
@@ -64,8 +75,8 @@ const rootRoute = createRootRoute({
       <TelemetryBridge />
       <SettingsShortcut />
     </>
-  ),
-})
+  )
+}
 
 /** ⌘, (macOS) or Ctrl+, (elsewhere) opens Settings from any screen, as in other desktop apps. */
 function SettingsShortcut() {
@@ -280,6 +291,32 @@ const thermalRoute = createRoute({
   ),
 })
 
+// Loaded on demand, with the editor's libraries behind a second step inside it.
+const Notes = lazy(() => import('./screens/Notes').then((m) => ({ default: m.Notes })))
+const SharedNote = lazy(() => import('./screens/Notes').then((m) => ({ default: m.SharedNote })))
+const NotePage = lazy(() => import('./screens/Notes').then((m) => ({ default: m.NotePage })))
+const notesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/notes',
+  component: () => (
+    <Suspense fallback={<div className="h-dvh bg-surface" />}>
+      <Notes />
+    </Suspense>
+  ),
+})
+const noteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/notes/$noteId',
+  component: function NoteRoute() {
+    const { noteId } = noteRoute.useParams()
+    return (
+      <Suspense fallback={<div className="h-dvh bg-surface" />}>
+        <NotePage key={noteId} noteId={noteId} />
+      </Suspense>
+    )
+  },
+})
+
 const remoteSignInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/remote/signin',
@@ -315,6 +352,8 @@ const routeTree = rootRoute.addChildren([
   gpuRoute,
   gpuDesktopRoute,
   thermalRoute,
+  notesRoute,
+  noteRoute,
   settingsRoute,
   remoteSignInRoute,
 ])

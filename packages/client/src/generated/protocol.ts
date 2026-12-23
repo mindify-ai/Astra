@@ -24,6 +24,8 @@ export type TaskColumn = 'queued' | 'working' | 'needsYou' | 'done'
 export type ApprovalState = 'pending' | 'approved' | 'denied'
 export type Checks = 'passed' | 'failed' | 'pending' | 'none'
 export type Access = 'owner' | 'steer' | 'watch'
+export type NoteRole = 'view' | 'comment' | 'edit'
+export type NoteShareScope = 'public' | 'invite' | 'person'
 export type PlanState = 'done' | 'active' | 'pending'
 export type PlanTier = 'free' | 'pro'
 export type PlanLevel = 'sync' | 'pro' | 'max'
@@ -323,6 +325,51 @@ export interface McpServer {
   enabled: boolean
 }
 
+/** A note: a page of blocks that belongs to the workspace, not to one repository. */
+export interface Note {
+  kind: 'note'
+  id: string
+  title: string
+  ownerId: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** One top-level block of a note; `body` is the block as JSON text, and blocks sort by `pos`, then `id`. */
+export interface NoteBlock {
+  kind: 'noteBlock'
+  id: string
+  noteId: string
+  pos: string
+  body: string
+}
+
+/** Access to one note for people outside its workspace: a link (`public`, `invite`) or one person. */
+export interface NoteShare {
+  kind: 'noteShare'
+  id: string
+  noteId: string
+  role: NoteRole
+  scope: NoteShareScope
+  personId: string | null
+  personName: string | null
+  createdBy: string
+  createdAt: string
+}
+
+/** A comment on a note, or on one of its blocks. */
+export interface NoteComment {
+  kind: 'noteComment'
+  id: string
+  noteId: string
+  blockId: string | null
+  authorId: string
+  authorName: string
+  body: string
+  createdAt: string
+  resolved: boolean
+}
+
 export type Entity =
   | Person
   | Repository
@@ -340,6 +387,10 @@ export type Entity =
   | Plan
   | Skill
   | McpServer
+  | Note
+  | NoteBlock
+  | NoteShare
+  | NoteComment
 
 export type EntityKind = Entity['kind']
 
@@ -361,6 +412,10 @@ export interface EntityByKind {
   plan: Plan
   skill: Skill
   mcpServer: McpServer
+  note: Note
+  noteBlock: NoteBlock
+  noteShare: NoteShare
+  noteComment: NoteComment
 }
 
 export interface Presence {
@@ -389,6 +444,10 @@ export interface State {
   plans: Record<string, Plan>
   skills: Record<string, Skill>
   mcpServers: Record<string, McpServer>
+  notes: Record<string, Note>
+  noteBlocks: Record<string, NoteBlock>
+  noteShares: Record<string, NoteShare>
+  noteComments: Record<string, NoteComment>
   presence: Presence[]
 }
 

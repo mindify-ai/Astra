@@ -31,6 +31,8 @@ export type { KernelEvent, KernelHost, KernelSession, KernelSpec, KernelStartOpt
 export type { LatexBuild, LatexDiagnostic, LatexEngine, LatexHost } from './latex'
 export * from './mcp'
 export { MockClient, type MockOptions } from './mock'
+export * from './noteSharing'
+export * from './notes'
 export * from './policy'
 export * from './reducer'
 export {

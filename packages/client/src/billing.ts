@@ -28,6 +28,7 @@ export const ASTRA_MEMBER = {
     'Sync: your workspace on the sync server, across your devices, the web app and your teammates',
     'Remote access: open your computers’ workspaces from your phone or a browser, anywhere',
     'Monitoring: see which computers are online, and follow their missions, agents and approvals',
+    'Notes: pages for ideas across every repository, shared by link with view, comment or edit access',
   ],
 } as const
 

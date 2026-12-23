@@ -1,6 +1,7 @@
 // Per-device preferences: kept in localStorage, exported and imported as JSON from Settings.
 
 import { type DarkVariantId, type LightVariantId, themeVariants } from '@astra/tokens'
+import { defaultSidebar, parseSidebar, type SidebarLayout } from './sidebar'
 import { defaultTools, parseTools, type ToolSet } from './tools'
 
 export type Side = 'left' | 'right'
@@ -65,6 +66,8 @@ export interface Preferences {
    * Claude Code is connected.
    */
   claudeCodeOnly: boolean | null
+  /** How the sidebar is arranged (the sidebar's "Customize"). */
+  sidebar: SidebarLayout
 }
 
 export const defaultPreferences: Preferences = {
@@ -74,6 +77,7 @@ export const defaultPreferences: Preferences = {
   browserIsolated: false,
   tools: defaultTools,
   claudeCodeOnly: null,
+  sidebar: defaultSidebar,
 }
 
 /** The format marker in an exported file, so an unrelated JSON file is refused. */
@@ -150,6 +154,14 @@ export function readClaudeCodeOnly(): boolean | null {
   return parseClaudeCodeOnly(readStored('astra.claudeCodeOnly'))
 }
 
+export function readSidebar(): SidebarLayout {
+  try {
+    return parseSidebar(JSON.parse(readStored('astra.sidebar') ?? 'null'))
+  } catch {
+    return defaultSidebar
+  }
+}
+
 /** The JSON Settings exports. */
 export function exportPreferences(p: Preferences): string {
   return JSON.stringify(
@@ -162,6 +174,7 @@ export function exportPreferences(p: Preferences): string {
       browserIsolated: p.browserIsolated,
       tools: p.tools,
       claudeCodeOnly: p.claudeCodeOnly,
+      sidebar: p.sidebar,
     },
     null,
     2,
@@ -186,6 +199,7 @@ export function importPreferences(text: string): Preferences {
     browserIsolated?: unknown
     tools?: unknown
     claudeCodeOnly?: unknown
+    sidebar?: unknown
   }
   if (typeof r.version !== 'number' || r.version > PREFERENCES_VERSION)
     throw new Error('This file comes from a newer version of Astra.')
@@ -199,6 +213,8 @@ export function importPreferences(text: string): Preferences {
     tools: parseTools(r.tools),
     // Files exported before this preference have none: the default.
     claudeCodeOnly: parseClaudeCodeOnly(r.claudeCodeOnly),
+    // Files exported before the sidebar could be arranged have none: the default.
+    sidebar: parseSidebar(r.sidebar),
   }
 }
 

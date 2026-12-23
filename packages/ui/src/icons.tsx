@@ -194,3 +194,8 @@ export const ChevronRightIcon = ({ size = 16, ...p }: IconProps) => (
     <path d="M9 6l6 6-6 6" />
   </svg>
 )
+export const NoteIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M6 3.5h9l3.5 3.5v13.5H6zM14.5 3.5V7.5h4M9 12h6M9 15.5h6" />
+  </svg>
+)

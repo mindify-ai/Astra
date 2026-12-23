@@ -42,6 +42,7 @@ import {
   type Preferences,
   readClaudeCodeOnly,
   readLayout,
+  readSidebar,
   readStored,
   readTheme,
   readThemeVariants,
@@ -54,6 +55,7 @@ import {
 } from './preferences'
 import { GpuProviderContext } from './shared/gpu'
 import { SshProvider } from './shared/ssh'
+import type { SidebarLayout } from './sidebar'
 import type { ToolId, ToolSet } from './tools'
 import { UpdatesProvider } from './updates'
 
@@ -173,6 +175,10 @@ export interface HostCapabilities {
   gpu?: GpuHost
   /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
   syncServer?: string
+  /** Where the web app that opens shared notes is (`https://app.example`); the sync server's address when unset. */
+  noteShareOrigin?: string
+  /** A guest reading a shared note signs in, to comment or edit as themselves (the web app's shared-note page). */
+  noteSignIn?: () => void
   /** The app's version, for Settings. */
   appVersion?: string
   /** The Astra account (Clerk) this app is signed in with, when it is one (the hosted web app). */
@@ -295,6 +301,9 @@ interface UiState {
   /** Which optional tools are on (Settings, "Features"); kept per device. */
   tools: ToolSet
   setTool: (id: ToolId, on: boolean) => void
+  /** How the sidebar is arranged; kept per device. */
+  sidebar: SidebarLayout
+  setSidebar: (layout: SidebarLayout) => void
   /** Everything Settings exports, and replaces on import or reset. */
   preferences: Preferences
   setPreferences: (p: Preferences) => void
@@ -465,14 +474,19 @@ export function AstraProvider({
       }),
     [],
   )
+  const [sidebar, setSidebarState] = useState(readSidebar)
+  const setSidebar = useCallback((next: SidebarLayout) => {
+    setSidebarState(next)
+    write('astra.sidebar', JSON.stringify(next))
+  }, [])
   // A panel whose tool is turned off closes.
   useEffect(() => {
     if (!tools.terminal) setTerminalOpen(false)
     if (!tools.miniBrowser) setMiniBrowserOpen(false)
   }, [tools.terminal, tools.miniBrowser])
   const preferences = useMemo<Preferences>(
-    () => ({ theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly }),
-    [theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly],
+    () => ({ theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly, sidebar }),
+    [theme, themeVariants, layout, browserIsolated, tools, claudeCodeOnly, sidebar],
   )
   const setPreferences = useCallback(
     (p: Preferences) => {
@@ -482,8 +496,9 @@ export function AstraProvider({
       setBrowserIsolated(p.browserIsolated)
       setTools(p.tools)
       setClaudeCodeOnly(p.claudeCodeOnly)
+      setSidebar(p.sidebar)
     },
-    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools, setClaudeCodeOnly],
+    [setTheme, setThemeVariants, setLayout, setBrowserIsolated, setTools, setClaudeCodeOnly, setSidebar],
   )
   const ui = useMemo<UiState>(
     () => ({
@@ -525,6 +540,8 @@ export function AstraProvider({
       setClaudeCodeOnly,
       tools,
       setTool,
+      sidebar,
+      setSidebar,
       preferences,
       setPreferences,
     }),
@@ -556,6 +573,8 @@ export function AstraProvider({
       setClaudeCodeOnly,
       tools,
       setTool,
+      sidebar,
+      setSidebar,
       preferences,
       setPreferences,
     ],

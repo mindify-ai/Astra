@@ -1461,6 +1461,301 @@
       ]
     },
     {
+      "name": "notes: two people edit different blocks of one note and both keep their work; a block moves by its pos; a deleted block is gone",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000NT01",
+          "hlc": "0001732180000100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "note",
+              "id": "nt-1",
+              "title": "Untitled",
+              "ownerId": "p-mark",
+              "createdAt": "2026-11-21T09:00:00Z",
+              "updatedAt": "2026-11-21T09:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT02",
+          "hlc": "0001732180000200:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteBlock",
+              "id": "nb-1",
+              "noteId": "nt-1",
+              "pos": "V",
+              "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"First\"}]}"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT03",
+          "hlc": "0001732180000300:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteBlock",
+              "id": "nb-2",
+              "noteId": "nt-1",
+              "pos": "k",
+              "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Second\"}]}"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT04",
+          "hlc": "0001732180000400:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteBlock",
+              "id": "nb-3",
+              "noteId": "nt-1",
+              "pos": "s",
+              "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Third\"}]}"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT05",
+          "hlc": "0001732180000500:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "noteBlock",
+            "id": "nb-1",
+            "fields": {
+              "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"First, by Mark\"}]}"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT06",
+          "hlc": "0001732180000500:000000:n2",
+          "actor": "p-ana",
+          "body": {
+            "type": "patch",
+            "entityKind": "noteBlock",
+            "id": "nb-2",
+            "fields": {
+              "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Second, by Ana\"}]}"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT07",
+          "hlc": "0001732180000600:000000:n2",
+          "actor": "p-ana",
+          "body": {
+            "type": "patch",
+            "entityKind": "noteBlock",
+            "id": "nb-2",
+            "fields": {
+              "pos": "F"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT08",
+          "hlc": "0001732180000700:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "delete",
+            "entityKind": "noteBlock",
+            "id": "nb-3"
+          }
+        },
+        {
+          "id": "01J0000000000000000000NT09",
+          "hlc": "0001732180000800:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "note",
+            "id": "nt-1",
+            "fields": {
+              "title": "Launch ideas",
+              "updatedAt": "2026-11-21T09:05:00Z"
+            }
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "note",
+          "id": "nt-1",
+          "fields": {
+            "title": "Launch ideas",
+            "ownerId": "p-mark",
+            "createdAt": "2026-11-21T09:00:00Z",
+            "updatedAt": "2026-11-21T09:05:00Z"
+          }
+        },
+        {
+          "kind": "noteBlock",
+          "id": "nb-1",
+          "fields": {
+            "noteId": "nt-1",
+            "pos": "V",
+            "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"First, by Mark\"}]}"
+          }
+        },
+        {
+          "kind": "noteBlock",
+          "id": "nb-2",
+          "fields": {
+            "noteId": "nt-1",
+            "pos": "F",
+            "body": "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Second, by Ana\"}]}"
+          }
+        },
+        {
+          "kind": "noteBlock",
+          "id": "nb-3",
+          "fields": null
+        }
+      ]
+    },
+    {
+      "name": "notes: a link's role changes, a person's share is removed, and a guest's comment is resolved",
+      "initial": [],
+      "ops": [
+        {
+          "id": "01J0000000000000000000NS01",
+          "hlc": "0001732180001100:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteShare",
+              "id": "ns-link-1",
+              "noteId": "nt-1",
+              "role": "view",
+              "scope": "public",
+              "personId": null,
+              "personName": null,
+              "createdBy": "p-mark",
+              "createdAt": "2026-11-21T09:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NS02",
+          "hlc": "0001732180001200:000000:server",
+          "actor": "server",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteShare",
+              "id": "ns-nt-1-p-guest",
+              "noteId": "nt-1",
+              "role": "comment",
+              "scope": "person",
+              "personId": "p-guest",
+              "personName": "Guest Reader",
+              "createdBy": "p-mark",
+              "createdAt": "2026-11-21T09:01:00Z"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NS03",
+          "hlc": "0001732180001300:000000:n1",
+          "actor": "p-guest",
+          "body": {
+            "type": "put",
+            "entity": {
+              "kind": "noteComment",
+              "id": "nc-1",
+              "noteId": "nt-1",
+              "blockId": "nb-1",
+              "authorId": "p-guest",
+              "authorName": "Guest Reader",
+              "body": "Is this still true?",
+              "createdAt": "2026-11-21T09:02:00Z",
+              "resolved": false
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NS04",
+          "hlc": "0001732180001400:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "noteShare",
+            "id": "ns-link-1",
+            "fields": {
+              "role": "edit",
+              "scope": "invite"
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NS05",
+          "hlc": "0001732180001500:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "patch",
+            "entityKind": "noteComment",
+            "id": "nc-1",
+            "fields": {
+              "resolved": true
+            }
+          }
+        },
+        {
+          "id": "01J0000000000000000000NS06",
+          "hlc": "0001732180001600:000000:n1",
+          "actor": "p-mark",
+          "body": {
+            "type": "delete",
+            "entityKind": "noteShare",
+            "id": "ns-nt-1-p-guest"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "kind": "noteShare",
+          "id": "ns-link-1",
+          "fields": {
+            "noteId": "nt-1",
+            "role": "edit",
+            "scope": "invite",
+            "personId": null,
+            "personName": null,
+            "createdBy": "p-mark"
+          }
+        },
+        {
+          "kind": "noteShare",
+          "id": "ns-nt-1-p-guest",
+          "fields": null
+        },
+        {
+          "kind": "noteComment",
+          "id": "nc-1",
+          "fields": {
+            "blockId": "nb-1",
+            "authorId": "p-guest",
+            "authorName": "Guest Reader",
+            "body": "Is this still true?",
+            "resolved": true
+          }
+        }
+      ]
+    },
+    {
       "name": "topology decision: a mission from before topologies still applies; setTopology changes nothing; the node's decision, topology and mode patches do",
       "initial": [],
       "ops": [
