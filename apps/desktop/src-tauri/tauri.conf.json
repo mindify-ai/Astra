@@ -17,8 +17,10 @@
         "title": "Astra",
         "width": 1440,
         "height": 960,
-        "minWidth": 960,
+        "minWidth": 720,
         "minHeight": 640,
+        "resizable": true,
+        "preventOverflow": true,
         "decorations": false,
         "backgroundColor": "#000000",
         "theme": "Dark"

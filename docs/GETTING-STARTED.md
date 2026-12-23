@@ -49,7 +49,8 @@ the machine that runs it.
    **Clone from GitHub**: sign in with the code it shows, pick the repository, and Astra clones it for you.
 2. Astra reads the branch the repository has (`main` or `master` when there is one). Missions branch from it. A
    folder git does not manage is not added until you say so.
-3. Switch repositories at any time from the selector at the top of the sidebar.
+3. Switch repositories at any time from the selector at the top of the sidebar. Drag the sidebar's edge to change its
+   width (double-click resets it), or fold it to icons with ⌘\ (Ctrl+\ on Windows and Linux).
 
 ## 2. Connect an agent
 

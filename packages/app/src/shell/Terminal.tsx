@@ -4,6 +4,7 @@ import '@xterm/xterm/css/xterm.css'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useAstraState, useHost, usePlatform, useUi } from '../context'
 import { hostLabel, useRemoteFolder, useSsh } from '../shared/ssh'
+import { useWindowSize } from './windowSize'
 
 /** The terminal toggle for the header (desktop app only). */
 export function TerminalButton() {
@@ -71,23 +72,10 @@ interface Tab {
   command?: string
 }
 
-/**
- * The dock may grow to 80% of the window (height at the bottom, width on the right); tracked so shrinking the
- * window shrinks the dock with it.
- */
-const maxDock = () => ({
-  height: Math.round((typeof window === 'undefined' ? 900 : window.innerHeight) * 0.8),
-  width: Math.round((typeof window === 'undefined' ? 1440 : window.innerWidth) * 0.8),
-})
-
+/** The dock may grow to 80% of the window: its height at the bottom, its width on the right. */
 function useMaxDock() {
-  const [max, setMax] = useState(maxDock)
-  useEffect(() => {
-    const onResize = () => setMax(maxDock())
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  return max
+  const { width, height } = useWindowSize()
+  return { height: Math.round(height * 0.8), width: Math.round(width * 0.8) }
 }
 
 function TerminalDock({

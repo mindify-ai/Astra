@@ -75,7 +75,7 @@ look by carrying both attributes.
 - **One headline a screen**, in capitals, with one sentence under it (`shell/PageIntro.tsx`). Sections under it are
   hairlines and headings, not cards in cards.
 - **One primary button in view.** The next step is `primary`; everything beside it is `outline` or `text`.
-- **Desktop**: sidebar 256px (72px as a rail), a 56px header, then the screen. Text columns stay under 960px; only
+- **Desktop**: sidebar 256px (dragged from 224px to 480px, at most 40% of the window; 72px as a rail), a 56px header, then the screen. Text columns stay under 960px; only
   working surfaces (map, code, board, results) use the full window.
 - **Phones**: five tabs at the top level, a back bar one level down, sheets for detail. The main action sits at the
   bottom, in reach of the thumb.

@@ -19,6 +19,7 @@ import {
   LogoMark,
   NoteIcon,
   PlusIcon,
+  ResizeHandle,
   RobotIcon,
   SearchIcon,
   Select,
@@ -29,6 +30,7 @@ import {
   SpecStatus,
   ThermalIcon,
   type Tone,
+  useResizable,
   WindowControls,
 } from '@astra/ui'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
@@ -50,10 +52,16 @@ import { paletteShortcut } from './CommandPalette'
 import { useFrame } from './Frame'
 import { IconButton, menuItemClass, popoverClass, usePopover } from './Menu'
 import { UsageMeter } from './UsageMeter'
+import { useWindowSize } from './windowSize'
 
 const MORE_KEY = 'astra.sidebar.more'
 /** How many notes the sidebar lists; the rest are a click away on the Notes screen. */
 const RECENT_NOTES = 5
+/** The open sidebar's width: what it starts at, and the least that still fits its header on every platform. */
+const WIDTH = 256
+const MIN_WIDTH = 224
+/** The most, and never more than 40% of the window: the screen beside it is what the window is for. */
+const MAX_WIDTH = 480
 
 /** What a mission is doing, in a few words: who waits for you, or its status. */
 export function missionLine(s: State, m: Mission): { tone: Tone; words: string } {
@@ -219,6 +227,13 @@ export function Sidebar() {
   const navigate = useNavigate()
   const { platform, windowControls, windowActions } = usePlatform()
   const { rail, setRail } = useFrame()
+  const [width, resizeWidth] = useResizable({
+    storageKey: 'astra.size.sidebar',
+    initial: WIDTH,
+    min: MIN_WIDTH,
+    max: Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(useWindowSize().width * 0.4))),
+    axis: 'x',
+  })
   const path = useRouterState({ select: (r) => r.location.pathname })
   const needs = useNeedsYou().length
   // Waiting on you first, then running, then the rest.
@@ -279,11 +294,13 @@ export function Sidebar() {
   return (
     <aside
       aria-label="Sidebar"
+      style={rail ? undefined : { width }}
       className={cx(
-        'flex h-full shrink-0 flex-col border-r border-line bg-surface-alt text-ink',
-        rail ? 'w-[72px]' : 'w-64',
+        'relative box-border flex h-full shrink-0 flex-col border-r border-line bg-surface-alt text-ink',
+        rail && 'w-[72px]',
       )}
     >
+      {rail ? null : <ResizeHandle {...resizeWidth} label="Resize sidebar" />}
       <div
         data-tauri-drag-region
         className={cx('flex h-14 shrink-0 items-center', rail ? 'justify-center' : 'gap-4 pr-3 pl-4')}
@@ -297,7 +314,7 @@ export function Sidebar() {
         )}
         {rail ? null : (
           <>
-            <div data-tauri-drag-region className="h-full grow" />
+            <div data-tauri-drag-region className="-ml-4 h-full grow" />
             <IconButton
               label="Fold the sidebar"
               title={`Fold the sidebar (${mac ? '⌘' : 'Ctrl+'}\\)`}
