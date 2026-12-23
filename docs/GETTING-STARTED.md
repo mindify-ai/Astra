@@ -190,6 +190,8 @@ The **Git** screen shows branches, pull requests and conflicts for everything yo
 | Start the mission you are typing        | ⌘ ↵    | Ctrl Enter        |
 | Open Settings                           | ⌘,     | Ctrl ,            |
 | Show or hide the terminal (desktop app) | Ctrl ` | Ctrl `            |
+| Zoom in, zoom out (desktop app)         | ⌘+, ⌘- | Ctrl +, Ctrl -    |
+| Actual size (desktop app)               | ⌘0     | Ctrl 0            |
 
 ## Next
 

@@ -115,6 +115,7 @@ function useShortcuts() {
     { k: 'Start the mission you are typing', v: `${mod} ENTER` },
     { k: 'Open Settings', v: mac ? '⌘,' : 'CTRL ,' },
     { k: 'Show or hide the terminal (desktop app)', v: 'CTRL `' },
+    { k: 'Zoom in, zoom out, actual size', v: mac ? '⌘+ ⌘- ⌘0' : 'CTRL + - 0' },
     { k: 'Address one agent in a thread', v: '@' },
     { k: 'Ask a side question without interrupting', v: '/BTW' },
   ]

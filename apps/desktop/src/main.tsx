@@ -91,6 +91,8 @@ if (!isTauri()) {
   startNode()
 }
 
+const setZoom = (level: number) => void TauriClient.setZoom(level).catch(() => {})
+
 function startNode() {
   const client = new TauriClient()
   const platform = detectPlatform()
@@ -148,6 +150,7 @@ function startNode() {
               },
               copy: (text) => writeText(text),
               openUrl: (url) => void openUrl(url),
+              setZoom: desktop ? setZoom : undefined,
               focusWindow: () => {
                 const w = getCurrentWindow()
                 void w
