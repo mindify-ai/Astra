@@ -270,6 +270,48 @@ impl AstraAgentConfig {
             _ => Ok(backend),
         }
     }
+
+    /// Asks Astra Agent one question, answered from `prompt` alone: no tools, no worktree, nothing to approve.
+    /// It runs on the same provider a session would, and the reply's log says which. `question` is what the
+    /// decision model reads to pick the Claude model, when none is chosen.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn ask(
+        &self,
+        provider: AstraAgentProvider,
+        model: Option<&str>,
+        secrets: &dyn SecretStore,
+        gateway: Option<&dyn LlmGateway>,
+        system: &str,
+        prompt: &str,
+        question: &str,
+    ) -> Result<viorant::Reply, String> {
+        let backend = choose(provider, secrets, gateway).await?;
+        if backend == Backend::Cloud {
+            let gateway = gateway.ok_or(AGENT_NO_BACKEND)?;
+            let body = gateway.agent_run(&format!("{system}\n\n{prompt}")).await?;
+            let mut reply = viorant::reply(&body);
+            reply.log.insert(
+                0,
+                LogLine {
+                    verb: "using".into(),
+                    target: backend.label().into(),
+                },
+            );
+            return Ok(reply);
+        }
+        let model = model.map(str::trim).filter(|m| !m.is_empty());
+        let pick = match gateway {
+            Some(g) if backend.is_claude() && model.is_none() => route(g, question).await,
+            _ => None,
+        };
+        let provider =
+            self.provider(&backend, pick.as_ref().map(|r| r.model.as_str()).or(model))?;
+        let text = one_turn(provider.as_ref(), system, prompt).await?;
+        Ok(viorant::Reply {
+            text,
+            log: vec![using(&backend, provider.as_ref(), pick.as_ref())],
+        })
+    }
 }
 
 /// An HTTP client for the key check: no redirects, so a key goes to its vendor only.
@@ -473,6 +515,10 @@ fn using_line(
     provider: &dyn Provider,
     pick: Option<&RoutedModel>,
 ) -> AgentEvent {
+    AgentEvent::Log(using(backend, provider, pick))
+}
+
+fn using(backend: &Backend, provider: &dyn Provider, pick: Option<&RoutedModel>) -> LogLine {
     let mut target = format!("{} · {}", backend.label(), model_of(provider));
     if let Some(p) = pick {
         target.push_str(&format!(
@@ -481,10 +527,10 @@ fn using_line(
             p.confidence
         ));
     }
-    AgentEvent::Log(LogLine {
+    LogLine {
         verb: "using".into(),
         target,
-    })
+    }
 }
 
 /// `Jev` for `jev-1.14.0`; another decision model by its own name.

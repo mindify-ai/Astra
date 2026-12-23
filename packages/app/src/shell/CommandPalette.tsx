@@ -140,6 +140,7 @@ function remoteItems(ssh: SshApi, query: string, manage: () => void): Item[] {
 
 /** Palette items that belong to an optional tool (Settings, "Features"). */
 const paletteTools: Readonly<Record<string, ToolId>> = {
+  control: 'missionControl',
   board: 'board',
   git: 'git',
   code: 'code',
@@ -239,6 +240,13 @@ export function CommandPalette() {
         keywords: 'launch create',
         run: go('/missions/new'),
       },
+      {
+        id: 'control',
+        group: 'Go to',
+        label: 'Mission Control',
+        keywords: 'commander ask status radar activity tickets astra agent overview',
+        run: go('/control'),
+      },
       { id: 'board', group: 'Go to', label: 'Board', keywords: 'tasks kanban', run: go('/board') },
       {
         id: 'git',
@@ -274,7 +282,7 @@ export function CommandPalette() {
         group: 'Go to',
         label: 'Turn features on or off',
         keywords:
-          'settings tools enable disable show hide board git code terminal browser robotics gpu thermal',
+          'settings tools enable disable show hide mission control board git code terminal browser robotics gpu thermal',
         run: () => void navigate({ to: '/settings', hash: 'features' }),
       },
       {

@@ -768,6 +768,13 @@ pub struct Presence {
     pub at: String,
 }
 
+/// The `missionId` of the messages people exchange with the commander in Mission Control. It names no mission: a
+/// conversation is a side thread of it, and a runner node from before Mission Control refuses the command as one
+/// for an unknown mission.
+pub const MISSION_CONTROL: &str = "mission-control";
+/// The author (`missionAgentId`) of the commander's answers in Mission Control. No mission agent has this id.
+pub const COMMANDER: &str = "commander";
+
 string_enum!(
     /// Discriminant of [`Entity`] (the `kind` field / `entityKind` in ops).
     EntityKind {

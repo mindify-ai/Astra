@@ -68,6 +68,14 @@ export const GitBranchIcon = ({ size = 20, ...p }: IconProps) => (
     <circle cx="18" cy="5.5" r="2.5" />
   </svg>
 )
+/** A radar scope: rings around a centre, and a sweep. */
+export const RadarIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4.5" />
+    <path d="M12 12 18.4 5.6" />
+  </svg>
+)
 export const HomeIcon = ({ size = 20, ...p }: IconProps) => (
   <svg {...stroke(size, p)}>
     <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />

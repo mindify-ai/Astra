@@ -3,6 +3,7 @@
 // The choice is kept per device and travels with exported preferences.
 
 export type ToolId =
+  | 'missionControl'
   | 'board'
   | 'git'
   | 'code'
@@ -19,7 +20,7 @@ export interface ToolInfo {
   /** One sentence for Settings. */
   description: string
   /** The screen it opens, if it has one (the mini browser and the terminal are panels). */
-  to?: '/board' | '/git' | '/code' | '/remotes' | '/robotics' | '/gpu' | '/thermal'
+  to?: '/control' | '/board' | '/git' | '/code' | '/remotes' | '/robotics' | '/gpu' | '/thermal'
   /** Only offered where the host has this capability (the desktop app). */
   needs?: 'terminal' | 'ssh'
   /** Only offered on desktop layouts. */
@@ -30,6 +31,13 @@ export interface ToolInfo {
 
 /** In the order Settings lists them. */
 export const TOOLS: readonly ToolInfo[] = [
+  {
+    id: 'missionControl',
+    name: 'Mission Control',
+    description: 'Every mission in three views, and a commander to ask about them.',
+    to: '/control',
+    phone: true,
+  },
   { id: 'board', name: 'Board', description: 'Every mission as a card, by status.', to: '/board' },
   {
     id: 'git',

@@ -138,6 +138,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const client = useClient()
   const ui = useUi()
   const router = useRouter()
+  const render = useLinkRenderer()
   const [goal, setGoal] = useState(initialGoal)
   const [shape, setShape] = useState<Shape>('auto')
   const [workMode, setWorkMode] = useState<WorkMode>('build')
@@ -276,6 +277,20 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
           ) : null}
         </form>
       </section>
+      {ui.tools.missionControl && Object.keys(s.missions).length > 0 ? (
+        <div className="border-t border-line">
+          {render({
+            to: '/control',
+            className: rowLink,
+            children: (
+              <>
+                <span>Mission Control</span>
+                <Spec>Every mission, and a commander to ask</Spec>
+              </>
+            ),
+          })}
+        </div>
+      ) : null}
       {running.length > 0 ? (
         <section aria-labelledby="m-running" className="flex flex-col gap-1">
           <SectionHeading id="m-running">Running</SectionHeading>

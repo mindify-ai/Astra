@@ -18,6 +18,7 @@ import {
   HomeIcon,
   LogoMark,
   PlusIcon,
+  RadarIcon,
   RobotIcon,
   SearchIcon,
   Select,
@@ -212,6 +213,7 @@ export function Sidebar() {
   })
   const places = [
     place('/', 'Home', <HomeIcon key="i" size={16} />, needs),
+    ...(tools.missionControl ? [place('/control', 'Mission Control', <RadarIcon key="i" />)] : []),
     ...(tools.board ? [place('/board', 'Board', <BoardIcon key="i" />)] : []),
     ...(tools.code ? [place('/code', 'Code', <CodeIcon key="i" />)] : []),
     ...(tools.git ? [place('/git', 'Git', <GitBranchIcon key="i" size={16} />)] : []),

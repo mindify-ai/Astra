@@ -38,6 +38,7 @@ import { Home } from './screens/Home'
 import { Launch } from './screens/Launch'
 import { MapView } from './screens/Map'
 import { Merged } from './screens/Merged'
+import { MissionControl, MobileMissionControl } from './screens/MissionControl'
 import { PeopleDialog } from './screens/People'
 import { RemoteSignIn } from './screens/RemoteAccess'
 import { Remotes } from './screens/Remotes'
@@ -208,6 +209,11 @@ const mergedRoute = createRoute({
     return <Merged missionId={missionId} />
   },
 })
+const controlRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/control',
+  component: () => <Adaptive desktop={<MissionControl />} mobile={<MobileMissionControl />} />,
+})
 const boardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/board',
@@ -305,6 +311,7 @@ const routeTree = rootRoute.addChildren([
   reviewRoute,
   codeReviewRoute,
   mergedRoute,
+  controlRoute,
   boardRoute,
   gitRoute,
   codeRoute,

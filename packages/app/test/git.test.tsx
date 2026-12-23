@@ -16,7 +16,7 @@ describe('Git screen', () => {
     const git = await screen.findByRole('link', { name: 'Git' })
     expect(git.getAttribute('aria-current')).toBe('page')
     const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')
-    expect(links.map((l) => l.textContent).slice(1, 4)).toEqual(['Board', 'Code', 'Git'])
+    expect(links.map((l) => l.textContent).slice(1, 5)).toEqual(['Mission Control', 'Board', 'Code', 'Git'])
     const commit = screen.getByRole('button', { name: 'COMMIT' }) as HTMLButtonElement
     expect(commit.disabled).toBe(true)
     const user = userEvent.setup()
