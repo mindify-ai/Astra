@@ -43,6 +43,49 @@ describe('the sidebar', () => {
     expect(await within(bar).findByLabelText('Repository')).toBeTruthy()
   })
 
+  it('changes width from its edge, remembers it, and has no edge to drag as a rail', async () => {
+    const { user } = mount('/board', 'web')
+    const bar = await screen.findByRole('complementary', { name: 'Sidebar' })
+    const edge = within(bar).getByRole('separator', { name: 'Resize sidebar' })
+    expect(bar.style.width).toBe('256px')
+
+    fireEvent.pointerDown(edge, { button: 0, pointerId: 1, clientX: 256 })
+    fireEvent.pointerMove(edge, { pointerId: 1, clientX: 340 })
+    fireEvent.pointerUp(edge, { pointerId: 1, clientX: 340 })
+    expect(bar.style.width).toBe('340px')
+    expect(localStorage.getItem('astra.size.sidebar')).toBe('340')
+
+    await user.click(within(bar).getByRole('button', { name: 'Fold the sidebar' }))
+    expect(within(bar).queryByRole('separator', { name: 'Resize sidebar' })).toBeNull()
+    expect(bar.style.width).toBe('')
+    await user.click(within(bar).getByRole('button', { name: 'Open the sidebar' }))
+    expect(bar.style.width).toBe('340px')
+
+    await user.dblClick(within(bar).getByRole('separator', { name: 'Resize sidebar' }))
+    expect(bar.style.width).toBe('256px')
+  })
+
+  it('gives way when the window shrinks, and takes its width back', async () => {
+    const before = window.innerWidth
+    const resizeTo = (width: number) => {
+      window.innerWidth = width
+      fireEvent(window, new Event('resize'))
+    }
+    try {
+      resizeTo(1440)
+      localStorage.setItem('astra.size.sidebar', '480')
+      mount('/board', 'web')
+      const bar = await screen.findByRole('complementary', { name: 'Sidebar' })
+      expect(bar.style.width).toBe('480px')
+      resizeTo(800)
+      expect(bar.style.width).toBe('320px')
+      resizeTo(1440)
+      expect(bar.style.width).toBe('480px')
+    } finally {
+      resizeTo(before)
+    }
+  })
+
   it('keeps the occasional tools folded away until asked, and stays as you left it', async () => {
     const { user } = mount('/board')
     const main = await screen.findByRole('navigation', { name: 'Main' })
