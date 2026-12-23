@@ -14,6 +14,21 @@ on, that the relay holds no provider key, and have their own section:
 Topology decisions add a second kind of relay-held key and send mission prompts to a third party. They have their
 own section too: [Topology decisions](#topology-decisions-2026-12-16).
 
+## Shared workspace hardening (2026-12-19)
+
+The launch review below records the historical baseline. These changes apply to the updated code only.
+
+- **LR-01 remains open.** The runner now checks local ownership for agent controls and session starts.
+  Mission launch also requires mission ownership. Live steering remains available. Only workspace owners
+  can create or revoke invitations. These changes do not establish trust in synced adapter, MCP or skill
+  configurations or provide member removal. Keep shared runners limited to trusted collaborators.
+- **LR-03 and LR-13 are partially addressed.** The relay reserves the server node ID and checks current
+  membership at sync connection time. Node registration, mission policy integrity, session revocation
+  and disconnecting existing sockets on membership removal remain separate work.
+- **LR-11 and LR-18.** The web app asks for consent using a relay-verified preview. New links use a
+  fragment. Each registered nonce can be redeemed once. Old clients and old relay instances must be
+  upgraded together. See [rollout guidance](CONFIGURATION.md#workspace-invites).
+
 ## Summary
 
 - **One High is open: LR-01.** In a shared workspace, any member can make every other member's runner node run a

@@ -25,6 +25,7 @@ const fakeWorkspaces = (): WorkspacesHost & { [K in keyof WorkspacesHost]: Retur
   })),
   switchTo: vi.fn(async () => {}),
   invite: vi.fn(async () => 'https://app.astra.dev/?astraInvite=a.b.c'),
+  revokeInvites: vi.fn(async () => {}),
   join: vi.fn(async () => {}),
 })
 
@@ -70,6 +71,37 @@ describe('shared workspaces', () => {
     expect(within(section).getByText(/Invite link copied/)).toBeTruthy()
   })
 
+  it('asks before revoking unused links and leaves the workspace open', async () => {
+    const ws = fakeWorkspaces()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    onTestFinished(() => {
+      confirm.mockRestore()
+    })
+    mount('/settings', ws)
+    const user = userEvent.setup()
+    const button = await screen.findByRole('button', { name: 'Revoke unused links' })
+    await user.click(button)
+    expect(ws.revokeInvites).not.toHaveBeenCalled()
+    await user.click(button)
+    expect(ws.revokeInvites).toHaveBeenCalledOnce()
+    expect(await screen.findByText('Unused invite links revoked.')).toBeTruthy()
+    expect(ws.switchTo).not.toHaveBeenCalled()
+  })
+
+  it('hides invitation controls from workspace members', async () => {
+    const ws = fakeWorkspaces()
+    ws.list.mockResolvedValueOnce({
+      current: demoSeed.workspaceId,
+      workspaces: [{ id: demoSeed.workspaceId, name: 'Shared team', role: 'member' }],
+    })
+    mount('/settings', ws)
+    const section = await screen.findByRole('region', { name: 'Workspaces' })
+    await within(section).findByText('Shared team')
+    expect(within(section).queryByRole('button', { name: 'Copy invite link' })).toBeNull()
+    expect(within(section).queryByRole('button', { name: 'Revoke unused links' })).toBeNull()
+    expect(within(section).getByRole('button', { name: 'Join' })).toBeTruthy()
+  })
+
   it('the mission owner copies a real invite link with the chosen access', async () => {
     features.share = true
     onTestFinished(() => {
@@ -83,7 +115,7 @@ describe('shared workspaces', () => {
     const dialog = await screen.findByRole('dialog')
     // With a sync server, invites are links, not names.
     expect(within(dialog).queryByLabelText('Email')).toBeNull()
-    await user.selectOptions(within(dialog).getByLabelText('Access for invited people'), 'watch')
+    await user.selectOptions(await within(dialog).findByLabelText('Access for invited people'), 'watch')
     await user.click(within(dialog).getByRole('button', { name: 'Copy invite link' }))
     await waitFor(() => expect(copy).toHaveBeenCalledWith('https://app.astra.dev/?astraInvite=a.b.c'))
     expect(ws.invite).toHaveBeenCalledWith('m-014', 'watch')

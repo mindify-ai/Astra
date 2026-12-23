@@ -4,6 +4,7 @@
 
 export const SIDEBAR_ITEMS = [
   'home',
+  'control',
   'board',
   'code',
   'git',

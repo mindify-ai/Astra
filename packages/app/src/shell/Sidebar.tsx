@@ -19,6 +19,7 @@ import {
   LogoMark,
   NoteIcon,
   PlusIcon,
+  RadarIcon,
   ResizeHandle,
   RobotIcon,
   SearchIcon,
@@ -255,6 +256,9 @@ export function Sidebar() {
   // Every place this app has here; a tool turned off in Settings, or one this machine cannot run, is not one.
   const available: Partial<Record<SidebarItemId, Place>> = {
     home: place('home', '/', 'Home', <HomeIcon key="i" size={16} />, needs),
+    ...(tools.missionControl
+      ? { control: place('control', '/control', 'Mission Control', <RadarIcon key="i" />) }
+      : {}),
     ...(tools.board ? { board: place('board', '/board', 'Board', <BoardIcon key="i" />) } : {}),
     ...(tools.code ? { code: place('code', '/code', 'Code', <CodeIcon key="i" />) } : {}),
     ...(tools.git ? { git: place('git', '/git', 'Git', <GitBranchIcon key="i" size={16} />) } : {}),

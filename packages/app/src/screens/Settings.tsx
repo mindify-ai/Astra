@@ -224,6 +224,20 @@ function WorkspacesSection({ mobile }: { mobile?: boolean }) {
     }
   }, [workspaces])
   if (!workspaces) return null
+  const isOwner = list?.some((w) => w.id === s.workspaceId && w.role === 'owner')
+  const revokeInvites = () => {
+    if (
+      !window.confirm('Revoke all unused invite links for this workspace? Existing members will keep access.')
+    )
+      return
+    setBusy(true)
+    setNote(null)
+    workspaces
+      .revokeInvites()
+      .then(() => setNote({ tone: 'success', text: 'Unused invite links revoked.' }))
+      .catch((e: unknown) => setNote({ tone: 'danger', text: explainWorkspaceError(e) }))
+      .finally(() => setBusy(false))
+  }
   const copyInvite = () => {
     setBusy(true)
     setNote(null)
@@ -233,7 +247,7 @@ function WorkspacesSection({ mobile }: { mobile?: boolean }) {
         if (host.copy) await host.copy(link)
         else await navigator.clipboard?.writeText(link)
         telemetry.capture('workspace_invite_copied')
-        setNote({ tone: 'success', text: 'Invite link copied. It works for 7 days.' })
+        setNote({ tone: 'success', text: 'Invite link copied. It works once and expires in 7 days.' })
       })
       .catch((e: unknown) => setNote({ tone: 'danger', text: explainWorkspaceError(e) }))
       .finally(() => setBusy(false))
@@ -256,8 +270,8 @@ function WorkspacesSection({ mobile }: { mobile?: boolean }) {
   return (
     <Section id="workspaces" title="Workspaces">
       <p className="m-0 text-ink-muted">
-        Everyone in a workspace syncs the same missions, live. Send a teammate an invite link to this
-        workspace, or paste one here to join theirs.
+        Only the workspace owner can invite people. Members can run commands on connected computers. Only
+        share a workspace with people you trust.
       </p>
       <ul className="m-0 list-none border-t border-line p-0">
         {list === null ? (
@@ -287,11 +301,16 @@ function WorkspacesSection({ mobile }: { mobile?: boolean }) {
           ))
         )}
       </ul>
-      <div className="flex flex-wrap gap-3">
-        <Button variant="outline" size={size} disabled={busy} onClick={copyInvite}>
-          Copy invite link
-        </Button>
-      </div>
+      {isOwner ? (
+        <div className="flex flex-wrap gap-3">
+          <Button variant="outline" size={size} disabled={busy} onClick={copyInvite}>
+            Copy invite link
+          </Button>
+          <Button variant="outline" size={size} disabled={busy} onClick={revokeInvites}>
+            Revoke unused links
+          </Button>
+        </div>
+      ) : null}
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {

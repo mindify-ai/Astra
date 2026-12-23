@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use astra_llm::{ChatMessage, Provider, Router, StopReason, TurnRequest};
+use astra_llm::{Provider, Router};
 use astra_protocol::*;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use crate::adapters::{
     self, AgentAdapter, AgentContext, AgentControl, AgentEvent, AgentSession, Approver,
     PermissionRequest,
 };
+use crate::commander;
 use crate::gateway::LlmGateway;
 use crate::git;
 use crate::policy::{may_decide, may_manage, may_steer};
@@ -330,6 +331,24 @@ impl Orchestrator {
         }
     }
 
+    /// The runner's local identity is independent of the workspace's synced mission roles.
+    /// A steering grant alone must never authorize starting a process on another person's node.
+    fn require_runner_owner(&self, actor: &str) -> CmdResult {
+        if !actor.is_empty() && read(self.host(), |s| s.me == actor) {
+            Ok(())
+        } else {
+            Err("only the runner owner can do that on this computer".into())
+        }
+    }
+
+    fn require_launch_owner(&self, mission: &Mission, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
+        if mission.owner_id != actor {
+            return Err("only the mission owner can start this mission".into());
+        }
+        Ok(())
+    }
+
     async fn execute(&self, op: Op) {
         let Some((_, command)) = op.as_command() else {
             return;
@@ -349,7 +368,7 @@ impl Orchestrator {
         let actor = op.actor.clone();
         tracing::info!(op = %op.id, ?command, %actor, "executing command");
         let result = match command {
-            Command::StartMission { mission_id } => self.start_mission(&mission_id).await,
+            Command::StartMission { mission_id } => self.start_mission(&mission_id, &actor).await,
             Command::SetTopology {
                 mission_id,
                 topology,
@@ -371,11 +390,11 @@ impl Orchestrator {
             Command::ReleaseSteering { mission_agent_id } => {
                 self.release_steering(&mission_agent_id, &actor)
             }
-            Command::Pause { mission_agent_id } => self.pause(&mission_agent_id, true),
-            Command::Resume { mission_agent_id } => self.pause(&mission_agent_id, false),
+            Command::Pause { mission_agent_id } => self.pause(&mission_agent_id, true, &actor),
+            Command::Resume { mission_agent_id } => self.pause(&mission_agent_id, false, &actor),
             Command::Merge { result_id } => self.merge(&result_id, &actor).await,
-            Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true).await,
-            Command::TestAgent { agent_id } => self.check_agent(&agent_id, false).await,
+            Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true, &actor).await,
+            Command::TestAgent { agent_id } => self.check_agent(&agent_id, false, &actor).await,
             Command::DisconnectAgent { agent_id } => self.disconnect_agent(&agent_id, &actor).await,
             Command::SwitchAgent {
                 mission_agent_id,
@@ -591,6 +610,9 @@ impl Orchestrator {
         side: Option<&str>,
         actor: &str,
     ) -> CmdResult {
+        if mission_id == MISSION_CONTROL {
+            return self.commander_question(to, body, side, actor);
+        }
         let (exists, steerable, target) = read(self.host(), |s| {
             (
                 s.missions
@@ -607,6 +629,7 @@ impl Orchestrator {
             return Err(format!("{actor} may not steer mission {mission_id}"));
         }
         if let Some(side) = side {
+            self.require_runner_owner(actor)?;
             if let Some(ma_id) = to
                 && !target.flatten().is_some_and(|m| m.mission_id == mission_id)
             {
@@ -620,6 +643,9 @@ impl Orchestrator {
                     .flatten()
                     .filter(|m| m.mission_id == mission_id)
                     .ok_or_else(|| format!("unknown agent {ma_id}"))?;
+                if !self.is_running(ma_id) {
+                    self.require_runner_owner(actor)?;
+                }
                 match ma.steered_by.as_deref() {
                     Some(holder) if holder != actor => {
                         return Err(format!("steering held by {holder}"));
@@ -632,6 +658,8 @@ impl Orchestrator {
                     )]),
                 }
                 if !self.deliver(ma_id, body) {
+                    // The running session may have stopped since the steering check.
+                    self.require_runner_owner(actor)?;
                     self.restart(ma, body).await?;
                 }
             }
@@ -654,6 +682,7 @@ impl Orchestrator {
                     return Ok(());
                 }
                 // Nobody is running: resume the agents that were interrupted or failed.
+                self.require_runner_owner(actor)?;
                 let stopped: Vec<MissionAgent> = read(self.host(), |s| {
                     s.mission_agents
                         .values()
@@ -894,33 +923,85 @@ impl Orchestrator {
         let config = &self.inner.config;
         let turn = async {
             let provider = (config.side_provider)(config.secrets.clone()).await?;
-            let messages = [ChatMessage::user(prompt)];
-            provider
-                .turn(
-                    TurnRequest {
-                        system: SIDE_SYSTEM,
-                        tools: &[],
-                        messages: &messages,
-                    },
-                    &|_| {},
-                )
-                .await
-                .map_err(|e| e.to_string())
+            adapters::one_turn(provider.as_ref(), SIDE_SYSTEM, prompt).await
         };
-        let response = tokio::time::timeout(config.side_timeout, turn)
+        tokio::time::timeout(config.side_timeout, turn)
             .await
-            .map_err(|_| "the model took too long to answer".to_string())??;
-        if response.stop_reason == StopReason::Refusal {
+            .map_err(|_| "the model took too long to answer".to_string())?
+    }
+
+    /// A question for the commander in Mission Control, answered in the same conversation (`side`) by the built-in
+    /// Astra Agent from a briefing on every mission. `about` is the mission the person has selected. The commander
+    /// only reads: it has no tools, and nothing it says reaches a mission.
+    fn commander_question(
+        &self,
+        about: Option<&str>,
+        question: &str,
+        side: Option<&str>,
+        actor: &str,
+    ) -> CmdResult {
+        let side = side
+            .filter(|s| !s.is_empty())
+            .ok_or("a question for the commander needs a conversation (side)")?
+            .to_string();
+        let question = question.trim().to_string();
+        if question.is_empty() {
+            return Err("the question is empty".into());
+        }
+        let node = self.host().node_id();
+        let now = now_rfc3339();
+        let (owner, prompt, (provider, model)) = read(self.host(), |s| {
+            (
+                commander::owner_name(s, &node, actor),
+                commander::prompt(s, &side, &question, about, actor, &now),
+                commander::setup(s, &node),
+            )
+        });
+        // It spends this node's key, or its owner's credit: only they may ask it.
+        if let Some(owner) = owner {
             return Err(format!(
-                "the model declined: {}",
-                response.refusal.unwrap_or_else(|| "no details".into())
+                "this computer's commander answers only {owner}. Open Astra on your own computer to ask yours"
             ));
         }
-        let answer = response.message.text().trim().to_string();
-        if answer.is_empty() {
-            return Err("the model gave no answer".into());
-        }
-        Ok(answer)
+        let o = self.clone();
+        tokio::spawn(async move {
+            let config = &o.inner.config;
+            let ask = config.astra_agent.ask(
+                provider,
+                model.as_deref(),
+                config.secrets.as_ref(),
+                config.llm_gateway.as_deref(),
+                commander::SYSTEM,
+                &prompt,
+                &question,
+            );
+            let answer = tokio::time::timeout(config.side_timeout, ask)
+                .await
+                .unwrap_or_else(|_| Err("Astra Agent took too long to answer".into()));
+            let (body, log) = match answer {
+                Ok(reply) => (reply.text, reply.log),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the commander did not answer");
+                    (format!("I can't answer right now: {e}"), vec![])
+                }
+            };
+            o.emit(vec![OpBody::put(Message {
+                id: format!("msg-{}", ulid_suffix()),
+                mission_id: MISSION_CONTROL.into(),
+                author: Author::Agent {
+                    mission_agent_id: COMMANDER.into(),
+                },
+                steering: None,
+                to: None,
+                body,
+                plan: vec![],
+                log,
+                approval_id: None,
+                at: now_rfc3339(),
+                side: Some(side),
+            })]);
+        });
+        Ok(())
     }
 
     /// Starts a new session for an agent that is not running (it finished, failed, or Astra restarted), in its
@@ -1140,7 +1221,8 @@ impl Orchestrator {
         }
     }
 
-    fn pause(&self, ma_id: &str, pause: bool) -> CmdResult {
+    fn pause(&self, ma_id: &str, pause: bool, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let sent = self
             .inner
             .agents
@@ -1176,7 +1258,8 @@ impl Orchestrator {
     /// a run. CONNECT marks the agent `connected` here or `notConnected`. A TEST that fails on an agent that was
     /// connected marks it `offline` instead: it keeps its setup and its place in missions, and the next check
     /// that passes brings it back, so one dropped connection does not take it out of use.
-    async fn check_agent(&self, agent_id: &str, connect: bool) -> CmdResult {
+    async fn check_agent(&self, agent_id: &str, connect: bool, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let agent = read(self.host(), |s| s.agents.get(agent_id).cloned())
             .ok_or_else(|| format!("unknown agent {agent_id}"))?;
         let adapter = agent.adapter.clone().map(adapters::resolve);
@@ -1281,6 +1364,7 @@ impl Orchestrator {
     /// its open task closes, and it says in the thread why it stopped. The missions stay: a person switches the
     /// role to another agent or connects this one again.
     async fn disconnect_agent(&self, agent_id: &str, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let name = read(self.host(), |s| {
             s.agents.get(agent_id).map(|a| a.name.clone())
         })
@@ -2022,6 +2106,7 @@ impl Orchestrator {
         let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
             .ok_or_else(|| format!("unknown agent {ma_id}"))?;
         self.editable_mission(&ma.mission_id, actor)?;
+        self.require_runner_owner(actor)?;
         let agent = self.usable_agent(agent_id)?;
         if ma.agent_id == agent_id {
             return Ok(());
@@ -2262,6 +2347,7 @@ impl Orchestrator {
         let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
             .ok_or_else(|| format!("unknown agent {ma_id}"))?;
         let mission = self.editable_mission(&ma.mission_id, actor)?;
+        self.require_runner_owner(actor)?;
         self.usable_agent(&ma.agent_id)?;
         if mission.status == MissionStatus::Draft {
             return Ok(());
@@ -2398,9 +2484,10 @@ impl Orchestrator {
     /// decision model through the relay when it asked for one and the relay offers it, else by the rules. An
     /// answer the model is not sure of stops here and waits for a person (`setTopology`). A decided mission with
     /// no agents gets its team seated on this node's connected agents; one that came with agents runs as given.
-    async fn start_mission(&self, mission_id: &str) -> CmdResult {
+    async fn start_mission(&self, mission_id: &str, actor: &str) -> CmdResult {
         let mission = read(self.host(), |s| s.missions.get(mission_id).cloned())
             .ok_or_else(|| format!("unknown mission {mission_id}"))?;
+        self.require_launch_owner(&mission, actor)?;
         if mission.archived_at.is_some() {
             return Err("the mission is archived".into());
         }
@@ -2581,6 +2668,7 @@ impl Orchestrator {
     /// mission starts.
     async fn set_topology(&self, mission_id: &str, topology: Topology, actor: &str) -> CmdResult {
         let mission = self.editable_mission(mission_id, actor)?;
+        self.require_launch_owner(&mission, actor)?;
         let before = mission
             .decision
             .as_ref()
@@ -3557,7 +3645,7 @@ fn side_answerer(s: &State, mission_id: &str) -> Option<String> {
     agents.first().map(|m| m.id.clone())
 }
 
-fn role_title(r: Role) -> &'static str {
+pub(crate) fn role_title(r: Role) -> &'static str {
     match r {
         Role::Planner => "Planner",
         Role::Builder => "Builder",
@@ -3567,7 +3655,7 @@ fn role_title(r: Role) -> &'static str {
     }
 }
 
-fn author_name(s: &State, author: &Author) -> String {
+pub(crate) fn author_name(s: &State, author: &Author) -> String {
     match author {
         Author::Person { person_id } => s
             .people
@@ -3584,7 +3672,7 @@ fn author_name(s: &State, author: &Author) -> String {
     }
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &text[..i]),
@@ -3593,7 +3681,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// One thread message as context lines: `Name: body`, then its plan and activity in brief.
-fn side_line(s: &State, m: &Message) -> String {
+pub(crate) fn side_line(s: &State, m: &Message) -> String {
     let mut line = format!("{}: {}", author_name(s, &m.author), clip(&m.body, 1200));
     if !m.plan.is_empty() {
         let plan: Vec<String> = m
@@ -3715,7 +3803,7 @@ fn side_prompt(s: &State, mission: &Mission, side: &str, question: &str, asker: 
     out
 }
 
-fn role_rank(r: Role) -> u8 {
+pub(crate) fn role_rank(r: Role) -> u8 {
     match r {
         Role::Planner => 0,
         Role::Builder => 1,

@@ -2150,10 +2150,14 @@ async fn post(s: &Server, path: &str, token: Option<&str>, body: Value) -> (u16,
 
 /// True when the relay refuses a hello with this token for `ws` (error frame, close 4401).
 async fn hello_refused(s: &Server, ws: &str, token: &str) -> bool {
+    hello_refused_for_node(s, ws, token, "n-probe").await
+}
+
+async fn hello_refused_for_node(s: &Server, ws: &str, token: &str, node: &str) -> bool {
     let (mut sock, _) = tokio_tungstenite::connect_async(format!("{}?format=json", s.ws))
         .await
         .expect("connect");
-    let hello = json!({"t":"hello","workspaceId":ws,"nodeId":"n-probe","cursor":0,"token":token});
+    let hello = json!({"t":"hello","workspaceId":ws,"nodeId":node,"cursor":0,"token":token});
     sock.send(Message::Text(hello.to_string().into()))
         .await
         .expect("send");
@@ -2187,6 +2191,11 @@ async fn shared_workspace_scenario(config: ServerConfig) {
     let bob_token = bob["token"].as_str().expect("token").to_string();
     let carol_token = carol["token"].as_str().expect("token").to_string();
     assert_eq!(bob["workspaceId"], "ws-gh-bob");
+
+    // A signed token alone does not establish a current membership.
+    let (stale, _) = s.state.jwt.issue("p-gh-bob", "ws-gh-alice").expect("issue");
+    assert!(hello_refused(&s, "ws-gh-alice", &stale).await);
+    assert!(hello_refused_for_node(&s, "ws-gh-alice", &alice_token, "server").await);
 
     // Before an invite, Bob cannot reach Alice's workspace.
     assert!(hello_refused(&s, "ws-gh-alice", &bob_token).await);
@@ -2258,6 +2267,20 @@ async fn shared_workspace_scenario(config: ServerConfig) {
     }
     let (status, _) = post(&s, "/v1/invites/accept", None, json!({"code": code})).await;
     assert_eq!(status, 401);
+
+    let body = json!({"code": code});
+    assert_eq!(
+        post(&s, "/v1/invites/preview", None, body.clone()).await.0,
+        401
+    );
+    assert_eq!(
+        post(&s, "/v1/invites/preview", Some(&bob_token), body.clone()).await,
+        (
+            200,
+            json!({"workspaceId": "ws-gh-alice", "inviterId": "p-gh-alice"})
+        )
+    );
+    assert!(hello_refused(&s, "ws-gh-alice", &stale).await);
 
     // Bob accepts: he gets a session for Alice's workspace.
     let (status, joined) = post(
@@ -2400,7 +2423,21 @@ async fn shared_workspace_scenario(config: ServerConfig) {
     let (_, v) = post(&s, "/v1/invites", Some(&carol_token), json!({})).await;
     assert_eq!(v["workspaceId"], "ws-gh-carol");
 
-    // Accepting again changes nothing in the op log.
+    for path in ["/v1/invites", "/v1/invites/revoke"] {
+        assert_eq!(
+            post(&s, path, Some(&bob_shared), json!({})).await,
+            (403, json!({"error": "ownerRequired"}))
+        );
+    }
+    let invalid = (400, json!({"error": "invalidInvite"}));
+    for path in ["/v1/invites/preview", "/v1/invites/accept"] {
+        assert_eq!(
+            post(&s, path, Some(&carol_token), body.clone()).await,
+            invalid
+        );
+    }
+
+    // Even the original recipient cannot spend a link twice.
     let head = s.state.hub.log().head("ws-gh-alice").await.expect("head");
     let (status, again) = post(
         &s,
@@ -2409,11 +2446,80 @@ async fn shared_workspace_scenario(config: ServerConfig) {
         json!({"code": code}),
     )
     .await;
-    assert_eq!((status, &again["joined"]), (200, &json!(false)));
+    assert_eq!((status, again), invalid);
     assert_eq!(
         s.state.hub.log().head("ws-gh-alice").await.expect("head"),
         head
     );
+    // Revocation is limited to the owner's current workspace. Issuing a fresh link still works.
+    let (_, unused) = post(&s, "/v1/invites", Some(&alice_token), json!({})).await;
+    let (_, other) = post(&s, "/v1/invites", Some(&bob_token), json!({})).await;
+    assert_eq!(
+        post(&s, "/v1/invites/revoke", Some(&alice_token), json!({}))
+            .await
+            .0,
+        200
+    );
+    for path in ["/v1/invites/preview", "/v1/invites/accept"] {
+        assert_eq!(
+            post(&s, path, Some(&carol_token), json!({"code":unused["code"]})).await,
+            invalid
+        );
+    }
+    assert_eq!(
+        post(
+            &s,
+            "/v1/invites/preview",
+            Some(&carol_token),
+            json!({"code":other["code"]})
+        )
+        .await
+        .0,
+        200
+    );
+    assert!(!hello_refused(&s, "ws-gh-alice", &bob_shared).await);
+    let (_, fresh) = post(&s, "/v1/invites", Some(&alice_token), json!({})).await;
+    let (_, existing) = post(
+        &s,
+        "/v1/invites/accept",
+        Some(&alice_token),
+        json!({"code":fresh["code"]}),
+    )
+    .await;
+    assert_eq!(existing["joined"], false);
+    assert_eq!(
+        s.state
+            .directory
+            .role("ws-gh-alice", "p-gh-alice")
+            .await
+            .expect("role")
+            .as_deref(),
+        Some("owner")
+    );
+
+    // Two different recipients, one claim. Exercise both storage backends.
+    let claim = json!({"code": other["code"]});
+    let (one, two) = tokio::join!(
+        post(&s, "/v1/invites/accept", Some(&alice_token), claim.clone()),
+        post(&s, "/v1/invites/accept", Some(&carol_token), claim.clone())
+    );
+    let (winner, loser) = if one.0 == 200 { (one, two) } else { (two, one) };
+    assert_eq!(winner.0, 200);
+    assert_eq!(winner.1["joined"], true);
+    assert_eq!(loser, invalid);
+    let mut count = 0;
+    for person in ["p-gh-alice", "p-gh-carol"] {
+        if s.state
+            .directory
+            .role("ws-gh-bob", person)
+            .await
+            .expect("role")
+            .is_some()
+        {
+            count += 1;
+        }
+    }
+    assert_eq!(count, 1);
     let _ = s.shutdown.send(true);
 }
 
@@ -2465,7 +2571,7 @@ async fn invite_links_point_at_the_web_app() {
     let code = v["code"].as_str().expect("code");
     assert_eq!(
         v["url"],
-        format!("https://app.astra.test/?astraInvite={code}")
+        format!("https://app.astra.test/#astraInvite={code}")
     );
     let (status, v) = post(&s, "/v1/invites", None, json!({})).await;
     assert_eq!((status, v), (401, json!({"error": "unauthorized"})));

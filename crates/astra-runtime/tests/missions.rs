@@ -208,6 +208,27 @@ async fn split_mission_with_acp_agent_approval_and_merge() {
         1
     );
 
+    // A teammate with steering access can still send a message to the running team.
+    let broadcast = host.command(
+        &orch,
+        "p-lin",
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: None,
+            body: "team update".into(),
+            side: None,
+        },
+    );
+    let r = wait_for(&host, "live steering", |_, ops| result_in(ops, &broadcast)).await;
+    assert_eq!(r, (true, None));
+    wait_for(&host, "live steering reply", |s, _| {
+        s.messages
+            .values()
+            .find(|m| m.body.contains("Got: team update"))
+            .map(|_| ())
+    })
+    .await;
+
     let merge = host.command(
         &orch,
         "p-owner",
@@ -730,4 +751,85 @@ async fn every_agent_of_a_race_can_be_restarted() {
     .await;
     assert_eq!(host.result_of(&b), Some((true, None)));
     assert!(wt_b.join("b.txt").exists() && !wt_b.join("a.txt").exists());
+}
+
+#[tokio::test]
+async fn steering_is_not_permission_to_launch_on_someone_elses_runner() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut state = State::new("ws", "p-owner");
+    state.insert(mission("m-1", MissionMode::Split, "astra/test"));
+    state.insert(mission_agent("ma-1", "m-1", "a-1", Role::Builder));
+    state.insert(membership("m-1", "p-lin", Access::Steer));
+    // Even the named mission owner may not start work on another person's runner.
+    state.missions.get_mut("m-1").expect("mission").owner_id = "p-lin".into();
+    let host = TestHost::new(state);
+    let orch = orchestrator(host.clone(), tmp.path());
+    let before = host.state();
+    for cmd in [
+        Command::StartMission {
+            mission_id: "m-1".into(),
+        },
+        Command::SetTopology {
+            mission_id: "m-1".into(),
+            topology: Topology::Loop,
+        },
+        Command::Pause {
+            mission_agent_id: "ma-1".into(),
+        },
+        Command::Resume {
+            mission_agent_id: "ma-1".into(),
+        },
+        Command::TestAgent {
+            agent_id: "a-1".into(),
+        },
+        Command::ConnectAgent {
+            agent_id: "a-1".into(),
+        },
+        Command::DisconnectAgent {
+            agent_id: "a-1".into(),
+        },
+        Command::AddAgent {
+            mission_agent_id: "ma-1".into(),
+        },
+        Command::SwitchAgent {
+            mission_agent_id: "ma-1".into(),
+            agent_id: "a-2".into(),
+        },
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: Some("ma-1".into()),
+            body: "hello".into(),
+            side: None,
+        },
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: None,
+            body: "hello".into(),
+            side: None,
+        },
+        Command::SendMessage {
+            mission_id: "m-1".into(),
+            to: None,
+            body: "hello".into(),
+            side: Some("side-1".into()),
+        },
+    ] {
+        let op = host.command(&orch, "p-lin", cmd);
+        let (ok, error) = wait_for(&host, "runner denial", |_, ops| result_in(ops, &op)).await;
+        assert!(!ok);
+        assert!(error.expect("reason").contains("runner owner"), "{op:?}");
+    }
+    let op = host.command(
+        &orch,
+        "p-owner",
+        Command::StartMission {
+            mission_id: "m-1".into(),
+        },
+    );
+    let (ok, error) = wait_for(&host, "mission denial", |_, ops| result_in(ops, &op)).await;
+    assert!(!ok);
+    assert!(error.expect("reason").contains("mission owner"));
+    assert_eq!(host.state().mission_agents, before.mission_agents);
+    assert_eq!(host.state().missions, before.missions);
+    assert!(!orch.is_running("ma-1"));
 }
