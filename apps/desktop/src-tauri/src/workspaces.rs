@@ -6,9 +6,11 @@ use serde_json::Value;
 
 /// Error codes the relay answers with that the app explains (shared workspaces, then Astra Member, whose calls
 /// go through here too); anything else is `server`.
-const KNOWN: [&str; 8] = [
+const KNOWN: [&str; 10] = [
     "unauthorized",
     "notMember",
+    "ownerRequired",
+    "invitesDisabled",
     "invalidInvite",
     "badAccess",
     "notConfigured",
@@ -54,7 +56,7 @@ pub async fn call(
         .to_string())
 }
 
-/// The invite code in a pasted join link (`…?astraInvite=<code>`, `astra://join?invite=<code>`) or the code itself.
+/// The invite code in a pasted join link (`…#astraInvite=<code>`, `astra://join?invite=<code>`) or the code itself.
 pub fn invite_code(input: &str) -> Option<String> {
     let raw = input.trim();
     let is_code = |s: &str| {
@@ -69,12 +71,14 @@ pub fn invite_code(input: &str) -> Option<String> {
     if is_code(raw) {
         return Some(raw.to_string());
     }
-    let query = raw.split_once('?')?.1;
-    query
+    let (base, fragment) = raw.split_once('#').unwrap_or((raw, ""));
+    let query = base.split_once('?').map_or("", |(_, q)| q);
+    fragment
         .split('&')
+        .chain(query.split('&'))
         .filter_map(|kv| kv.split_once('='))
         .find(|(k, _)| *k == "astraInvite" || *k == "invite")
-        .map(|(_, v)| v.split('#').next().unwrap_or_default().to_string())
+        .map(|(_, v)| v.to_string())
         .filter(|v| is_code(v))
 }
 
@@ -84,6 +88,10 @@ mod tests {
     fn invite_codes_from_links() {
         let code = "aaa.bbb-_.ccc";
         assert_eq!(super::invite_code(code).as_deref(), Some(code));
+        assert_eq!(
+            super::invite_code(&format!("https://app.astra.dev/#astraInvite={code}")).as_deref(),
+            Some(code)
+        );
         assert_eq!(
             super::invite_code(&format!(" https://app.astra.dev/?astraInvite={code}\n")).as_deref(),
             Some(code)

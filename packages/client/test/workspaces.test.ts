@@ -55,10 +55,51 @@ describe('RelayWorkspaces', () => {
     expect(JSON.parse(calls(f)[0]![1].body)).toEqual({ missionId: 'm-1', access: 'watch' })
   })
 
+  it('previews a link without accepting when the person declines', async () => {
+    const f = reply(200, { workspaceId: 'ws-a', inviterId: 'p-a' })
+    const consent = vi.fn(() => false)
+    const w = new RelayWorkspaces('https://sync.example.com', 'tok', f)
+    expect(await w.confirmInvite(CODE, consent)).toBeNull()
+    expect(consent).toHaveBeenCalledWith(expect.stringMatching(/ws-a.*p-a/))
+    expect(calls(f)).toHaveLength(1)
+    const [url, init] = calls(f)[0]!
+    expect(url.pathname).toBe('/v1/invites/preview')
+    expect(JSON.parse(init.body)).toEqual({ code: CODE })
+    expect(init.headers.authorization).toBe('Bearer tok')
+  })
+
+  it('requires a valid preview and consent before accepting the same code', async () => {
+    const consent = vi.fn(() => true)
+    const invalid = new RelayWorkspaces(
+      'https://sync.example.com',
+      'tok',
+      reply(400, { error: 'invalidInvite' }),
+    )
+    await expect(invalid.confirmInvite(CODE, consent)).rejects.toMatchObject({ code: 'invalidInvite' })
+    expect(consent).not.toHaveBeenCalled()
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ workspaceId: 'ws-a', inviterId: 'p-a' }))
+      .mockResolvedValueOnce(Response.json({ session: session('ws-a') }))
+      .mockResolvedValueOnce(Response.json({ revoked: true }))
+    const w = new RelayWorkspaces('https://sync.example.com', 'tok', f)
+    expect(await w.confirmInvite(CODE, consent)).toEqual(session('ws-a'))
+    expect(consent).toHaveBeenCalledOnce()
+    await w.revokeInvites()
+    expect(f.mock.calls.map(([url]) => url.pathname)).toEqual([
+      '/v1/invites/preview',
+      '/v1/invites/accept',
+      '/v1/invites/revoke',
+    ])
+    expect(f.mock.calls[0]![1].body).toBe(f.mock.calls[1]![1].body)
+  })
+
   it("maps the relay's errors", async () => {
     const cases: [number, string, string][] = [
       [401, 'unauthorized', 'unauthorized'],
       [403, 'notMember', 'notMember'],
+      [403, 'ownerRequired', 'ownerRequired'],
+      [403, 'invitesDisabled', 'invitesDisabled'],
       [400, 'invalidInvite', 'invalidInvite'],
       [500, 'internal', 'server'],
     ]
@@ -80,6 +121,7 @@ describe('RelayWorkspaces', () => {
 
 describe('invite links', () => {
   it('finds the code in a join link, an app link, or on its own', () => {
+    expect(inviteCodeFrom(`https://app.astra.dev/#astraInvite=${CODE}`)).toBe(CODE)
     expect(inviteCodeFrom(`https://app.astra.dev/?astraInvite=${CODE}`)).toBe(CODE)
     expect(inviteCodeFrom(`astra://join?invite=${CODE}`)).toBe(CODE)
     expect(inviteCodeFrom(`  ${CODE}\n`)).toBe(CODE)
@@ -119,7 +161,10 @@ describe('workspacesHost', () => {
     const link = await host.invite('m-1', 'steer')
     expect(link).toMatch(/^mock\./)
     await host.join(`https://app.astra.dev/?astraInvite=${invite.code}`)
-    await host.join(invite.code)
+    await expect(host.join(invite.code)).rejects.toMatchObject({ code: 'invalidInvite' })
+    await host.revokeInvites()
+    await expect(host.join(link)).rejects.toMatchObject({ code: 'invalidInvite' })
+    await host.join(await host.invite(null, null))
     expect(opened.map((s) => s.workspaceId)).toEqual(['ws-gh-alice', 'ws-gh-alice'])
     await expect(host.join('nonsense')).rejects.toMatchObject({ code: 'invalidInvite' })
     await expect(host.switchTo('ws-nope')).rejects.toMatchObject({ code: 'notMember' })

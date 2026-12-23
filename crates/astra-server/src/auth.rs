@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::AppState;
+use crate::workspaces::InviteClaims;
 
 /// Session lifetime.
 pub const SESSION_DAYS: i64 = 30;
@@ -124,6 +125,7 @@ impl Jwt {
 /// sells Astra Member (`members` is set), a person whose subscription is on.
 pub struct JwtAuthorizer {
     pub jwt: Jwt,
+    pub directory: Arc<Directory>,
     /// Who subscribed; `None` when this relay doesn't sell Astra Member, and then anyone signed in may sync.
     pub members: Option<Arc<crate::billing::BillingStore>>,
 }
@@ -133,7 +135,7 @@ impl astra_sync::Authorizer for JwtAuthorizer {
     async fn authorize(
         &self,
         workspace_id: &str,
-        _node_id: &str,
+        node_id: &str,
         token: Option<&str>,
     ) -> astra_sync::Result<astra_sync::Principal> {
         let token =
@@ -146,6 +148,20 @@ impl astra_sync::Authorizer for JwtAuthorizer {
             return Err(astra_sync::SyncError::Unauthorized(
                 "workspace mismatch".into(),
             ));
+        }
+        if node_id == "server" {
+            return Err(astra_sync::SyncError::Unauthorized(
+                "reserved node id".into(),
+            ));
+        }
+        // A signed session can outlive the membership it was issued for.
+        match self.directory.role(workspace_id, &claims.sub).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(astra_sync::SyncError::Unauthorized("not a member".into())),
+            Err(e) => {
+                tracing::error!(error = %e, "workspace lookup failed");
+                return Err(astra_sync::SyncError::Server("internal".into()));
+            }
         }
         // Syncing is part of Astra Member. The session stays good: signing in, billing and the rest of the HTTP
         // API are open, so a person can subscribe and then sync.
@@ -229,9 +245,23 @@ pub struct WorkspaceInfo {
 #[derive(Default)]
 pub struct MemoryDirectory {
     people: HashMap<String, Person>,
+    /// Outstanding invite nonces, scoped to the workspace.
+    invites: HashMap<(String, String), i64>,
     names: HashMap<String, String>,
     /// `(person, workspace)` → role.
     members: std::collections::BTreeMap<(String, String), String>,
+}
+
+impl MemoryDirectory {
+    fn pending_invite(&self, invite: &InviteClaims, now: i64) -> bool {
+        self.members
+            .get(&(invite.by.clone(), invite.ws.clone()))
+            .is_some_and(|role| role == "owner")
+            && self
+                .invites
+                .get(&(invite.ws.clone(), invite.nonce.clone()))
+                .is_some_and(|exp| *exp > now)
+    }
 }
 
 /// People known to the server, and the workspaces they belong to.
@@ -347,35 +377,115 @@ impl Directory {
         }
     }
 
-    /// Adds `person` (already known) to `workspace` as a `member`; returns true when they were not in it before.
-    pub async fn add_member(&self, workspace: &str, person: &str) -> Result<bool, String> {
+    /// Only registered nonces can be claimed. Discard expired entries as links are issued.
+    pub(crate) async fn register_invite(&self, invite: &InviteClaims) -> Result<(), String> {
+        let now = chrono::Utc::now().timestamp();
         match self {
             Directory::Memory(m) => {
                 let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
-                let key = (person.to_string(), workspace.to_string());
-                if m.members.contains_key(&key) {
-                    return Ok(false);
-                }
-                m.members.insert(key, "member".into());
-                Ok(true)
+                m.invites.retain(|_, exp| *exp > now);
+                m.invites
+                    .insert((invite.ws.clone(), invite.nonce.clone()), invite.exp);
+                Ok(())
             }
             Directory::Postgres(pool) => {
-                sqlx::query("INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING")
-                    .bind(workspace)
+                sqlx::query("DELETE FROM workspace_invites WHERE expires_at <= $1")
+                    .bind(now)
                     .execute(pool)
                     .await
                     .map_err(|e| e.to_string())?;
                 sqlx::query(
-                    "INSERT INTO memberships (workspace_id, person_id, role) VALUES ($1, $2, 'member')
-                     ON CONFLICT DO NOTHING",
+                    "INSERT INTO workspace_invites (nonce, workspace_id, inviter, expires_at)
+                             VALUES ($1, $2, $3, $4)",
                 )
-                .bind(workspace)
-                .bind(person)
+                .bind(&invite.nonce)
+                .bind(&invite.ws)
+                .bind(&invite.by)
+                .bind(invite.exp)
                 .execute(pool)
                 .await
-                .map(|r| r.rows_affected() == 1)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+                Ok(())
             }
+        }
+    }
+
+    pub(crate) async fn revoke_invites(&self, workspace: &str) -> Result<(), String> {
+        match self {
+            Directory::Memory(m) => {
+                let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
+                m.invites.retain(|(ws, _), _| ws != workspace);
+            }
+            Directory::Postgres(pool) => {
+                sqlx::query("DELETE FROM workspace_invites WHERE workspace_id = $1")
+                    .bind(workspace)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Preview never consumes the link. Acceptance checks the same conditions again under the write lock.
+    pub(crate) async fn pending_invite(&self, invite: &InviteClaims) -> Result<bool, String> {
+        let now = chrono::Utc::now().timestamp();
+        match self {
+            Directory::Memory(m) => {
+                let m = m.lock().map_err(|_| "poisoned".to_string())?;
+                Ok(m.pending_invite(invite, now))
+            }
+            Directory::Postgres(pool) => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM workspace_invites i JOIN memberships m
+                 ON m.workspace_id = i.workspace_id AND m.person_id = i.inviter
+                 WHERE i.nonce = $1 AND i.workspace_id = $2 AND i.inviter = $3
+                 AND i.expires_at > $4 AND m.role = 'owner')",
+            )
+            .bind(&invite.nonce)
+            .bind(&invite.ws)
+            .bind(&invite.by)
+            .bind(now)
+            .fetch_one(pool)
+            .await
+            .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Consume the nonce and grant membership atomically. None means the link is no longer valid.
+    pub(crate) async fn redeem_invite(
+        &self,
+        invite: &InviteClaims,
+        person: &str,
+    ) -> Result<Option<bool>, String> {
+        let now = chrono::Utc::now().timestamp();
+        match self {
+            Directory::Memory(m) => {
+                let mut m = m.lock().map_err(|_| "poisoned".to_string())?;
+                if !m.pending_invite(invite, now) {
+                    return Ok(None);
+                }
+                m.invites.remove(&(invite.ws.clone(), invite.nonce.clone()));
+                let key = (person.to_string(), invite.ws.clone());
+                if m.members.contains_key(&key) {
+                    return Ok(Some(false));
+                }
+                m.members.insert(key, "member".into());
+                Ok(Some(true))
+            }
+            Directory::Postgres(pool) => sqlx::query_scalar(
+                "WITH claimed AS (
+                    DELETE FROM workspace_invites i USING memberships m
+                    WHERE i.nonce = $1 AND i.workspace_id = $2 AND i.inviter = $3 AND i.expires_at > $4
+                    AND m.workspace_id = i.workspace_id AND m.person_id = i.inviter AND m.role = 'owner'
+                    RETURNING i.workspace_id
+                 ), added AS (
+                    INSERT INTO memberships (workspace_id, person_id, role)
+                    SELECT workspace_id, $5, 'member' FROM claimed
+                    ON CONFLICT DO NOTHING RETURNING workspace_id
+                 )
+                 SELECT EXISTS (SELECT 1 FROM added) FROM claimed",
+            ).bind(&invite.nonce).bind(&invite.ws).bind(&invite.by).bind(now).bind(person)
+                .fetch_optional(pool).await.map_err(|e| e.to_string()),
         }
     }
 

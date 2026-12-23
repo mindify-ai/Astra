@@ -231,6 +231,21 @@ async fn workspaces_invite(
     .await
 }
 
+/// Invalidate all unused invite links for the current workspace.
+#[tauri::command]
+async fn workspaces_revoke_invites(state: State<'_, AppState>) -> Result<(), String> {
+    let (server, token) = relay_session(&state)?;
+    workspaces::call(
+        &server,
+        &token,
+        reqwest::Method::POST,
+        "/v1/invites/revoke",
+        None,
+    )
+    .await
+    .map(|_| ())
+}
+
 /// Reopens the app on another workspace you belong to.
 #[tauri::command]
 async fn workspaces_switch(
@@ -916,6 +931,7 @@ pub fn run() {
             credit_get,
             workspaces_list,
             workspaces_invite,
+            workspaces_revoke_invites,
             workspaces_switch,
             workspaces_join,
             snapshot,

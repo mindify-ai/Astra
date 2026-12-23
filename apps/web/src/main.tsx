@@ -128,14 +128,17 @@ const billingReturned = billingInAddress ?? pendingBilling()
 /** The plan the desktop app's upgrade link asked for. */
 const billingReturnedLevel = pendingBillingLevel()
 
-/**
- * A teammate's invite link (`?astraInvite=<code>`): kept until this browser is signed in, then accepted, which
- * opens their workspace. Taken out of the address bar so it isn't shared on by accident.
- */
-if (params.get(INVITE_PARAM)) {
-  savePendingInvite(params.get(INVITE_PARAM) ?? '')
+// Keep the link across sign-in, then ask before joining. Strip it before the app starts telemetry.
+const fragment = new URLSearchParams(location.hash.slice(1))
+const inviteInAddress = fragment.get(INVITE_PARAM) ?? params.get(INVITE_PARAM)
+if (inviteInAddress) {
+  savePendingInvite(inviteInAddress)
   const clean = new URL(location.href)
   clean.searchParams.delete(INVITE_PARAM)
+  if (fragment.has(INVITE_PARAM)) {
+    fragment.delete(INVITE_PARAM)
+    clean.hash = fragment.toString()
+  }
   history.replaceState(history.state, '', clean.toString())
 }
 
@@ -321,22 +324,34 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     back.searchParams.set(NOTE_PARAM, code)
     location.replace(back.toString())
   }, [session])
-  // An invite link opened in this browser: join that workspace once signed in.
+  // An invite link opened in this browser: once signed in, ask, then join that workspace.
+  // Defer taking the code until the effect is live, including under Strict Mode's setup/cleanup cycle.
   useEffect(() => {
-    if (!session) return
-    const code = takePendingInvite()
-    if (!code) return
-    new RelayWorkspaces(relay, session.token).accept(code).then(
-      (joined) => {
-        telemetry.capture('workspace_joined', { app: 'web' })
-        telemetry.log?.('info', 'workspace invite accepted')
-        open(joined)
-      },
-      (e: unknown) => {
-        telemetry.log?.('warn', 'workspace invite could not be accepted')
-        window.alert(explainWorkspaceError(e))
-      },
-    )
+    if (!session || handoff) return
+    let live = true
+    const timer = window.setTimeout(() => {
+      const code = takePendingInvite()
+      if (!code) return
+      new RelayWorkspaces(relay, session.token)
+        .confirmInvite(code, (message) => live && window.confirm(message))
+        .then(
+          (joined) => {
+            if (!live || !joined) return
+            telemetry.capture('workspace_joined', { app: 'web' })
+            telemetry.log?.('info', 'workspace invite accepted')
+            open(joined)
+          },
+          (e: unknown) => {
+            if (!live) return
+            telemetry.log?.('warn', 'workspace invite could not be accepted')
+            window.alert(explainWorkspaceError(e))
+          },
+        )
+    }, 0)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
   }, [session, relay, open])
   // Signed in to an Astra account (now, or still from before): trade its token for an Astra session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per Clerk sign-in, not per render

@@ -127,9 +127,13 @@ about the agent (`connectAgent`, `testAgent`, `disconnectAgent`) is addressed to
     owner or steer access.
   - `sendMessage` with `to` set also needs the agent's steering lock; the node takes it implicitly when it is free. A side
     question (`side` set) needs no lock and takes none.
-  - `connectAgent`, `testAgent` and `disconnectAgent`, and writing `agentType`, `skill` and `mcpServer` entities,
-    are open to every workspace member: a runner node does not know workspace roles.
-  - The same rules live in `@astra/client` `policy.ts`, which the UI and the mock node use.
+  - The runner checks the command actor against its local person ID (`State.me`). Only that person can
+    connect, test, disconnect, pause, resume, add or switch an agent, ask a side question or restart a stopped
+    session via `sendMessage`. Teammates with steering access can still message an active session.
+  - Both `startMission` and `setTopology` require the actor to own the mission and the runner. For a headless
+    runner, set `--me` or `ASTRA_ME` to the signed-in person ID. The default is the node ID.
+  - These checks run on the node. Workspace members can still write shared agent, skill and MCP settings.
+    Review shared settings before running work. The client and mock are not authorization boundaries.
 - **Only a connected agent runs.** A node starts no session for an agent whose `status` is `notConnected`:
   `startMission` and a `sendMessage` that would restart it are rejected with
   `<name> is not connected. Connect it again, or switch this role to another agent`, and a side question to it is
@@ -539,9 +543,9 @@ restarts its node on the session's workspace. That workspace gets its own store,
 in the app data directory, so the local-only workspace's unsynced ops are never pushed to the relay. Signing out
 returns to the local-only store.
 
-**Sync authentication.** The sync `hello` frame carries the token. An invalid or expired token, or a
-`workspaceId` that doesn't match the token's `ws` claim, gets `{t: "error", message: "unauthorized"}` and the
-socket is closed with code 4401. Clients then sign in again. A socket that hasn't completed a `hello` within
+**Sync authentication.** At `hello` the relay verifies the session, checks the token's `ws` against
+`workspaceId` and checks current membership in the directory. Invalid or expired sessions, mismatches,
+missing memberships and the reserved `nodeId` of `server` receive an unauthorized error and close code 4401. A socket that hasn't completed a `hello` within
 10 seconds is closed the same way (`hello timeout`), and the relay reads sync messages of at most 32 MiB.
 
 **Sync is for Astra Members.** On a relay that sells Astra Member (it has the Stripe key and price; see
@@ -557,31 +561,34 @@ connections and closes them. A relay without Stripe keys syncs for anyone signed
 ## Shared workspaces (relay HTTP API)
 
 Signing in opens your own workspace (`ws-gh-<login>`, `ws-ck-<id>`; everyone signed in with dev auth shares
-`ws-dev`). Teammates work in one workspace by invitation: a member makes an invite link, the teammate opens it and
-signs in, and the relay makes them a `member` of that workspace and gives them a session for it. Their clients
+`ws-dev`). Teammates work in one workspace by invitation: the owner creates a single-use link.
+The teammate opens it, signs in and confirms. The relay makes them a `member` of that workspace and gives them a session for it. Their clients
 then sync the same op log as everyone else in it, live (replay from the cursor, then fan-out, presence).
 
 | Request                                                                             | Response                                                                                                                              |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/workspaces` (bearer token)                                                 | `200 {workspaces: [{id, name, role: owner\|member}], current}` (ordered by id; `current` is the token's workspace); `401`             |
 | `POST /v1/workspaces/switch` `{workspaceId}` (bearer token)                         | `200 {session}` for that workspace; `403 {error: "notMember"}`; `401 {error: "unauthorized"}`                                         |
-| `POST /v1/invites` `{missionId: string\|null, access: steer\|watch\|null}` (bearer) | `200 {code, url: string\|null, workspaceId, expiresAt}` for the token's workspace; `400 {error: "badAccess"}`; `403 notMember`; `401` |
-| `POST /v1/invites/accept` `{code}` (bearer token)                                   | `200 {session, joined}`; `400 {error: "invalidInvite"}` (unknown, forged, expired, or its sender left); `401`                         |
+| `POST /v1/invites` `{missionId, access}` (owner) | `200 {code, url, workspaceId, expiresAt}`. Both fields are optional. Invalid access returns `400 badAccess`. |
+| `POST /v1/invites/preview` `{code}` (bearer) | `200 {workspaceId, inviterId}`. The link remains unused. |
+| `POST /v1/invites/accept` `{code}` (bearer) | `200 {session, joined}`. The first successful request consumes the link. |
+| `POST /v1/invites/revoke` (owner) | `200 {revoked: true}`. Invalidates all unused links in the current workspace. Existing members keep access. |
 
-- **Invite codes** are HS256 JWTs signed with the session secret under their own audience (`astra-invite`), so a
-  code never passes for a session token or the reverse. They hold the workspace (`ws`), the inviter (`by`), an
-  optional `mission` and `access` (default `steer` with a mission; `owner` can't be given), a nonce and a 7-day
-  `exp`. They are not stored: anyone holding one can join until it expires, so share it like a password.
-- `url` is the web app's join link, `<ASTRA_WEB_URL or the first allowed origin>/?astraInvite=<code>`, or `null`
-  when the relay knows neither; apps then share the bare code. Apps accept a pasted join link, an
-  `astra://join?invite=<code>` link or the code itself.
-- **Turning invites off.** A relay started with `ASTRA_DISABLE_INVITES=1` answers both invite requests with
-  `403 {error: "invitesDisabled"}`. People who already joined keep syncing.
-- **Accepting.** The first time, the relay adds the person to `memberships` (role `member`) and appends, as
-  `server`, the person's `person` entity and, when the invite names a mission, their
-  `membership {id: "<missionId>:<personId>", access}`; their `plan` follows as at sign-in. Accepting again (or an
-  invite to a workspace you're already in) only issues the session (`joined: false`). Nothing is written for the
-  mission when an existing member accepts, so an owner's own membership is never overwritten.
+- All four calls require a session. Creating and revoking links require the current workspace's owner role
+  (`403 ownerRequired` for members, `403 notMember` for nonmembers). Preview and redemption both reject
+  expired, unknown, used or revoked codes and codes whose inviter no longer owns the workspace (`400 invalidInvite`).
+- **Invite codes** are HS256 JWTs signed with the session secret under their own audience (`astra-invite`).
+  Each contains the workspace, inviter, optional mission and access (`steer` by default or `watch`), nonce
+  and seven-day expiry. The directory tracks pending nonces. Redemption consumes the nonce and records
+  membership atomically. The relay rejects links issued before migration `0005_invites`.
+- The web link is `<web URL>/#astraInvite=<code>`. The fragment stays out of the initial HTTP request.
+  When the relay has no web address, `url` is null and apps share the bare code. Clients can also parse
+  legacy query links and `astra://join?invite=<code>`. The web app asks for confirmation after sign-in.
+- `ASTRA_DISABLE_INVITES=1` blocks creation, preview and acceptance with `403 invitesDisabled`. Revocation
+  remains available. Turning invitations off does not remove members or revoke pending invitations.
+- **Accepting.** New members get a `person` op and optional mission membership, followed by their plan.
+  Existing members get a session with `joined: false` and keep their roles. For a lost response, list the
+  workspaces and switch to the joined workspace. Reusing the link returns `400 invalidInvite`.
 - **Sessions are per workspace.** A token's `ws` claim must match the `hello`'s `workspaceId` (see "Sync
   authentication"); `switch` trades a session for one in another workspace you belong to. The web app remembers
   the workspace each person last had open and switches back to it after signing in. The desktop app makes these

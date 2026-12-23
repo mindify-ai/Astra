@@ -330,6 +330,24 @@ impl Orchestrator {
         }
     }
 
+    /// The runner's local identity is independent of the workspace's synced mission roles.
+    /// A steering grant alone must never authorize starting a process on another person's node.
+    fn require_runner_owner(&self, actor: &str) -> CmdResult {
+        if !actor.is_empty() && read(self.host(), |s| s.me == actor) {
+            Ok(())
+        } else {
+            Err("only the runner owner can do that on this computer".into())
+        }
+    }
+
+    fn require_launch_owner(&self, mission: &Mission, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
+        if mission.owner_id != actor {
+            return Err("only the mission owner can start this mission".into());
+        }
+        Ok(())
+    }
+
     async fn execute(&self, op: Op) {
         let Some((_, command)) = op.as_command() else {
             return;
@@ -349,7 +367,7 @@ impl Orchestrator {
         let actor = op.actor.clone();
         tracing::info!(op = %op.id, ?command, %actor, "executing command");
         let result = match command {
-            Command::StartMission { mission_id } => self.start_mission(&mission_id).await,
+            Command::StartMission { mission_id } => self.start_mission(&mission_id, &actor).await,
             Command::SetTopology {
                 mission_id,
                 topology,
@@ -371,11 +389,11 @@ impl Orchestrator {
             Command::ReleaseSteering { mission_agent_id } => {
                 self.release_steering(&mission_agent_id, &actor)
             }
-            Command::Pause { mission_agent_id } => self.pause(&mission_agent_id, true),
-            Command::Resume { mission_agent_id } => self.pause(&mission_agent_id, false),
+            Command::Pause { mission_agent_id } => self.pause(&mission_agent_id, true, &actor),
+            Command::Resume { mission_agent_id } => self.pause(&mission_agent_id, false, &actor),
             Command::Merge { result_id } => self.merge(&result_id, &actor).await,
-            Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true).await,
-            Command::TestAgent { agent_id } => self.check_agent(&agent_id, false).await,
+            Command::ConnectAgent { agent_id } => self.check_agent(&agent_id, true, &actor).await,
+            Command::TestAgent { agent_id } => self.check_agent(&agent_id, false, &actor).await,
             Command::DisconnectAgent { agent_id } => self.disconnect_agent(&agent_id, &actor).await,
             Command::SwitchAgent {
                 mission_agent_id,
@@ -607,6 +625,7 @@ impl Orchestrator {
             return Err(format!("{actor} may not steer mission {mission_id}"));
         }
         if let Some(side) = side {
+            self.require_runner_owner(actor)?;
             if let Some(ma_id) = to
                 && !target.flatten().is_some_and(|m| m.mission_id == mission_id)
             {
@@ -620,6 +639,9 @@ impl Orchestrator {
                     .flatten()
                     .filter(|m| m.mission_id == mission_id)
                     .ok_or_else(|| format!("unknown agent {ma_id}"))?;
+                if !self.is_running(ma_id) {
+                    self.require_runner_owner(actor)?;
+                }
                 match ma.steered_by.as_deref() {
                     Some(holder) if holder != actor => {
                         return Err(format!("steering held by {holder}"));
@@ -632,6 +654,8 @@ impl Orchestrator {
                     )]),
                 }
                 if !self.deliver(ma_id, body) {
+                    // The running session may have stopped since the steering check.
+                    self.require_runner_owner(actor)?;
                     self.restart(ma, body).await?;
                 }
             }
@@ -654,6 +678,7 @@ impl Orchestrator {
                     return Ok(());
                 }
                 // Nobody is running: resume the agents that were interrupted or failed.
+                self.require_runner_owner(actor)?;
                 let stopped: Vec<MissionAgent> = read(self.host(), |s| {
                     s.mission_agents
                         .values()
@@ -1140,7 +1165,8 @@ impl Orchestrator {
         }
     }
 
-    fn pause(&self, ma_id: &str, pause: bool) -> CmdResult {
+    fn pause(&self, ma_id: &str, pause: bool, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let sent = self
             .inner
             .agents
@@ -1176,7 +1202,8 @@ impl Orchestrator {
     /// a run. CONNECT marks the agent `connected` here or `notConnected`. A TEST that fails on an agent that was
     /// connected marks it `offline` instead: it keeps its setup and its place in missions, and the next check
     /// that passes brings it back, so one dropped connection does not take it out of use.
-    async fn check_agent(&self, agent_id: &str, connect: bool) -> CmdResult {
+    async fn check_agent(&self, agent_id: &str, connect: bool, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let agent = read(self.host(), |s| s.agents.get(agent_id).cloned())
             .ok_or_else(|| format!("unknown agent {agent_id}"))?;
         let adapter = agent.adapter.clone().map(adapters::resolve);
@@ -1281,6 +1308,7 @@ impl Orchestrator {
     /// its open task closes, and it says in the thread why it stopped. The missions stay: a person switches the
     /// role to another agent or connects this one again.
     async fn disconnect_agent(&self, agent_id: &str, actor: &str) -> CmdResult {
+        self.require_runner_owner(actor)?;
         let name = read(self.host(), |s| {
             s.agents.get(agent_id).map(|a| a.name.clone())
         })
@@ -2022,6 +2050,7 @@ impl Orchestrator {
         let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
             .ok_or_else(|| format!("unknown agent {ma_id}"))?;
         self.editable_mission(&ma.mission_id, actor)?;
+        self.require_runner_owner(actor)?;
         let agent = self.usable_agent(agent_id)?;
         if ma.agent_id == agent_id {
             return Ok(());
@@ -2262,6 +2291,7 @@ impl Orchestrator {
         let ma = read(self.host(), |s| s.mission_agents.get(ma_id).cloned())
             .ok_or_else(|| format!("unknown agent {ma_id}"))?;
         let mission = self.editable_mission(&ma.mission_id, actor)?;
+        self.require_runner_owner(actor)?;
         self.usable_agent(&ma.agent_id)?;
         if mission.status == MissionStatus::Draft {
             return Ok(());
@@ -2398,9 +2428,10 @@ impl Orchestrator {
     /// decision model through the relay when it asked for one and the relay offers it, else by the rules. An
     /// answer the model is not sure of stops here and waits for a person (`setTopology`). A decided mission with
     /// no agents gets its team seated on this node's connected agents; one that came with agents runs as given.
-    async fn start_mission(&self, mission_id: &str) -> CmdResult {
+    async fn start_mission(&self, mission_id: &str, actor: &str) -> CmdResult {
         let mission = read(self.host(), |s| s.missions.get(mission_id).cloned())
             .ok_or_else(|| format!("unknown mission {mission_id}"))?;
+        self.require_launch_owner(&mission, actor)?;
         if mission.archived_at.is_some() {
             return Err("the mission is archived".into());
         }
@@ -2581,6 +2612,7 @@ impl Orchestrator {
     /// mission starts.
     async fn set_topology(&self, mission_id: &str, topology: Topology, actor: &str) -> CmdResult {
         let mission = self.editable_mission(mission_id, actor)?;
+        self.require_launch_owner(&mission, actor)?;
         let before = mission
             .decision
             .as_ref()

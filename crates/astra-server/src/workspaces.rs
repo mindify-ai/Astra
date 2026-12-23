@@ -1,6 +1,6 @@
 //! Shared workspaces: invite links, joining with one, and switching between the workspaces a person belongs to.
 //!
-//! Everyone signs in to their own personal workspace (`ws-gh-<login>`, `ws-ck-<id>`). A member of a workspace
+//! Everyone signs in to their own personal workspace (`ws-gh-<login>`, `ws-ck-<id>`). The workspace owner
 //! makes an invite (`POST /v1/invites`): a signed code that names the workspace, and optionally a mission and the
 //! access to give in it. Whoever signs in and accepts it (`POST /v1/invites/accept`) becomes a `member` of that
 //! workspace and gets a session for it, so their client syncs with the same op log as everyone else in it, live.
@@ -8,7 +8,7 @@
 //! session for one in another of them.
 //!
 //! Invite codes are HS256 JWTs with their own audience, so they never pass for a session token or the reverse.
-//! They are not stored: one works for anyone who has it until it expires ([`INVITE_DAYS`]).
+//! Only the nonce and scope are stored. Each link works once, until revoked or expired.
 
 use astra_protocol::{Access, Entity, Membership, Op, OpBody, Person};
 use axum::Json;
@@ -25,7 +25,7 @@ use crate::auth::{Claims, Jwt, bearer_claims, initials, issue_session};
 /// How long an invite link works.
 pub const INVITE_DAYS: i64 = 7;
 const INVITE_AUDIENCE: &str = "astra-invite";
-/// The query parameter the web app reads an invite code from.
+/// The URL fragment parameter the web app reads an invite code from.
 pub const INVITE_PARAM: &str = "astraInvite";
 
 /// What an invite code carries.
@@ -71,14 +71,15 @@ fn internal(e: impl std::fmt::Display) -> Response {
     error(StatusCode::INTERNAL_SERVER_ERROR, "internal")
 }
 
-/// The signed-in person's claims, checked against the directory: they must still belong to the token's workspace.
-async fn member(
+/// The signed-in person's claims, checked against the directory: they must still own the token's workspace.
+async fn owner(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Claims, (StatusCode, &'static str)> {
     let claims = bearer_claims(state, headers).ok_or((StatusCode::UNAUTHORIZED, "unauthorized"))?;
     match state.directory.role(&claims.ws, &claims.sub).await {
-        Ok(Some(_)) => Ok(claims),
+        Ok(Some(role)) if role == "owner" => Ok(claims),
+        Ok(Some(_)) => Err((StatusCode::FORBIDDEN, "ownerRequired")),
         Ok(None) => Err((StatusCode::FORBIDDEN, "notMember")),
         Err(e) => {
             tracing::error!(error = %e, "workspaces");
@@ -151,7 +152,7 @@ pub async fn create(
     if state.config.disable_invites {
         return error(StatusCode::FORBIDDEN, "invitesDisabled");
     }
-    let claims = match member(&state, &headers).await {
+    let claims = match owner(&state, &headers).await {
         Ok(c) => c,
         Err((status, code)) => return error(status, code),
     };
@@ -176,9 +177,12 @@ pub async fn create(
         Ok(c) => c,
         Err(e) => return internal(e),
     };
+    if let Err(e) = state.directory.register_invite(&invite).await {
+        return internal(e);
+    }
     let url = crate::clerk::web_url(&state.config).and_then(|web| {
         let mut u = url::Url::parse(&format!("{web}/")).ok()?;
-        u.query_pairs_mut().append_pair(INVITE_PARAM, &code);
+        u.set_fragment(Some(&format!("{INVITE_PARAM}={code}")));
         Some(String::from(u))
     });
     let expires_at = chrono::DateTime::from_timestamp(exp, 0)
@@ -193,11 +197,45 @@ pub struct AcceptRequest {
     pub code: String,
 }
 
+/// Invalidate outstanding links without touching existing members, even while invites are disabled.
+pub async fn revoke(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let claims = match owner(&state, &headers).await {
+        Ok(c) => c,
+        Err((status, code)) => return error(status, code),
+    };
+    match state.directory.revoke_invites(&claims.ws).await {
+        Ok(()) => Json(json!({"revoked": true})).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
+/// Show the signed destination before the browser asks for consent.
+pub async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AcceptRequest>,
+) -> Response {
+    if state.config.disable_invites {
+        return error(StatusCode::FORBIDDEN, "invitesDisabled");
+    }
+    if bearer_claims(&state, &headers).is_none() {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let Ok(invite) = state.jwt.verify_invite(req.code.trim()) else {
+        return error(StatusCode::BAD_REQUEST, "invalidInvite");
+    };
+    match state.directory.pending_invite(&invite).await {
+        Ok(true) => Json(json!({"workspaceId": invite.ws, "inviterId": invite.by})).into_response(),
+        Ok(false) => error(StatusCode::BAD_REQUEST, "invalidInvite"),
+        Err(e) => internal(e),
+    }
+}
+
 /// `POST /v1/invites/accept` (bearer) `{code}`: joins the invite's workspace and returns `{session}` for it.
 ///
 /// The first time, the relay puts the new member's `person` into the workspace (and their plan, if they have
 /// one), plus their mission `membership` when the invite names a mission, as the server, like it does at
-/// sign-in. Accepting again (or accepting an invite to a workspace you're already in) only issues the session.
+/// sign-in. An existing member gets a session without changing their role. Either way the link is spent.
 pub async fn accept(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -212,15 +250,10 @@ pub async fn accept(
     let Ok(invite) = state.jwt.verify_invite(req.code.trim()) else {
         return error(StatusCode::BAD_REQUEST, "invalidInvite");
     };
-    // The inviter must still belong to the workspace for the invite to count.
-    match state.directory.role(&invite.ws, &invite.by).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return error(StatusCode::BAD_REQUEST, "invalidInvite"),
-        Err(e) => return internal(e),
-    }
     let person = person_of(&state, &claims.sub).await;
-    let joined = match state.directory.add_member(&invite.ws, &person.id).await {
-        Ok(j) => j,
+    let joined = match state.directory.redeem_invite(&invite, &person.id).await {
+        Ok(Some(j)) => j,
+        Ok(None) => return error(StatusCode::BAD_REQUEST, "invalidInvite"),
         Err(e) => return internal(e),
     };
     if joined {

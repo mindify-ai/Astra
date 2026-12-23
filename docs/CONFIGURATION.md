@@ -166,8 +166,15 @@ model) or **on this computer** (the rules; nothing leaves the machine). The choi
 
 ## Workspace invites
 
-Teammates join a shared workspace through invite links (`POST /v1/invites`; see [PROTOCOL.md](PROTOCOL.md),
-"Workspaces"). Start the relay with `ASTRA_DISABLE_INVITES=1` to stop new invites from being made or accepted;
-people who already joined keep syncing. Until runner nodes only start agent and MCP server configurations their
-own person wrote (see [SECURITY-REVIEW.md](SECURITY-REVIEW.md), LR-01), invite only people you would let run
-commands on your computer.
+The workspace owner can create a single-use link and revoke unused links in Settings → Workspaces.
+A link expires after seven days. See [Shared workspaces](PROTOCOL.md#shared-workspaces-relay-http-api).
+
+For an upgrade, disable invitations on all relay instances with `ASTRA_DISABLE_INVITES=1`. Update the relay
+and clients together before enabling invitations again. The relay runs migration `0005_invites` at startup.
+Links issued by earlier relays must be replaced. Old relays do not enforce the new checks. Disabling invites
+leaves existing members connected.
+
+Set `astrad run --me <person-id>` or `ASTRA_ME` to the runner owner's signed-in person ID. A mission must
+be started by the person who owns both the runner and the mission. Shared configurations still affect what
+runs on that computer. Share only with people you trust to run commands there (see
+[SECURITY-REVIEW.md](SECURITY-REVIEW.md), LR-01).

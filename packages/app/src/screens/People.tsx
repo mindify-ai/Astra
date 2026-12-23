@@ -33,13 +33,28 @@ export function PeoplePanel({ missionId, onClose }: { missionId: string; onClose
   const [copied, setCopied] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
+  const shared = host.workspaces
+  const [canInvite, setCanInvite] = useState(false)
+  useEffect(() => {
+    if (!shared) return
+    let live = true
+    setCanInvite(false)
+    shared.list().then(
+      ({ current, workspaces }) => {
+        if (live) setCanInvite(workspaces.some((w) => w.id === current && w.role === 'owner'))
+      },
+      (e: unknown) => live && setInviteError(explainWorkspaceError(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [shared])
   const mission = s.missions[missionId]
   const list = members(s, missionId)
   if (!mission) return null
   const owner = mission.ownerId === s.me
-  // Signed in to a sync server, an invite is a real link: whoever opens it joins this workspace (and, from the
+  // Signed in to a sync server, an invite is a real link: one recipient can join this workspace (and, from the
   // owner, this mission with the chosen access) and syncs it live. Without one, people are added by name only.
-  const shared = host.workspaces
   const copyInvite = async () => {
     setInviteError(null)
     setInviting(true)
@@ -177,27 +192,28 @@ export function PeoplePanel({ missionId, onClose }: { missionId: string; onClose
         <Spec as="p" className="m-0">
           One person steers an agent at a time. Everyone else can watch or take over.
         </Spec>
-        <div className="flex flex-wrap items-center gap-2">
-          {owner && shared ? (
-            <Select
-              aria-label="Access for invited people"
-              value={access}
-              onChange={(e) => setAccess(e.target.value as Access)}
-              className="px-2"
-            >
-              <option value="steer">Can steer</option>
-              <option value="watch">Can watch</option>
-            </Select>
-          ) : null}
-          <Button variant="outline" disabled={inviting} onClick={() => void copyInvite()}>
-            {copied ? 'Link copied' : 'Copy invite link'}
-          </Button>
-        </div>
+        {!shared || canInvite ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {owner && shared ? (
+              <Select
+                aria-label="Access for invited people"
+                value={access}
+                onChange={(e) => setAccess(e.target.value as Access)}
+                className="px-2"
+              >
+                <option value="steer">Can steer</option>
+                <option value="watch">Can watch</option>
+              </Select>
+            ) : null}
+            <Button variant="outline" disabled={inviting} onClick={() => void copyInvite()}>
+              {copied ? 'Link copied' : 'Copy invite link'}
+            </Button>
+          </div>
+        ) : null}
         {shared ? (
           <Spec as="p" className="m-0">
-            {owner
-              ? 'Whoever opens the link and signs in joins this workspace and this mission, synced live. It works for 7 days.'
-              : 'Whoever opens the link and signs in joins this workspace, synced live. It works for 7 days.'}
+            Only the workspace owner can invite someone. Each link works once and expires in 7 days. Invite
+            only people you trust to run commands on connected computers.
           </Spec>
         ) : null}
         {inviteError ? (

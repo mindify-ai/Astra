@@ -30,6 +30,8 @@ export type WorkspaceErrorCode =
   | 'unauthorized'
   /** You don't belong to that workspace (any more). */
   | 'notMember'
+  | 'ownerRequired'
+  | 'invitesDisabled'
   /** The invite link is wrong, expired, or its sender left the workspace. */
   | 'invalidInvite'
   | 'badAccess'
@@ -54,6 +56,10 @@ export function explainWorkspaceError(e: unknown): string {
       return 'Your session has expired. Sign in again.'
     case 'notMember':
       return 'You are not a member of that workspace.'
+    case 'ownerRequired':
+      return 'Only the workspace owner can manage invite links.'
+    case 'invitesDisabled':
+      return 'This server has turned off invitations.'
     case 'invalidInvite':
       return 'That invite link is not valid any more. Ask for a new one.'
     case 'network':
@@ -72,13 +78,21 @@ export interface Workspaces {
   switchTo(workspaceId: string): Promise<Session>
   /** An invite to the session's workspace; with a mission, the new member also gets that access to it. */
   createInvite(missionId: string | null, access: 'steer' | 'watch' | null): Promise<Invite>
+  revokeInvites(): Promise<void>
   /** Joins the invite's workspace; resolves with a session for it. */
   accept(code: string): Promise<Session>
 }
 
 type Fetch = typeof fetch
 
-const KNOWN: WorkspaceErrorCode[] = ['unauthorized', 'notMember', 'invalidInvite', 'badAccess']
+const KNOWN: WorkspaceErrorCode[] = [
+  'unauthorized',
+  'notMember',
+  'ownerRequired',
+  'invitesDisabled',
+  'invalidInvite',
+  'badAccess',
+]
 
 export class RelayWorkspaces implements Workspaces {
   constructor(
@@ -123,12 +137,34 @@ export class RelayWorkspaces implements Workspaces {
     return this.call<Invite>('POST', '/v1/invites', { missionId, access })
   }
 
+  revokeInvites() {
+    return this.call<void>('POST', '/v1/invites/revoke')
+  }
+
+  /** A link opened in a browser must never join a workspace without informed consent. */
+  async confirmInvite(code: string, confirm: (message: string) => boolean): Promise<Session | null> {
+    const { workspaceId, inviterId } = await this.call<{ workspaceId: string; inviterId: string }>(
+      'POST',
+      '/v1/invites/preview',
+      { code },
+    )
+    if (typeof workspaceId !== 'string' || !workspaceId || typeof inviterId !== 'string' || !inviterId)
+      throw new WorkspaceError('invalidInvite')
+    if (
+      !confirm(
+        `Join workspace ${workspaceId} at the invitation of ${inviterId}?\n\nMembers can run commands on connected computers. Only join if you trust everyone in this workspace.`,
+      )
+    )
+      return null
+    return this.accept(code)
+  }
+
   async accept(code: string) {
     return (await this.call<{ session: Session }>('POST', '/v1/invites/accept', { code })).session
   }
 }
 
-/** The query parameter of a join link (`https://<web app>/?astraInvite=<code>`). */
+/** The fragment parameter of a join link (`https://<web app>/#astraInvite=<code>`). */
 export const INVITE_PARAM = 'astraInvite'
 
 /** What to share for an invite: the web app's join link, or the bare code when the relay has no web address. */
@@ -137,7 +173,7 @@ export function inviteLink(invite: Invite): string {
 }
 
 /**
- * The invite code in what someone pasted: a join link (`…?astraInvite=<code>`, `astra://join?invite=<code>`) or the
+ * The invite code in what someone pasted: a join link (`…#astraInvite=<code>`, `astra://join?invite=<code>`) or the
  * code itself. Null when there is none.
  */
 export function inviteCodeFrom(input: string): string | null {
@@ -147,7 +183,10 @@ export function inviteCodeFrom(input: string): string | null {
   if (isCode(raw)) return raw
   try {
     const url = new URL(raw)
-    const code = url.searchParams.get(INVITE_PARAM) ?? url.searchParams.get('invite')
+    const code =
+      new URLSearchParams(url.hash.slice(1)).get(INVITE_PARAM) ??
+      url.searchParams.get(INVITE_PARAM) ??
+      url.searchParams.get('invite')
     return code && isCode(code) ? code : null
   } catch {
     return null
@@ -161,6 +200,7 @@ export function inviteCodeFrom(input: string): string | null {
 export function workspacesHost(api: Workspaces, open: (session: Session) => void | Promise<void>) {
   return {
     list: () => api.list(),
+    revokeInvites: () => api.revokeInvites(),
     switchTo: async (workspaceId: string) => {
       await open(await api.switchTo(workspaceId))
     },
@@ -201,6 +241,7 @@ export function takePendingInvite(): string | null {
 /** In-memory workspaces for the demo and tests: your own, plus any joined with a code from `createInvite`. */
 export class MockWorkspaces implements Workspaces {
   private joined: WorkspaceSummary[] = []
+  private sequence = 0
   private invites = new Map<string, string>()
   constructor(private readonly session: Session) {}
 
@@ -216,7 +257,7 @@ export class MockWorkspaces implements Workspaces {
   }
 
   async createInvite(): Promise<Invite> {
-    const code = `mock.${btoa(this.session.workspaceId).replace(/=+$/, '')}.${this.invites.size + 1}`
+    const code = `mock.${btoa(this.session.workspaceId).replace(/=+$/, '')}.${++this.sequence}`
     this.invites.set(code, this.session.workspaceId)
     return {
       code,
@@ -226,9 +267,14 @@ export class MockWorkspaces implements Workspaces {
     }
   }
 
+  async revokeInvites() {
+    this.invites.clear()
+  }
+
   async accept(code: string): Promise<Session> {
     const ws = this.invites.get(code)
     if (!ws) throw new WorkspaceError('invalidInvite')
+    this.invites.delete(code)
     if (ws !== this.session.workspaceId && !this.joined.some((w) => w.id === ws))
       this.joined.push({ id: ws, name: 'Shared workspace', role: 'member' })
     return { ...this.session, workspaceId: ws }

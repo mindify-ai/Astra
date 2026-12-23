@@ -262,10 +262,12 @@ pub async fn build_state(
             )
         }
     };
+    let directory = Arc::new(directory);
     let billing = Arc::new(billing);
     let hub = Hub::new(
         log,
         Arc::new(JwtAuthorizer {
+            directory: directory.clone(),
             jwt: jwt.clone(),
             // Syncing is for Astra Members wherever this relay sells the membership.
             members: config.stripe.checkout_ready().then(|| billing.clone()),
@@ -305,7 +307,7 @@ pub async fn build_state(
         hub,
         jwt,
         db,
-        directory: Arc::new(directory),
+        directory,
         clock: Arc::new(auth::server_clock()),
         http,
         shutdown,
@@ -385,6 +387,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/workspaces", get(workspaces::list))
         .route("/v1/workspaces/switch", post(workspaces::switch))
         .route("/v1/invites", post(workspaces::create))
+        .route("/v1/invites/preview", post(workspaces::preview))
+        .route("/v1/invites/revoke", post(workspaces::revoke))
         .route("/v1/invites/accept", post(workspaces::accept))
         .route("/v1/shared/note", get(notes::read))
         .route(

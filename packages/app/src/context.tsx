@@ -212,10 +212,11 @@ export interface WorkspacesHost {
   /** Reopens the app on another workspace you belong to. */
   switchTo: (workspaceId: string) => Promise<void>
   /**
-   * A link that lets whoever opens it join this workspace; with a mission, they also get that access to it.
+   * A single-use link created by the workspace owner; with a mission, they also get that access to it.
    * Rejects with a `WorkspaceError`.
    */
   invite: (missionId: string | null, access: 'steer' | 'watch' | null) => Promise<string>
+  revokeInvites: () => Promise<void>
   /** Joins with a pasted invite link or code, then reopens the app on that workspace. */
   join: (linkOrCode: string) => Promise<void>
 }

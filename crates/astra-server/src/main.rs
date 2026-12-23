@@ -172,7 +172,7 @@ struct Cli {
     /// Proxies that append to `X-Forwarded-For`: 1 for Cloud Run directly, 2 behind a Google load balancer.
     #[arg(long, env = "ASTRA_PROXY_HOPS", default_value_t = 1)]
     proxy_hops: usize,
-    /// Turns workspace invites off: `POST /v1/invites` and `/v1/invites/accept` answer 403 `invitesDisabled`.
+    /// Blocks invite creation, preview and acceptance with 403 `invitesDisabled`. Owners can still revoke links.
     /// Existing members keep syncing. Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`.
     #[arg(long, env = "ASTRA_DISABLE_INVITES", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
     disable_invites: bool,

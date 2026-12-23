@@ -365,7 +365,15 @@ const workspaceInvoke = async <T>(cmd: string, args?: Record<string, unknown>): 
     return await invoke<T>(cmd, args)
   } catch (e) {
     const code = String(e)
-    const known: WorkspaceErrorCode[] = ['unauthorized', 'notMember', 'invalidInvite', 'badAccess', 'network']
+    const known: WorkspaceErrorCode[] = [
+      'unauthorized',
+      'notMember',
+      'ownerRequired',
+      'invitesDisabled',
+      'invalidInvite',
+      'badAccess',
+      'network',
+    ]
     throw new WorkspaceError(known.find((k) => k === code) ?? 'server')
   }
 }
@@ -379,5 +387,6 @@ export const tauriWorkspaces = {
   switchTo: (workspaceId: string) => workspaceInvoke<void>('workspaces_switch', { workspaceId }),
   invite: async (missionId: string | null, access: 'steer' | 'watch' | null) =>
     inviteLink(await workspaceInvoke<Invite>('workspaces_invite', { missionId, access })),
+  revokeInvites: () => workspaceInvoke<void>('workspaces_revoke_invites'),
   join: (link: string) => workspaceInvoke<void>('workspaces_join', { link }),
 }
