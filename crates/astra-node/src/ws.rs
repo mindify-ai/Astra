@@ -5,6 +5,22 @@ use astra_sync::codec::{self, Format};
 use astra_sync::{Connector, SyncError, Transport};
 use futures::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite};
+
+/// Opens a WebSocket. Every socket this crate opens goes through here, never `connect_async` directly.
+///
+/// rustls picks its crypto provider by itself only when exactly one is compiled in, and panics otherwise. The
+/// desktop app has two (its updater adds `ring` to the `aws-lc-rs` that `reqwest` uses), and that panic ended
+/// the sync task for good, leaving the app on "Reconnecting". So name the provider before the first handshake.
+pub(crate) async fn connect<R: IntoClientRequest + Unpin>(
+    request: R,
+) -> Result<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>, tungstenite::Error> {
+    // An error means the process already has a provider, which is all this needs.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let (ws, _) = tokio_tungstenite::connect_async(request).await?;
+    Ok(ws)
+}
 
 /// Connects to `/v1/sync` over `ws://` or `wss://` (rustls).
 #[derive(Debug, Clone)]
@@ -66,7 +82,7 @@ pub fn sync_url(url: &str) -> String {
 #[async_trait::async_trait]
 impl Connector for WsConnector {
     async fn connect(&self) -> astra_sync::Result<Transport> {
-        let (ws, _) = tokio_tungstenite::connect_async(self.url.as_str())
+        let ws = connect(self.url.as_str())
             .await
             .map_err(|e| SyncError::Transport(e.to_string()))?;
         let (sink, stream) = ws.split();

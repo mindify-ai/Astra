@@ -224,9 +224,7 @@ fn terr(e: impl std::fmt::Display) -> SyncError {
 #[async_trait::async_trait]
 impl Connector for NoiseWsConnector {
     async fn connect(&self) -> astra_sync::Result<Transport> {
-        let (ws, _) = tokio_tungstenite::connect_async(self.url.as_str())
-            .await
-            .map_err(terr)?;
+        let ws = crate::ws::connect(self.url.as_str()).await.map_err(terr)?;
         noise_transport(ws, &self.fingerprint, &self.key).await
     }
 }

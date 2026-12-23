@@ -203,8 +203,8 @@ async fn run_host(state: HubState, config: RemoteHostConfig, tx: watch::Sender<R
                 return;
             }
         };
-        match tokio_tungstenite::connect_async(req).await {
-            Ok((mut ws, _)) => {
+        match crate::ws::connect(req).await {
+            Ok(mut ws) => {
                 backoff = Duration::from_secs(1);
                 let online = || RemoteHostStatus::Online {
                     devices: devices.load(Ordering::Relaxed),
@@ -276,8 +276,8 @@ async fn accept(
         Ok(r) => r,
         Err(e) => return tracing::warn!(error = %e, "remote accept"),
     };
-    let ws = match tokio_tungstenite::connect_async(req).await {
-        Ok((ws, _)) => ws,
+    let ws = match crate::ws::connect(req).await {
+        Ok(ws) => ws,
         Err(e) => return tracing::debug!(error = %e, "remote accept refused"),
     };
     devices.fetch_add(1, Ordering::Relaxed);
@@ -327,8 +327,8 @@ impl Connector for RelayDialConnector {
             encode_query(&self.node_id)
         );
         let req = request(&url, &self.token).map_err(SyncError::Transport)?;
-        let ws = match tokio_tungstenite::connect_async(req).await {
-            Ok((ws, _)) => ws,
+        let ws = match crate::ws::connect(req).await {
+            Ok(ws) => ws,
             Err(e) => {
                 return Err(match refusal(&e) {
                     Refusal::Unauthorized => SyncError::Unauthorized("session".into()),

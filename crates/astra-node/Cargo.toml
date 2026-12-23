@@ -25,12 +25,15 @@ futures.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
 tokio-tungstenite.workspace = true
+rustls.workspace = true
 snow.workspace = true
 sha2.workspace = true
 hex.workspace = true
 getrandom.workspace = true
 
 [dev-dependencies]
+# Builds rustls with a second crypto provider, as the desktop app's updater does (tests/tls.rs).
+rustls = { workspace = true, features = ["ring"] }
 tempfile.workspace = true
 astra-runtime.workspace = true
 wiremock.workspace = true

@@ -346,6 +346,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.3",
  "hex",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
