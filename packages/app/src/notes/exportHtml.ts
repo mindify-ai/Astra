@@ -140,6 +140,8 @@ mark{background:color-mix(in srgb,Mark 55%,transparent);color:inherit}
 blockquote{margin:1em 0;padding-left:1em;border-left:3px solid color-mix(in srgb,CanvasText 30%,transparent)}
 hr{border:0;border-top:1px solid color-mix(in srgb,CanvasText 25%,transparent);margin:2em 0}
 ul,ol{padding-left:1.6em}li>p{margin:.2em 0}
+ul,ul ul ul ul{list-style:disc}ul ul,ul ul ul ul ul{list-style:circle}ul ul ul,ul ul ul ul ul ul{list-style:square}
+ol,ol ol ol ol{list-style:decimal}ol ol,ol ol ol ol ol{list-style:lower-alpha}ol ol ol,ol ol ol ol ol ol{list-style:lower-roman}
 ul.tasks{list-style:none;padding-left:.2em}ul.tasks>li{display:flex;gap:.6em;align-items:baseline}ul.tasks>li>div{flex:1;min-width:0}
 table{border-collapse:collapse;width:100%;margin:1em 0}
 td,th{border:1px solid color-mix(in srgb,CanvasText 25%,transparent);padding:.35em .7em;vertical-align:top;text-align:left}

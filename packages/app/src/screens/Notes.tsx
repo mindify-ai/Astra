@@ -512,7 +512,8 @@ export function NotePage({ noteId }: { noteId: string }) {
         <div
           className={cx(
             'flex min-w-0 grow flex-col',
-            mobile ? 'px-4 pt-5' : 'mx-auto w-full max-w-[860px] px-10 pt-12',
+            // The block handles sit in the left margin (pl-12 below), so both sides come to 64px.
+            mobile ? 'px-4 pt-5' : 'mx-auto w-full max-w-[1080px] pt-12 pr-16 pl-4',
           )}
         >
           <div className={cx('flex flex-col gap-2 pb-4', mobile ? '' : 'pl-12')}>
@@ -543,7 +544,12 @@ export function NotePage({ noteId }: { noteId: string }) {
           <Suspense
             fallback={
               // The words are on screen while the editor loads.
-              <div className={cx('flex flex-col gap-2 text-body text-ink-muted', mobile ? '' : 'pl-12')}>
+              <div
+                className={cx(
+                  'flex flex-col gap-2 pt-[3px] text-body leading-6 text-ink-muted',
+                  mobile ? '' : 'pl-12',
+                )}
+              >
                 {nodes.slice(0, 12).map((n, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a static preview
                   <p key={i} className="m-0">

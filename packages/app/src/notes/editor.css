@@ -6,38 +6,51 @@
   outline: none;
   box-shadow: none;
   font-size: 16px;
-  line-height: 26px;
+  line-height: 24px;
   color: var(--ink);
   overflow-wrap: anywhere;
   padding-bottom: 30vh;
 }
+
+/* One rhythm for the page: a line of text starts 32px after the one before it (24 + 3 + 3 + 2), whether it is a
+   paragraph, a list item or a to-do. Boxes (callouts, code, tables, embeds, pictures) keep 8px around them. */
+.note-page .tiptap :where(p, h1, h2, h3, ul, ol, blockquote, pre) {
+  margin: 0;
+}
 .note-page .tiptap > * {
   margin: 2px 0;
-  padding: 3px 2px;
+  padding: 3px 0;
 }
-.note-page .tiptap p {
-  margin: 0;
+.note-page .tiptap li + li,
+.note-page .tiptap li > :not(label) + *,
+.note-page .tiptap li > div > * + *,
+.note-page .tiptap :is(blockquote, aside, td, th, [data-type="detailsContent"]) > * + *,
+.note-page .tiptap .note-details [data-type="detailsContent"] {
+  margin-top: 8px;
 }
-.note-page .tiptap h1,
-.note-page .tiptap h2,
-.note-page .tiptap h3 {
+.note-page .tiptap > :is(aside, pre, img, .tableWrapper, .node-embed, [data-resize-container]) {
+  margin: 8px 0;
+}
+.note-page .tiptap > :is(.tableWrapper, .node-embed) {
+  padding: 0;
+}
+.note-page .tiptap :is(h1, h2, h3) {
   font-weight: 600;
-  margin: 0;
 }
 .note-page .tiptap > h1 {
   font-size: 28px;
   line-height: 36px;
-  margin-top: 28px;
+  margin: 32px 0 4px;
 }
 .note-page .tiptap > h2 {
   font-size: 22px;
   line-height: 30px;
-  margin-top: 22px;
+  margin: 24px 0 4px;
 }
 .note-page .tiptap > h3 {
   font-size: 18px;
   line-height: 26px;
-  margin-top: 14px;
+  margin: 16px 0 2px;
 }
 .note-page .tiptap > :first-child {
   margin-top: 0;
@@ -77,8 +90,6 @@
   font-size: inherit;
 }
 .note-page .tiptap blockquote {
-  margin-left: 0;
-  margin-right: 0;
   padding-left: 16px;
   border-left: 2px solid var(--line-strong);
 }
@@ -86,7 +97,7 @@
   border: 0;
   height: 1px;
   padding: 0;
-  margin: 14px 0;
+  margin: 12px 0;
   background: var(--line-strong);
 }
 .note-page .tiptap hr.ProseMirror-selectednode {
@@ -94,17 +105,52 @@
 }
 .note-page .tiptap ul,
 .note-page .tiptap ol {
-  padding-left: 26px;
-  margin-top: 0;
-  margin-bottom: 0;
+  padding-left: 24px;
 }
-.note-page .tiptap li > ul,
-.note-page .tiptap li > ol {
-  margin: 0;
+/* Markers change shape with depth, then start over: disc, circle, square; 1, a, i. */
+.note-page .tiptap ul {
+  list-style: disc;
+}
+.note-page .tiptap ul ul {
+  list-style: circle;
+}
+.note-page .tiptap ul ul ul {
+  list-style: square;
+}
+.note-page .tiptap ul ul ul ul {
+  list-style: disc;
+}
+.note-page .tiptap ul ul ul ul ul {
+  list-style: circle;
+}
+.note-page .tiptap ul ul ul ul ul ul {
+  list-style: square;
+}
+.note-page .tiptap ol {
+  list-style: decimal;
+}
+.note-page .tiptap ol ol {
+  list-style: lower-alpha;
+}
+.note-page .tiptap ol ol ol {
+  list-style: lower-roman;
+}
+.note-page .tiptap ol ol ol ol {
+  list-style: decimal;
+}
+.note-page .tiptap ol ol ol ol ol {
+  list-style: lower-alpha;
+}
+.note-page .tiptap ol ol ol ol ol ol {
+  list-style: lower-roman;
+}
+.note-page .tiptap ul > li::marker {
+  font-size: 1.25em;
+  line-height: 1;
 }
 .note-page .tiptap ul[data-type="taskList"] {
   list-style: none;
-  padding-left: 2px;
+  padding-left: 0;
 }
 .note-page .tiptap ul[data-type="taskList"] > li {
   display: flex;
@@ -115,7 +161,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  height: 26px;
+  height: 24px;
   user-select: none;
 }
 .note-page .tiptap ul[data-type="taskList"] > li > label input {
@@ -135,8 +181,7 @@
 
 /* Callouts: a hairline box with an edge in the tone's colour, and the tone's word above. */
 .note-page .tiptap aside[data-callout] {
-  margin: 6px 0;
-  padding: 10px 14px 10px 14px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   border-left: 2px solid var(--signal);
   background: var(--surface-raised);
@@ -180,7 +225,7 @@
 .note-page .tiptap .note-details > button {
   flex: none;
   width: 22px;
-  height: 26px;
+  height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -253,7 +298,6 @@
 /* Tables. */
 .note-page .tiptap .tableWrapper {
   overflow-x: auto;
-  margin: 6px 0;
 }
 .note-page .tiptap table {
   border-collapse: collapse;
@@ -333,8 +377,6 @@
 
 /* Embeds: a hairline frame with a bar that names what is inside. */
 .note-page .tiptap .note-embed {
-  margin: 6px 0;
-  padding: 0;
   border: 1px solid var(--line);
   background: var(--surface-raised);
   font-size: 14px;
