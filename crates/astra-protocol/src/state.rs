@@ -59,6 +59,14 @@ pub struct State {
     pub skills: BTreeMap<String, Skill>,
     #[serde(serialize_with = "ser_tagged", default)]
     pub mcp_servers: BTreeMap<String, McpServer>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub notes: BTreeMap<String, Note>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub note_blocks: BTreeMap<String, NoteBlock>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub note_shares: BTreeMap<String, NoteShare>,
+    #[serde(serialize_with = "ser_tagged", default)]
+    pub note_comments: BTreeMap<String, NoteComment>,
     #[serde(default)]
     pub presence: Vec<Presence>,
 }
@@ -130,6 +138,22 @@ macro_rules! dispatch {
                 let $map = &$self.mcp_servers;
                 $body
             }
+            EntityKind::Note => {
+                let $map = &$self.notes;
+                $body
+            }
+            EntityKind::NoteBlock => {
+                let $map = &$self.note_blocks;
+                $body
+            }
+            EntityKind::NoteShare => {
+                let $map = &$self.note_shares;
+                $body
+            }
+            EntityKind::NoteComment => {
+                let $map = &$self.note_comments;
+                $body
+            }
         }
     };
 }
@@ -199,6 +223,22 @@ macro_rules! dispatch_mut {
             }
             EntityKind::McpServer => {
                 let $map = &mut $self.mcp_servers;
+                $body
+            }
+            EntityKind::Note => {
+                let $map = &mut $self.notes;
+                $body
+            }
+            EntityKind::NoteBlock => {
+                let $map = &mut $self.note_blocks;
+                $body
+            }
+            EntityKind::NoteShare => {
+                let $map = &mut $self.note_shares;
+                $body
+            }
+            EntityKind::NoteComment => {
+                let $map = &mut $self.note_comments;
                 $body
             }
         }
@@ -275,6 +315,18 @@ impl State {
             }
             Entity::McpServer(e) => {
                 self.mcp_servers.insert(e.id.clone(), e);
+            }
+            Entity::Note(e) => {
+                self.notes.insert(e.id.clone(), e);
+            }
+            Entity::NoteBlock(e) => {
+                self.note_blocks.insert(e.id.clone(), e);
+            }
+            Entity::NoteShare(e) => {
+                self.note_shares.insert(e.id.clone(), e);
+            }
+            Entity::NoteComment(e) => {
+                self.note_comments.insert(e.id.clone(), e);
             }
         }
     }

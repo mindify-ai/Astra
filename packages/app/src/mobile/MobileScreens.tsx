@@ -912,6 +912,18 @@ export function MobileAgents() {
         <p className="m-0 text-ink-muted">Add and edit skills and MCP servers in the desktop or web app.</p>
       ) : null}
       <div className="border-t border-line">
+        {ui.tools.notes
+          ? render({
+              to: '/notes',
+              className: rowLink,
+              children: (
+                <>
+                  <span>Notes</span>
+                  <Spec>IDEAS · PLANS · SPECS, ACROSS EVERY REPOSITORY</Spec>
+                </>
+              ),
+            })
+          : null}
         {ui.tools.robotics
           ? render({
               to: '/robotics',

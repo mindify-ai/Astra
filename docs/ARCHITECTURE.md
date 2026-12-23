@@ -300,6 +300,14 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 - **Skills.** Instructions the workspace gives every agent ("how we write commits"), managed on the Agents screen
   and synced as `skill` entities. A skill is text, so it goes where every adapter can take it: the runner adds the
   enabled ones to each brief, within a size budget (`crates/astra-runtime/src/skills.rs`).
+- **Notes.** Pages of blocks that belong to the workspace, not to a repository (`packages/app/src/notes`,
+  `packages/client/src/notes.ts`). A `note` and one `noteBlock` per top-level block sync like any entity, so a
+  page is written offline and merges block by block; the editor writes only the blocks that changed, and takes a
+  teammate's change to a block it did not touch. Stored blocks are read through one whitelist (`doc.ts`), which
+  the editor, the previews and the Markdown/HTML/PDF exports share; nothing in a note is fetched or run on
+  reading it. A note is shared outside the workspace with a `noteShare`; guests never join the sync socket:
+  the relay serves them that one note and checks each of their ops against their role
+  (`crates/astra-server/src/notes.rs`, `SharedNoteClient` in `packages/client/src/noteSharing.ts`).
 - **MCP servers.** Tools the workspace offers its agents over the Model Context Protocol, managed on the Agents
   screen and synced as `mcpServer` entities: a command the agent starts, or a URL. The runner hands the enabled
   ones to ACP sessions in `session/new`, after Astra's own thermal server (`crates/astra-runtime/src/mcp.rs`);
@@ -358,6 +366,15 @@ turns it into a runner node, with no change to the protocol: a rented machine is
     `serve_mcp_if_asked()` first in `main`; `astrad` and the desktop app do.
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
+- **Computer use** ([COMPUTER-USE.md](COMPUTER-USE.md)).
+  - A runner node can be linked to one desktop that runs an NVIDIA NOCA computer controller. Astra Agent and Astra
+    local then have a `computer` tool (`crates/astra-llm/src/computer.rs`): screenshots, mouse and keyboard, sent
+    straight from the node to the controller over HTTPS.
+  - The link (address, CA, token, and whether _auto_ agents may act unasked) is the node's own setting
+    (`crates/astra-runtime/src/computer.rs`), never an entity. Without one the tool is not offered.
+  - Each action is bound to the screenshot it was chosen from and answers with the screen afterwards. It is the
+    one tool that reaches outside the worktree, so a person approves the first look and every action unless the
+    node says otherwise.
 
 ## File previews (CAD, EDA and genomics)
 

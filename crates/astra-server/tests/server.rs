@@ -4198,3 +4198,400 @@ async fn astra_agents_model_and_compaction_are_decided_on_the_relays_key() {
         400
     );
 }
+
+async fn get_json(s: &Server, path: &str, token: Option<&str>) -> (u16, Value) {
+    let mut req = reqwest::Client::new().get(format!("{}{path}", s.http));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req.send().await.expect("send");
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+fn note_op(n: u32, actor: &str, body: Value) -> Value {
+    json!({"id": format!("01J000000000000000000NOTE{n:02}"), "hlc": format!("{:016}:000000:n-guest", 1_732_180_000_000u64 + u64::from(n)), "actor": actor, "body": body})
+}
+
+/// A note shared outside its workspace: a public link is read by anyone and written only by people who sign
+/// in, within the link's role; an invite link needs an account and records who opened it; nothing but the
+/// shared note can be reached or changed; turning the link off ends it.
+#[tokio::test]
+async fn notes_are_shared_by_link_with_roles_the_relay_enforces() {
+    let s = start(dev_config()).await;
+    let alice = github_session(&s, "alice", "Alice").await;
+    let bob = github_session(&s, "bob", "Bob").await;
+    let carol = github_session(&s, "carol", "Carol").await;
+    let bob_token = bob["token"].as_str().expect("token").to_string();
+    let carol_token = carol["token"].as_str().expect("token").to_string();
+    let alice_token = alice["token"].as_str().expect("token").to_string();
+    let ws = "ws-gh-alice";
+
+    // What Alice's client would sync: two notes, and a public view link and an invite comment link to one.
+    let member = |n: u32, body: Value| -> Op {
+        serde_json::from_value(note_op(n, "p-gh-alice", body)).expect("op")
+    };
+    let put = |entity: Value| json!({"type": "put", "entity": entity});
+    let share = |id: &str, role: &str, scope: &str| {
+        put(
+            json!({"kind":"noteShare","id":id,"noteId":"nt-1","role":role,"scope":scope,"personId":null,
+            "personName":null,"createdBy":"p-gh-alice","createdAt":"2026-11-21T09:00:00Z"}),
+        )
+    };
+    let seeded = vec![
+        member(
+            1,
+            put(
+                json!({"kind":"note","id":"nt-1","title":"Plan","ownerId":"p-gh-alice","createdAt":"2026-11-21T09:00:00Z","updatedAt":"2026-11-21T09:00:00Z"}),
+            ),
+        ),
+        member(
+            2,
+            put(
+                json!({"kind":"noteBlock","id":"nb-2","noteId":"nt-1","pos":"k","body":"{\"type\":\"paragraph\"}"}),
+            ),
+        ),
+        member(
+            3,
+            put(
+                json!({"kind":"noteBlock","id":"nb-1","noteId":"nt-1","pos":"V","body":"{\"type\":\"heading\"}"}),
+            ),
+        ),
+        member(
+            4,
+            put(
+                json!({"kind":"note","id":"nt-secret","title":"Private","ownerId":"p-gh-alice","createdAt":"2026-11-21T09:00:00Z","updatedAt":"2026-11-21T09:00:00Z"}),
+            ),
+        ),
+        member(
+            5,
+            put(
+                json!({"kind":"noteBlock","id":"nb-secret","noteId":"nt-secret","pos":"V","body":"{\"type\":\"paragraph\"}"}),
+            ),
+        ),
+        member(6, share("ns-public", "view", "public")),
+        member(7, share("ns-invite", "comment", "invite")),
+    ];
+    s.state
+        .hub
+        .append_server_ops(ws, &seeded)
+        .await
+        .expect("seed");
+    let public = "ns-public~nt-1~ws-gh-alice";
+    let invite = "ns-invite~nt-1~ws-gh-alice";
+    let read = |code: &str| format!("/v1/shared/note?code={code}");
+
+    // Anyone reads the public link: the note and its blocks in order, no comments, nothing of the other note.
+    let (status, v) = get_json(&s, &read(public), None).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["role"], "view");
+    assert_eq!(v["me"], Value::Null);
+    assert_eq!(v["note"]["title"], "Plan");
+    let ids: Vec<&str> = v["blocks"]
+        .as_array()
+        .expect("blocks")
+        .iter()
+        .filter_map(|b| b["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["nb-1", "nb-2"]);
+    assert!(!v.to_string().contains("secret"), "{v}");
+    assert!(
+        !v.to_string().contains("ns-invite"),
+        "shares are not shown to guests"
+    );
+    // Asking again with the cursor says nothing changed and sends no note.
+    let cursor = v["cursor"].as_u64().expect("cursor");
+    let (_, again) = get_json(&s, &format!("{}&after={cursor}", read(public)), None).await;
+    assert_eq!(again["unchanged"], true);
+    assert_eq!(again["note"], Value::Null);
+
+    // Wrong secrets, the wrong note for a secret, and another workspace all look the same: not there.
+    for code in [
+        "ns-nope~nt-1~ws-gh-alice",
+        "ns-public~nt-secret~ws-gh-alice",
+        "ns-public~nt-1~ws-gh-bob",
+        "junk",
+    ] {
+        let (status, v) = get_json(&s, &read(code), None).await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (404, Some("notFound")),
+            "{code}"
+        );
+    }
+
+    // A view link lets no one write, signed in or not.
+    let comment = |n: u32, id: &str, author: &str| {
+        note_op(
+            n,
+            author,
+            put(
+                json!({"kind":"noteComment","id":id,"noteId":"nt-1","blockId":"nb-1","authorId":author,
+            "authorName":"Bob","body":"Looks right","createdAt":"2026-11-21T10:00:00Z","resolved":false}),
+            ),
+        )
+    };
+    let write = |code: &str, ops: Vec<Value>| json!({"code": code, "ops": ops});
+    let (status, _) = post(
+        &s,
+        "/v1/shared/note/ops",
+        None,
+        write(public, vec![comment(10, "nc-1", "p-gh-bob")]),
+    )
+    .await;
+    assert_eq!(status, 401);
+    let (status, v) = post(
+        &s,
+        "/v1/shared/note/ops",
+        Some(&bob_token),
+        write(public, vec![comment(10, "nc-1", "p-gh-bob")]),
+    )
+    .await;
+    assert_eq!((status, v["error"].as_str()), (403, Some("forbidden")));
+
+    // The invite link needs an account, and records who opened it.
+    let (status, v) = get_json(&s, &read(invite), None).await;
+    assert_eq!((status, v["error"].as_str()), (401, Some("signInRequired")));
+    let (status, v) = get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["role"], "comment");
+    assert_eq!(v["me"]["id"], "p-gh-bob");
+    let log = s.state.hub.log().since(ws, 0, 100).await.expect("log");
+    let recorded: Vec<&Op> = log.iter().map(|(_, op)| op).filter(|op| matches!(&op.body, OpBody::Put { entity: Entity::NoteShare(sh) } if sh.person_id.as_deref() == Some("p-gh-bob"))).collect();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].actor, "server");
+    get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!(
+        s.state.hub.log().head(ws).await.expect("head"),
+        log.len() as u64,
+        "recorded once"
+    );
+    // Opening a note does not make Bob a member of the workspace.
+    assert!(hello_refused(&s, ws, &bob_token).await);
+
+    // A commenter comments as themselves, and the comment joins the workspace's log under their name.
+    let (status, v) = post(
+        &s,
+        "/v1/shared/note/ops",
+        Some(&bob_token),
+        write(invite, vec![comment(11, "nc-1", "p-gh-bob")]),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!(v["comments"][0]["body"], "Looks right");
+    let (_, op) = s
+        .state
+        .hub
+        .log()
+        .since(ws, 0, 100)
+        .await
+        .expect("log")
+        .pop()
+        .expect("last");
+    assert_eq!(op.actor, "p-gh-bob");
+    assert_eq!(
+        op.hlc.node, "server",
+        "stamped by the relay, not by the guest's clock"
+    );
+    // A viewer of the public link still sees no comments.
+    let (_, v) = get_json(&s, &read(public), None).await;
+    assert_eq!(v["comments"], json!([]));
+
+    // What a commenter may not do: speak for someone else, edit the note, reach another note, re-role themselves.
+    let patch = |n: u32, kind: &str, id: &str, fields: Value| {
+        note_op(
+            n,
+            "p-gh-bob",
+            json!({"type":"patch","entityKind":kind,"id":id,"fields":fields}),
+        )
+    };
+    let refused = vec![
+        comment(12, "nc-2", "p-gh-alice"),
+        patch(13, "noteBlock", "nb-1", json!({"body": "{}"})),
+        patch(14, "note", "nt-1", json!({"title": "Mine"})),
+        note_op(
+            15,
+            "p-gh-bob",
+            json!({"type":"delete","entityKind":"noteBlock","id":"nb-1"}),
+        ),
+        patch(16, "noteShare", "ns-nt-1-p-gh-bob", json!({"role": "edit"})),
+        note_op(
+            17,
+            "p-gh-bob",
+            put(
+                json!({"kind":"noteShare","id":"ns-x","noteId":"nt-1","role":"edit","scope":"public","personId":null,"personName":null,"createdBy":"p-gh-bob","createdAt":"2026-11-21T09:00:00Z"}),
+            ),
+        ),
+        note_op(
+            18,
+            "p-gh-bob",
+            put(json!({"kind":"person","id":"p-gh-bob","name":"Bob","initials":"B"})),
+        ),
+    ];
+    let head = s.state.hub.log().head(ws).await.expect("head");
+    for op in refused {
+        let (status, v) = post(
+            &s,
+            "/v1/shared/note/ops",
+            Some(&bob_token),
+            write(invite, vec![op.clone()]),
+        )
+        .await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (403, Some("forbidden")),
+            "{op}"
+        );
+    }
+    // One bad op refuses the whole request.
+    let (status, _) = post(
+        &s,
+        "/v1/shared/note/ops",
+        Some(&bob_token),
+        write(
+            invite,
+            vec![
+                comment(19, "nc-3", "p-gh-bob"),
+                patch(20, "note", "nt-1", json!({"title": "Mine"})),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert_eq!(
+        s.state.hub.log().head(ws).await.expect("head"),
+        head,
+        "nothing refused was written"
+    );
+
+    // Alice makes Bob an editor: he edits this note's blocks and title, and still nothing else.
+    let promote: Op = serde_json::from_value(note_op(30, "p-gh-alice", json!({"type":"patch","entityKind":"noteShare","id":"ns-nt-1-p-gh-bob","fields":{"role":"edit"}}))).expect("op");
+    let promote = Op {
+        hlc: s.state.clock.lock().expect("clock").tick(),
+        ..promote
+    };
+    s.state
+        .hub
+        .append_server_ops(ws, &[promote])
+        .await
+        .expect("promote");
+    let edits = vec![
+        note_op(
+            31,
+            "p-gh-bob",
+            put(
+                json!({"kind":"noteBlock","id":"nb-3","noteId":"nt-1","pos":"s","body":"{\"type\":\"paragraph\"}"}),
+            ),
+        ),
+        patch(
+            32,
+            "noteBlock",
+            "nb-3",
+            json!({"body": "{\"type\":\"blockquote\"}"}),
+        ),
+        patch(
+            33,
+            "note",
+            "nt-1",
+            json!({"title": "Plan, with Bob", "updatedAt": "2026-11-21T11:00:00Z"}),
+        ),
+        note_op(
+            34,
+            "p-gh-bob",
+            json!({"type":"delete","entityKind":"noteBlock","id":"nb-2"}),
+        ),
+    ];
+    let (status, v) = post(
+        &s,
+        "/v1/shared/note/ops",
+        Some(&bob_token),
+        write(invite, edits),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!(v["role"], "edit");
+    assert_eq!(v["note"]["title"], "Plan, with Bob");
+    let blocks = v["blocks"].as_array().expect("blocks");
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[1]["body"], "{\"type\":\"blockquote\"}");
+    for op in [
+        patch(40, "noteBlock", "nb-secret", json!({"body": "{}"})),
+        note_op(
+            41,
+            "p-gh-bob",
+            json!({"type":"delete","entityKind":"noteBlock","id":"nb-secret"}),
+        ),
+        note_op(
+            42,
+            "p-gh-bob",
+            put(json!({"kind":"noteBlock","id":"nb-secret","noteId":"nt-1","pos":"a","body":"{}"})),
+        ),
+        note_op(
+            43,
+            "p-gh-bob",
+            put(json!({"kind":"noteBlock","id":"nb-9","noteId":"nt-secret","pos":"a","body":"{}"})),
+        ),
+        patch(44, "note", "nt-secret", json!({"title": "Got you"})),
+        patch(45, "note", "nt-1", json!({"ownerId": "p-gh-bob"})),
+        note_op(
+            46,
+            "p-gh-bob",
+            json!({"type":"delete","entityKind":"note","id":"nt-1"}),
+        ),
+    ] {
+        let (status, _) = post(
+            &s,
+            "/v1/shared/note/ops",
+            Some(&bob_token),
+            write(invite, vec![op.clone()]),
+        )
+        .await;
+        assert_eq!(status, 403, "{op}");
+    }
+
+    // A member of the workspace who opens a link edits, whatever the link says.
+    let (_, v) = get_json(&s, &read(public), Some(&alice_token)).await;
+    assert_eq!(v["role"], "edit");
+
+    // Alice turns the invite link off: Carol can't use it, Bob keeps the access recorded for him; she removes
+    // Bob, and he is out too.
+    let delete = |n: u32, id: &str| -> Op {
+        let op: Op = serde_json::from_value(note_op(
+            n,
+            "p-gh-alice",
+            json!({"type":"delete","entityKind":"noteShare","id":id}),
+        ))
+        .expect("op");
+        Op {
+            hlc: s.state.clock.lock().expect("clock").tick(),
+            ..op
+        }
+    };
+    s.state
+        .hub
+        .append_server_ops(ws, &[delete(50, "ns-invite")])
+        .await
+        .expect("off");
+    let (status, _) = get_json(&s, &read(invite), Some(&carol_token)).await;
+    assert_eq!(status, 404);
+    let (status, v) = get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!((status, v["role"].as_str()), (200, Some("edit")));
+    s.state
+        .hub
+        .append_server_ops(ws, &[delete(51, "ns-nt-1-p-gh-bob")])
+        .await
+        .expect("remove");
+    let (status, _) = get_json(&s, &read(invite), Some(&bob_token)).await;
+    assert_eq!(status, 404);
+    let (status, _) = post(
+        &s,
+        "/v1/shared/note/ops",
+        Some(&bob_token),
+        write(invite, vec![comment(60, "nc-9", "p-gh-bob")]),
+    )
+    .await;
+    assert_eq!(status, 404);
+    s.shutdown.send(true).ok();
+}

@@ -9,6 +9,15 @@ import {
 } from './decision'
 import { ulid } from './hlc'
 import { DEFAULT_NODE, defaultRunner, nodeForAgent } from './nodes'
+import { guestOf, newShareId, noteComments, noteLink, roleAllows } from './noteSharing'
+import {
+  type BlockDraft,
+  MAX_NOTE_BLOCK_CHARS,
+  noteBlocks,
+  noteTitle,
+  planNoteWrites,
+  posSpread,
+} from './notes'
 import type { PresetSkill } from './skillCatalog'
 import { parseMissionSpec } from './spec'
 import type { AstraClient, CommandOutcome } from './store'
@@ -25,6 +34,10 @@ import type {
   MissionAgent,
   MissionMode,
   MissionSpec,
+  Note,
+  NoteComment,
+  NoteRole,
+  NoteShare,
   Op,
   OpBody,
   Repository,
@@ -754,4 +767,247 @@ export async function resolveConflicts(
     mode: 'split',
     agents: [{ agentId: agent.id, role: 'builder', enabled: true }],
   })
+}
+
+// ── Notes ──
+
+/** Thrown by the actions that write notes when the signed-in person is not an Astra Member. */
+export class NotesLockedError extends Error {
+  constructor() {
+    super('Notes are part of Astra Member. Your notes stay readable, and you can export them.')
+    this.name = 'NotesLockedError'
+  }
+}
+
+/** True when the signed-in person may write notes: every Astra Member plan, the free trial included. */
+export const mayWriteNotes = (state: State): boolean => isMember(state)
+
+const noteWriter = (client: AstraClient): State => {
+  const state = client.getState()
+  if (guestOf(client) || !mayWriteNotes(state)) throw new NotesLockedError()
+  return state
+}
+
+/** True when this client may do what `needed` allows on the note: a member who may write notes, or a guest the note is shared with in that role. */
+export function mayOnNote(client: AstraClient, noteId: Id, needed: NoteRole): boolean {
+  const guest = guestOf(client)
+  if (guest)
+    return (
+      guest.noteId === noteId && guest.status === 'open' && guest.signedIn && roleAllows(guest.role, needed)
+    )
+  return mayWriteNotes(client.getState())
+}
+
+const noteEditor = (client: AstraClient, noteId: Id, needed: NoteRole = 'edit'): State => {
+  if (!mayOnNote(client, noteId, needed)) throw new NotesLockedError()
+  return client.getState()
+}
+
+const blockId = (): Id => `nb-${ulid().toLowerCase()}`
+
+/** A new block id, for a block made in the editor. */
+export const newNoteBlockId = blockId
+
+/** Makes a note, with `bodies` as its first blocks if given. Returns its id. */
+export async function createNote(
+  client: AstraClient,
+  draft: { title?: string; bodies?: readonly string[] } = {},
+): Promise<Id> {
+  const state = noteWriter(client)
+  const id = `nt-${ulid().toLowerCase()}`
+  const now = new Date().toISOString()
+  const note: Note = {
+    kind: 'note',
+    id,
+    title: draft.title?.trim() ?? '',
+    ownerId: state.me,
+    createdAt: now,
+    updatedAt: now,
+  }
+  const bodies = (draft.bodies ?? []).filter((b) => b.length <= MAX_NOTE_BLOCK_CHARS)
+  const keys = posSpread(null, null, bodies.length)
+  await client.submit([
+    { type: 'put', entity: note },
+    ...bodies.map(
+      (body, i): OpBody => ({
+        type: 'put',
+        entity: { kind: 'noteBlock', id: blockId(), noteId: id, pos: keys[i] as string, body },
+      }),
+    ),
+  ])
+  return id
+}
+
+export async function renameNote(client: AstraClient, noteId: Id, title: string): Promise<void> {
+  const state = noteEditor(client, noteId)
+  const next = title.trim()
+  if (!state.notes[noteId] || state.notes[noteId].title === next) return
+  await client.submit([
+    {
+      type: 'patch',
+      entityKind: 'note',
+      id: noteId,
+      fields: { title: next, updatedAt: new Date().toISOString() },
+    },
+  ])
+}
+
+/**
+ * Stores an edited page: only the blocks that changed, moved, appeared or went are written (`planNoteWrites`).
+ * A block too large to store (a picture past the limit) is left as it was; its ids come back in `skipped`.
+ */
+export async function saveNoteBlocks(
+  client: AstraClient,
+  noteId: Id,
+  drafts: readonly BlockDraft[],
+): Promise<{ written: number; skipped: Id[] }> {
+  const state = noteEditor(client, noteId)
+  if (!state.notes[noteId]) return { written: 0, skipped: [] }
+  const current = noteBlocks(state, noteId)
+  const known = new Map(current.map((b) => [b.id, b]))
+  const skipped: Id[] = []
+  const page: BlockDraft[] = []
+  for (const d of drafts) {
+    if (d.body.length <= MAX_NOTE_BLOCK_CHARS) page.push(d)
+    else {
+      skipped.push(d.id)
+      // Keep what is stored, in its place; a new block that is too large is not stored at all.
+      const was = known.get(d.id)
+      if (was) page.push({ id: d.id, body: was.body })
+    }
+  }
+  const ops = planNoteWrites(noteId, current, page)
+  if (ops.length === 0) return { written: 0, skipped }
+  await client.submit([
+    ...ops,
+    { type: 'patch', entityKind: 'note', id: noteId, fields: { updatedAt: new Date().toISOString() } },
+  ])
+  return { written: ops.length, skipped }
+}
+
+/** A copy of a note and its blocks, named "<title> (copy)". Returns the copy's id. */
+export async function duplicateNote(client: AstraClient, noteId: Id): Promise<Id | null> {
+  const state = noteWriter(client)
+  const note = state.notes[noteId]
+  if (!note) return null
+  return createNote(client, {
+    title: `${noteTitle(note)} (copy)`,
+    bodies: noteBlocks(state, noteId).map((b) => b.body),
+  })
+}
+
+/** Deletes a note and its blocks. */
+export async function deleteNote(client: AstraClient, noteId: Id): Promise<void> {
+  const state = noteWriter(client)
+  if (!state.notes[noteId]) return
+  await client.submit([
+    ...noteBlocks(state, noteId).map((b): OpBody => ({ type: 'delete', entityKind: 'noteBlock', id: b.id })),
+    // Its links stop working and the people it was shared with lose it.
+    ...Object.values(state.noteShares)
+      .filter((s) => s.noteId === noteId)
+      .map((s): OpBody => ({ type: 'delete', entityKind: 'noteShare', id: s.id })),
+    ...noteComments(state, noteId).map(
+      (c): OpBody => ({ type: 'delete', entityKind: 'noteComment', id: c.id }),
+    ),
+    { type: 'delete', entityKind: 'note', id: noteId },
+  ])
+}
+
+/**
+ * Turns a note's link on, changes it, or (with null) turns it off. `public`: anyone with the link; `invite`:
+ * anyone who signs in with it, each recorded by name. Returns the link's share, or null when it is off.
+ */
+export async function setNoteLink(
+  client: AstraClient,
+  noteId: Id,
+  link: { scope: 'public' | 'invite'; role: NoteRole } | null,
+): Promise<NoteShare | null> {
+  const state = noteWriter(client)
+  if (!state.notes[noteId]) return null
+  const now = noteLink(state, noteId)
+  if (!link) {
+    // Every link, should two devices have made one each.
+    const links = Object.values(state.noteShares).filter((s) => s.noteId === noteId && s.scope !== 'person')
+    if (links.length)
+      await client.submit(links.map((s) => ({ type: 'delete', entityKind: 'noteShare', id: s.id })))
+    return null
+  }
+  if (now) {
+    if (now.scope !== link.scope || now.role !== link.role)
+      await client.submit([{ type: 'patch', entityKind: 'noteShare', id: now.id, fields: { ...link } }])
+    return { ...now, ...link }
+  }
+  const share: NoteShare = {
+    kind: 'noteShare',
+    id: newShareId(),
+    noteId,
+    role: link.role,
+    scope: link.scope,
+    personId: null,
+    personName: null,
+    createdBy: state.me,
+    createdAt: new Date().toISOString(),
+  }
+  await client.submit([{ type: 'put', entity: share }])
+  return share
+}
+
+/** Changes what one person the note is shared with may do. */
+export async function setNoteShareRole(client: AstraClient, shareId: Id, role: NoteRole): Promise<void> {
+  const state = noteWriter(client)
+  const share = state.noteShares[shareId]
+  if (!share || share.role === role) return
+  await client.submit([{ type: 'patch', entityKind: 'noteShare', id: shareId, fields: { role } }])
+}
+
+/** Takes one person's access away. While the note's invite link is on, they can open it again. */
+export async function removeNoteShare(client: AstraClient, shareId: Id): Promise<void> {
+  const state = noteWriter(client)
+  if (!state.noteShares[shareId]) return
+  await client.submit([{ type: 'delete', entityKind: 'noteShare', id: shareId }])
+}
+
+/** Comments on a note, or on one of its blocks. Returns the comment's id, or null when there was nothing to say. */
+export async function addNoteComment(
+  client: AstraClient,
+  noteId: Id,
+  body: string,
+  blockId: Id | null = null,
+): Promise<Id | null> {
+  const state = noteEditor(client, noteId, 'comment')
+  const text = body.trim()
+  if (!text || !state.notes[noteId]) return null
+  const comment: NoteComment = {
+    kind: 'noteComment',
+    id: `nc-${ulid().toLowerCase()}`,
+    noteId,
+    blockId,
+    authorId: state.me,
+    authorName: state.people[state.me]?.name ?? 'Guest',
+    body: text.slice(0, 10_000),
+    createdAt: new Date().toISOString(),
+    resolved: false,
+  }
+  await client.submit([{ type: 'put', entity: comment }])
+  return comment.id
+}
+
+/** True when this client may settle or remove the comment: its author, or anyone who may edit the note. */
+export function mayManageComment(client: AstraClient, comment: NoteComment): boolean {
+  if (mayOnNote(client, comment.noteId, 'edit')) return true
+  return comment.authorId === client.getState().me && mayOnNote(client, comment.noteId, 'comment')
+}
+
+export async function resolveNoteComment(client: AstraClient, commentId: Id, resolved = true): Promise<void> {
+  const comment = client.getState().noteComments[commentId]
+  if (!comment || comment.resolved === resolved) return
+  if (!mayManageComment(client, comment)) throw new NotesLockedError()
+  await client.submit([{ type: 'patch', entityKind: 'noteComment', id: commentId, fields: { resolved } }])
+}
+
+export async function deleteNoteComment(client: AstraClient, commentId: Id): Promise<void> {
+  const comment = client.getState().noteComments[commentId]
+  if (!comment) return
+  if (!mayManageComment(client, comment)) throw new NotesLockedError()
+  await client.submit([{ type: 'delete', entityKind: 'noteComment', id: commentId }])
 }

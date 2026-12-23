@@ -20,6 +20,9 @@ reqwest.workspace = true
 jsonschema.workspace = true
 regex.workspace = true
 bytes.workspace = true
+base64.workspace = true
+url.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 wiremock.workspace = true

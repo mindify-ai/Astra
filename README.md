@@ -38,8 +38,15 @@ Beyond code:
   [docs/SIMULATION.md](docs/SIMULATION.md).
 - **Robotics and GPUs.** Read a robot description (URDF, MJCF), pose it, open it in a simulator, and start
   simulation and training missions; rent a GPU from Lambda or Glows.AI and attach it as a runner node.
+- **Notes.** Pages of blocks for ideas, plans and specs, kept by the workspace rather than by one repository:
+  type `/` for headings, to-dos, tables, code, callouts, pictures, and embedded web pages, YouTube videos and PDFs.
+  They work offline, sync block by block, export to Markdown, HTML and PDF, and can be shared by link with view,
+  comment or edit access. Part of Astra Member.
 - **Thermal design.** A small fluid and heat solver for lightweight parts, for people (a screen) and for agents
   (a tool). See [docs/THERMAL.md](docs/THERMAL.md).
+- **Computer use.** Link a runner node to a desktop that runs an NVIDIA NOCA computer controller, and Astra Agent
+  can see it and operate it: screenshots, mouse and keyboard, with your approval. See
+  [docs/COMPUTER-USE.md](docs/COMPUTER-USE.md).
 
 ## Install
 
@@ -252,6 +259,7 @@ its findings and their status are in [docs/SECURITY-REVIEW.md](docs/SECURITY-REV
 | [Configuration](docs/CONFIGURATION.md)       | Sign-in (GitHub, Clerk), Astra Member (Stripe), credit, PostHog |
 | [Simulations](docs/SIMULATION.md)            | Reaction-network models and the `simulate` tool                 |
 | [Thermal design](docs/THERMAL.md)            | The fluid and heat solver                                       |
+| [Computer use](docs/COMPUTER-USE.md)         | Linking a desktop for Astra Agent to see and operate            |
 | [Roadmap](docs/ROADMAP.md)                   | What's next                                                     |
 | [Security review](docs/SECURITY-REVIEW.md)   | Findings, their status, and what was checked                    |
 

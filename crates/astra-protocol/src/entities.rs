@@ -216,6 +216,22 @@ string_enum!(
     }
 );
 string_enum!(
+    /// What someone a note is shared with may do with it: read it, also comment, or also edit it.
+    NoteRole {
+        View,
+        Comment,
+        Edit
+    }
+);
+string_enum!(
+    /// Who a note share is for: anyone with its link, anyone who signs in with its link, or one person.
+    NoteShareScope {
+        Public,
+        Invite,
+        Person
+    }
+);
+string_enum!(
     /// Mission membership access level.
     Access {
         Owner,
@@ -584,6 +600,67 @@ pub struct Skill {
     pub enabled: bool,
 }
 
+/// A note: a page of blocks that belongs to the workspace rather than to one repository (ideas, plans, specs).
+/// Clients put, patch and delete notes and their blocks (see "Notes" in docs/PROTOCOL.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub id: String,
+    pub title: String,
+    /// The person who made it.
+    pub owner_id: String,
+    pub created_at: String,
+    /// When its title or a block last changed.
+    pub updated_at: String,
+}
+
+/// One top-level block of a note. Each block is its own entity, so two people editing different blocks of a
+/// note both keep their work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteBlock {
+    pub id: String,
+    pub note_id: String,
+    /// Where the block sits in its note: blocks sort by `pos` as plain strings, then by `id`.
+    pub pos: String,
+    /// The block as JSON text: `{type, attrs?, content?}` (see "Notes" in docs/PROTOCOL.md).
+    pub body: String,
+}
+
+/// Access to one note for people outside its workspace (see "Sharing a note" in docs/PROTOCOL.md). A `public`
+/// or `invite` share is a link, and its `id` is the link's secret. A `person` share is one signed-in person
+/// who opened an invite link; the relay writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteShare {
+    pub id: String,
+    pub note_id: String,
+    pub role: NoteRole,
+    pub scope: NoteShareScope,
+    /// The person a `person` share is for; null for a link.
+    pub person_id: Option<String>,
+    /// That person's name, to list them without a `person` entity in the workspace.
+    pub person_name: Option<String>,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+/// A comment on a note, or on one of its blocks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteComment {
+    pub id: String,
+    pub note_id: String,
+    /// The block it is about; null for the note as a whole.
+    pub block_id: Option<String>,
+    pub author_id: String,
+    /// The author's name: a guest has no `person` entity in the workspace.
+    pub author_name: String,
+    pub body: String,
+    pub created_at: String,
+    pub resolved: bool,
+}
+
 /// One variable or header for an MCP server. `value` null means a secret: each runner node supplies it from
 /// its own secret store, and it never enters an op.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -793,13 +870,17 @@ string_enum!(
         Node,
         Plan,
         Skill,
-        McpServer
+        McpServer,
+        Note,
+        NoteBlock,
+        NoteShare,
+        NoteComment
     }
 );
 
 impl EntityKind {
     /// All kinds.
-    pub const ALL: [EntityKind; 16] = [
+    pub const ALL: [EntityKind; 20] = [
         EntityKind::Person,
         EntityKind::Repository,
         EntityKind::Agent,
@@ -816,6 +897,10 @@ impl EntityKind {
         EntityKind::Plan,
         EntityKind::Skill,
         EntityKind::McpServer,
+        EntityKind::Note,
+        EntityKind::NoteBlock,
+        EntityKind::NoteShare,
+        EntityKind::NoteComment,
     ];
 
     /// The wire string (`"missionAgent"`).
@@ -837,6 +922,10 @@ impl EntityKind {
             EntityKind::Plan => "plan",
             EntityKind::Skill => "skill",
             EntityKind::McpServer => "mcpServer",
+            EntityKind::Note => "note",
+            EntityKind::NoteBlock => "noteBlock",
+            EntityKind::NoteShare => "noteShare",
+            EntityKind::NoteComment => "noteComment",
         }
     }
 
@@ -872,6 +961,10 @@ pub enum Entity {
     Plan(Plan),
     Skill(Skill),
     McpServer(McpServer),
+    Note(Note),
+    NoteBlock(NoteBlock),
+    NoteShare(NoteShare),
+    NoteComment(NoteComment),
 }
 
 impl Entity {
@@ -894,6 +987,10 @@ impl Entity {
             Entity::Plan(_) => EntityKind::Plan,
             Entity::Skill(_) => EntityKind::Skill,
             Entity::McpServer(_) => EntityKind::McpServer,
+            Entity::Note(_) => EntityKind::Note,
+            Entity::NoteBlock(_) => EntityKind::NoteBlock,
+            Entity::NoteShare(_) => EntityKind::NoteShare,
+            Entity::NoteComment(_) => EntityKind::NoteComment,
         }
     }
 
@@ -916,6 +1013,10 @@ impl Entity {
             Entity::Plan(e) => &e.id,
             Entity::Skill(e) => &e.id,
             Entity::McpServer(e) => &e.id,
+            Entity::Note(e) => &e.id,
+            Entity::NoteBlock(e) => &e.id,
+            Entity::NoteShare(e) => &e.id,
+            Entity::NoteComment(e) => &e.id,
         }
     }
 
@@ -966,6 +1067,10 @@ entity_from!(
     Plan => Plan,
     Skill => Skill,
     McpServer => McpServer,
+    Note => Note,
+    NoteBlock => NoteBlock,
+    NoteShare => NoteShare,
+    NoteComment => NoteComment,
 );
 
 #[cfg(test)]

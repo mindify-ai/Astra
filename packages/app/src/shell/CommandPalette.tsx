@@ -1,8 +1,8 @@
-import { validDestination } from '@astra/client'
+import { createNote, mayWriteNotes, noteTitle, orderedNotes, validDestination } from '@astra/client'
 import { cx, Spec } from '@astra/ui'
 import { useNavigate } from '@tanstack/react-router'
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useAstraState, useHost, usePlatform, useUi } from '../context'
+import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { features } from '../features'
 import { currentMissionId, missionNo, missionRoute, missionStatus, orderedMissions } from '../select'
 import { type SshApi, sshLive, sshStateLabel, sshStatusOf, useSsh } from '../shared/ssh'
@@ -11,7 +11,7 @@ import { useUpdates } from '../updates'
 
 interface Item {
   id: string
-  group: 'Go to' | 'Missions' | 'Needs you' | 'Repositories' | 'Remote' | 'Actions'
+  group: 'Go to' | 'Missions' | 'Notes' | 'Needs you' | 'Repositories' | 'Remote' | 'Actions'
   label: string
   hint?: string
   keywords?: string
@@ -151,6 +151,8 @@ const paletteTools: Readonly<Record<string, ToolId>> = {
   robotics: 'robotics',
   gpu: 'gpu',
   thermal: 'thermal',
+  notes: 'notes',
+  'new-note': 'notes',
 }
 
 /** Every term of the query must appear; label prefixes rank first. Lower is better, null is no match. */
@@ -168,6 +170,7 @@ export function CommandPalette() {
   const ui = useUi()
   const host = useHost()
   const s = useAstraState()
+  const client = useClient()
   const ssh = useSsh()
   const updates = useUpdates()
   const { platform, layout } = usePlatform()
@@ -308,6 +311,13 @@ export function CommandPalette() {
         run: go('/code'),
       },
       {
+        id: 'notes',
+        group: 'Go to',
+        label: 'Notes',
+        keywords: 'ideas docs documents pages wiki write plan spec',
+        run: go('/notes'),
+      },
+      {
         id: 'thermal',
         group: 'Go to',
         label: 'Thermal design',
@@ -343,6 +353,25 @@ export function CommandPalette() {
         keywords: m.goal,
         run: go(missionRoute(s, m), { missionId: m.id }),
       })
+    }
+    if (ui.tools.notes) {
+      if (mayWriteNotes(s))
+        out.push({
+          id: 'new-note',
+          group: 'Actions',
+          label: 'New note',
+          keywords: 'create write idea doc document page',
+          run: () =>
+            void createNote(client).then((id) => navigate({ to: '/notes/$noteId', params: { noteId: id } })),
+        })
+      for (const n of orderedNotes(s))
+        out.push({
+          id: `n-${n.id}`,
+          group: 'Notes',
+          label: noteTitle(n),
+          keywords: 'note idea doc',
+          run: go('/notes/$noteId', { noteId: n.id }),
+        })
     }
     for (const r of Object.values(s.repositories)) {
       out.push({
@@ -479,7 +508,7 @@ export function CommandPalette() {
       const tool = paletteTools[item.id]
       return !tool || ui.tools[tool]
     })
-  }, [s, ui, host, ssh, updates, layout, query, navigate, mac])
+  }, [s, ui, host, ssh, updates, layout, query, navigate, mac, client])
 
   const results = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)

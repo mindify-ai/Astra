@@ -32,6 +32,8 @@ export type { LatexBuild, LatexDiagnostic, LatexEngine, LatexHost } from './late
 export * from './mcp'
 export * from './missionControl'
 export { MockClient, type MockOptions } from './mock'
+export * from './noteSharing'
+export * from './notes'
 export * from './policy'
 export * from './reducer'
 export {

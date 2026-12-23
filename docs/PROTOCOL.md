@@ -26,6 +26,10 @@ Every entity has `kind` and `id`. Clients hold a normalized `State` with one map
 | `plan`         | `id` (= the person's id), `personId, tier: free\|pro, renewsAt: string\|null, cancelAtPeriodEnd: bool, level: sync\|pro\|max\|null, trialEndsAt: string\|null`: a person's Astra plan; `pro` is Astra Member (Sync US$10, Pro US$20 or Max US$100 a month, through Stripe, or the no-card trial), which unlocks syncing through the relay, remote access and monitoring. `level` is which membership (`null` on `free`; a plan from before levels reads as `null`, which clients take as `sync`); `trialEndsAt` is when the person's no-card trial ends or ended, kept after it. **Only the relay writes it** (actor `server`, see "Billing"); it rejects a pushed op that puts, patches or deletes a plan. No plan means `free`. |
 | `skill`        | `id, name, description, instructions, enabled: bool`: named instructions every agent in the workspace gets in its brief (see "Skills"). Clients put, patch and delete them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `mcpServer`    | `id, name, transport: McpTransport, enabled: bool`: an MCP server the workspace offers its agents (see "MCP servers"). Clients put, patch and delete them. `name` is what agents see the server as.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `note`         | `id, title, ownerId, createdAt, updatedAt`: a page of the workspace, not tied to a repository (see "Notes"). Clients put, patch and delete them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `noteBlock`    | `id, noteId, pos, body`: one top-level block of a note. Blocks sort by `pos` as plain strings, then by `id`; `body` is the block as JSON text.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `noteShare`    | `id, noteId, role: view\|comment\|edit, scope: public\|invite\|person, personId: string\|null, personName: string\|null, createdBy, createdAt`: access to one note for people outside the workspace (see "Sharing a note"). Clients write links; the relay writes `person` shares.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `noteComment`  | `id, noteId, blockId: string\|null, authorId, authorName, body, createdAt, resolved: bool`: a comment on a note or on one of its blocks, by a member or a guest.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Value types:
 
@@ -59,7 +63,7 @@ needsTests: number|null, model: string|null, decidedBy: string|null, decidedAt: 
 - Timestamps are RFC 3339 UTC strings.
 
 `State` = `{ workspaceId, me, people, repositories, agents, missions, missionAgents, tasks, messages,
-approvals, results, merges, memberships, agentTypes, nodes, plans, skills, mcpServers, presence }`. Each entity map is `Record<id, Entity>`.
+approvals, results, merges, memberships, agentTypes, nodes, plans, skills, mcpServers, notes, noteBlocks, noteShares, noteComments, presence }`. Each entity map is `Record<id, Entity>`.
 `presence` is `Presence[]`, where `Presence` = `{personId, missionId: string|null, activity, at}`. Presence is
 ephemeral: it's relayed but never stored in the op log.
 
@@ -381,6 +385,81 @@ a node never hands one over blindly:
 - A stdio server's command is chosen by a workspace member and runs on the runner node with the agent's access,
   exactly like an agent's own `command` (see SR-03 in `docs/SECURITY-REVIEW.md`): share a workspace only with
   people you would let run commands on your runner nodes.
+
+## Notes
+
+A note is a page for ideas, plans and specs. It belongs to the workspace, not to a repository, so it is the same
+in every repository and on every device, and it syncs like everything else: written locally first, sent when the
+relay is reachable. Writing notes is part of Astra Member (every level, from Sync); clients refuse the writes for
+anyone else, and reading and exporting are never refused.
+
+- **One entity per block.** A `note` holds the title; each top-level block is its own `noteBlock`. Two people
+  editing different blocks both keep their work, and two people editing the same block resolve per field, last
+  writer wins, as everywhere.
+- **Order.** `pos` is a string of `0-9A-Za-z` that sorts as plain bytes. A block placed between two others gets a
+  key between theirs (`posBetween` in `packages/client/src/notes.ts`), so a move or an insert writes one block.
+  Equal keys (two devices inserting at the same place) sort by `id`.
+- **Body.** `body` is JSON text of one node, `{type, attrs?, content?, marks?, text?}`, in the shape ProseMirror
+  uses. Readers accept only the node types, marks and attributes they know and show anything else as plain text
+  (`parseBlock`): links are `http`, `https` or `mailto`; a picture is an embedded raster `data:` URL; an `embed`
+  is `{kind: web|youtube|pdf, src, title}` where `src` is an `https` address, a YouTube video id, or a
+  `data:application/pdf` URL. Nothing in a body is fetched or run on reading it: a web or video embed loads only
+  when the reader asks for it, in a sandboxed frame.
+- **Size.** A body is at most 3,000,000 characters; clients shrink pictures before embedding them and refuse a
+  larger block rather than store it.
+- **Writing.** Clients write only what changed: a put for a new block, a patch of `body` and/or `pos`, a delete,
+  and a patch of the note's `updatedAt`. Opening a note writes nothing. Deleting a note deletes its blocks,
+  shares and comments.
+
+## Sharing a note (relay HTTP API)
+
+A member shares one note with people outside the workspace by putting a `noteShare`: an op like any other, so a
+link can be made offline and works once it has synced. Whoever opens it is a **guest**: they never join the
+workspace or its sync socket. The relay shows them that one note and takes their ops after checking each against
+their role.
+
+| scope    | who it lets in                                           | `id`                                              |
+| -------- | -------------------------------------------------------- | ------------------------------------------------- |
+| `public` | anyone with the link; reading needs no account           | `ns-<32 hex>`: 128 random bits, the link's secret |
+| `invite` | anyone who signs in with the link, each recorded by name | the same                                          |
+| `person` | one signed-in person an `invite` link let in             | `ns-<noteId>-<personId>`, written by the relay    |
+
+| role      | may                                                                             |
+| --------- | ------------------------------------------------------------------------------- |
+| `view`    | read the note                                                                   |
+| `comment` | also read comments, add their own, and edit, resolve or delete their own        |
+| `edit`    | also change the note's title and blocks, and resolve or delete anyone's comment |
+
+A note has at most one link (`public` or `invite`); a member changes its scope or role with a patch and turns it
+off with a delete. A link's **code** is `<shareId>~<noteId>~<workspaceId>`, and the web app opens
+`<web app>/?astraNote=<code>` as that note alone.
+
+| Request                                                    | Response                                                                                                                                                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/shared/note?code=&after=` (bearer token optional) | `200 {role, signInFor: role\|null, me: Person\|null, cursor, unchanged, note, blocks, comments}`; `401 {error: "signInRequired"}`; `404 {error: "notFound"}` |
+| `POST /v1/shared/note/ops` `{code, ops}` (bearer token)    | `200 {cursor}`; `403 {error: "forbidden"}`; `401 {error: "signInRequired"}`; `404 {error: "notFound"}`; `413 {error: "tooManyOps"}` (more than 200)          |
+
+- **Who you are decides the role.** Not signed in: a `public` link reads as `view`, and `signInFor` says what
+  signing in would give when that is more. Signed in: the link's role; or the role of your own `person` share,
+  whichever is more with a `public` link. A member of the note's workspace always gets `edit`. Commenting and
+  editing always need an account, so every op has an author.
+- **An `invite` link records who opens it.** The first signed-in read appends, as `server`, a `person` share with
+  the link's role and the person's name. Members can change that role or delete the share. A person share keeps
+  working after the link is turned off; while the link is on, someone removed can open it again, so turning the
+  link off is how to keep them out. A relay started with `ASTRA_DISABLE_INVITES=1` refuses to record anyone
+  (`403 {error: "invitesDisabled"}`); `public` links still open.
+- **Reading.** `blocks` are in order; `comments` is empty for `view`. Shares are never shown to a guest.
+  `cursor` moves whenever the note, its blocks, shares or comments change; passing it back as `after` answers
+  `{unchanged: true}` without the note, which is how a guest's page stays current (it asks every few seconds).
+- **Writing.** Each op must be one the role allows, about this note: a put, patch (`pos`, `body`) or delete of
+  one of its blocks and a patch of its `title`/`updatedAt` for `edit`; a `noteComment` put with the caller as
+  `authorId`, and patches (`body`, `resolved`) and deletes as the table says. A block or comment of another note
+  can't be reached, even by an id that exists. One op that isn't allowed refuses the whole request and nothing
+  is written. Accepted ops are stamped by the relay (its clock, the caller as `actor`, the client's op id) and
+  appended to the workspace's log, so members see them live.
+- **Unknown and turned-off links look the same** (`404 notFound`), whether the secret, the note or the workspace
+  is wrong.
+- The relay reduces a workspace's notes from its op log on demand and keeps them in process, like fan-out.
 
 ## Sync wire protocol
 

@@ -22,6 +22,7 @@ pub mod billing;
 pub mod clerk;
 pub mod decide;
 pub mod llm;
+pub mod notes;
 pub mod pg;
 pub mod ratelimit;
 pub mod remote;
@@ -214,6 +215,8 @@ pub struct AppState {
     pub agent: Arc<agent::AgentRuns>,
     /// The decision model's client, and the limits on asking it.
     pub decisions: Arc<decide::Decisions>,
+    /// Notes shared with people outside their workspace, as reduced from the op log.
+    pub shared_notes: Arc<notes::SharedNotes>,
 }
 
 /// Build the state: connect + migrate Postgres (or fall back to memory), set up auth.
@@ -317,6 +320,7 @@ pub async fn build_state(
         llm: Arc::new(gateway),
         agent: Arc::new(agent_runs),
         decisions: Arc::new(decisions),
+        shared_notes: Arc::new(notes::SharedNotes::default()),
     })
 }
 
@@ -382,6 +386,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/workspaces/switch", post(workspaces::switch))
         .route("/v1/invites", post(workspaces::create))
         .route("/v1/invites/accept", post(workspaces::accept))
+        .route("/v1/shared/note", get(notes::read))
+        .route(
+            "/v1/shared/note/ops",
+            post(notes::write).layer(DefaultBodyLimit::max(notes::MAX_BODY_BYTES)),
+        )
         .route("/v1/billing/checkout", post(billing::checkout))
         .route("/v1/billing/portal", post(billing::portal))
         .route("/v1/billing/begin", get(billing::begin))

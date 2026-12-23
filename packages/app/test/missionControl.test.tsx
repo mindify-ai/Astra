@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AstraApp } from '../src'
 import { activityOf, ago, radarOf, ticketsOf } from '../src/control/model'
+import { parseSidebar } from '../src/sidebar'
 
 beforeEach(() => localStorage.clear())
 
@@ -158,6 +159,12 @@ describe('Mission Control', () => {
     client.submit = submit
     await user.click(screen.getByRole('button', { name: 'Ask again' }))
     expect(await screen.findByText('Commander')).toBeTruthy()
+  })
+
+  it('joins a sidebar someone arranged before it existed, after Home', () => {
+    const { order, folded } = parseSidebar({ order: ['git', 'home', 'board'], folded: ['board'] })
+    expect(order.indexOf('control')).toBe(order.indexOf('home') + 1)
+    expect(folded).not.toContain('control')
   })
 
   it('leaves the sidebar when its feature is off', async () => {

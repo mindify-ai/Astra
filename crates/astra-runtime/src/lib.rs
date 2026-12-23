@@ -4,6 +4,7 @@
 
 pub mod adapters;
 mod commander;
+pub mod computer;
 pub mod gateway;
 pub mod git;
 pub mod mcp;

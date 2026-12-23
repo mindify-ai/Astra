@@ -253,8 +253,15 @@ pub fn message_json(m: &ChatMessage) -> Value {
         .map(|b| match b {
             Block::Text { text } => json!({"type": "text", "text": text}),
             Block::ToolUse { id, name, input } => json!({"type": "tool_use", "id": id, "name": name, "input": input}),
-            Block::ToolResult { tool_use_id, content, is_error } => json!({
+            Block::ToolResult { tool_use_id, content, is_error, image: None } => json!({
                 "type": "tool_result", "tool_use_id": tool_use_id, "content": content, "is_error": is_error
+            }),
+            Block::ToolResult { tool_use_id, content, is_error, image: Some(image) } => json!({
+                "type": "tool_result", "tool_use_id": tool_use_id, "is_error": is_error,
+                "content": [
+                    {"type": "text", "text": content},
+                    {"type": "image", "source": {"type": "base64", "media_type": image.media_type, "data": image.data}}
+                ]
             }),
         })
         .collect();
