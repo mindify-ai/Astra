@@ -58,6 +58,7 @@ import { SshProvider } from './shared/ssh'
 import type { SidebarLayout } from './sidebar'
 import type { ToolId, ToolSet } from './tools'
 import { UpdatesProvider } from './updates'
+import { useAppZoom, type Zoom } from './zoom'
 
 // ── Client ─────────────────────────────────────────────────────────────────
 
@@ -150,6 +151,8 @@ export interface HostCapabilities {
   copy?: (text: string) => Promise<void>
   /** Opens a web page in the default browser (the desktop webview cannot open one itself). */
   openUrl?: (url: string) => void
+  /** Scales everything in the window, 1 being actual size (desktop app; a browser zooms by itself). */
+  setZoom?: (level: number) => void
   /** Brings the app's window to the front (after signing in in the browser). */
   focusWindow?: () => void
   /** Ends the session (signed in to a relay). */
@@ -305,6 +308,8 @@ interface UiState {
   /** How the sidebar is arranged; kept per device. */
   sidebar: SidebarLayout
   setSidebar: (layout: SidebarLayout) => void
+  /** The app's own zoom (⌘ or Ctrl with + - 0); null where the shell cannot scale the window. */
+  zoom: Zoom | null
   /** Everything Settings exports, and replaces on import or reset. */
   preferences: Preferences
   setPreferences: (p: Preferences) => void
@@ -480,6 +485,7 @@ export function AstraProvider({
     setSidebarState(next)
     write('astra.sidebar', JSON.stringify(next))
   }, [])
+  const zoom = useAppZoom(host.setZoom, platform === 'mac')
   // A panel whose tool is turned off closes.
   useEffect(() => {
     if (!tools.terminal) setTerminalOpen(false)
@@ -543,6 +549,7 @@ export function AstraProvider({
       setTool,
       sidebar,
       setSidebar,
+      zoom,
       preferences,
       setPreferences,
     }),
@@ -576,6 +583,7 @@ export function AstraProvider({
       setTool,
       sidebar,
       setSidebar,
+      zoom,
       preferences,
       setPreferences,
     ],

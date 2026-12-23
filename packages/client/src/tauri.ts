@@ -112,6 +112,12 @@ export class TauriClient extends Store {
     else if (action === 'minimize') await w.minimize()
     else await w.toggleMaximize()
   }
+
+  /** Scales the whole page in the window, as a browser's zoom does; 1 is actual size. */
+  static async setZoom(level: number) {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+    await getCurrentWebview().setZoom(level)
+  }
 }
 
 /** True when running inside a Tauri webview. */

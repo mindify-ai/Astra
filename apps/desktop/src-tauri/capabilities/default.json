@@ -12,6 +12,7 @@
     "core:window:allow-set-focus",
     "core:window:allow-unminimize",
     "core:window:allow-show",
+    "core:webview:allow-set-webview-zoom",
     "os:default",
     "dialog:allow-open",
     "clipboard-manager:allow-write-text",

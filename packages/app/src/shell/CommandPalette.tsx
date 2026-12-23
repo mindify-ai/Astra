@@ -418,6 +418,23 @@ export function CommandPalette() {
         keywords: 'shell console',
         run: () => ui.setTerminalOpen(!ui.terminalOpen),
       })
+    if (ui.zoom) {
+      const { level, step } = ui.zoom
+      const zooms = [
+        { step: 'in', label: 'Zoom in', key: '+' },
+        { step: 'out', label: 'Zoom out', key: '-' },
+        { step: 'reset', label: `Actual size (now ${Math.round(level * 100)}%)`, key: '0' },
+      ] as const
+      for (const z of zooms)
+        out.push({
+          id: `zoom-${z.step}`,
+          group: 'Actions',
+          label: z.label,
+          hint: mac ? `⌘${z.key}` : `CTRL ${z.key}`,
+          keywords: 'zoom scale bigger smaller larger text size reset',
+          run: () => step(z.step),
+        })
+    }
     if (layout === 'desktop')
       out.push({
         id: 'mini-browser',
