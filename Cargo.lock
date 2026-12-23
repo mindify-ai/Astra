@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "astra-biosim"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "astra-client-core"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-protocol",
  "serde",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "astra-gpu"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "chrono",
  "reqwest",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "astra-kernel"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "nix",
  "serde",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "astra-latex"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "nix",
  "serde",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "astra-llm"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-biosim",
  "astra-thermal",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "astra-mobile"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-client-core",
  "astra-node",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "astra-node"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-protocol",
  "astra-runtime",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "astra-protocol"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "chrono",
  "rmp-serde",
@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "astra-remote"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-node",
  "async-trait",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "astra-runtime"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-llm",
  "astra-protocol",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "astra-server"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "astra-node",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "astra-store"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-protocol",
  "rusqlite",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "astra-sync"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-protocol",
  "astra-store",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "astra-thermal"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "astra-thermal-wasm"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "astra-thermal",
  "serde_json",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "astrad"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "astra-biosim",
