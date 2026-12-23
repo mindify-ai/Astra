@@ -24,6 +24,8 @@ struct PolicyApprover {
     inner: Arc<dyn Approver>,
     policy: astra_protocol::CommandPolicy,
     worktree: std::path::PathBuf,
+    /// This node lets an agent on `auto` use its linked computer without asking (`ASTRA_COMPUTER_AUTO`).
+    computer_auto: bool,
 }
 
 #[async_trait::async_trait]
@@ -44,6 +46,21 @@ impl astra_llm::CommandApprover for PolicyApprover {
             .await
     }
 
+    /// Something on the linked computer. It is outside the worktree, so a person decides, unless this node's
+    /// own setting lets `auto` agents go ahead: the agent's policy alone (an op any member can write) never does.
+    async fn approve_action(&self, what: &str) -> bool {
+        if self.computer_auto && self.policy == astra_protocol::CommandPolicy::Auto {
+            return true;
+        }
+        self.inner
+            .request(PermissionRequest {
+                prompt: what.to_string(),
+                command: None,
+                cwd: None,
+            })
+            .await
+    }
+
     fn may_write(&self) -> bool {
         !self.inner.read_only()
     }
@@ -60,12 +77,28 @@ pub async fn run(
     ctl_rx: &mut mpsc::UnboundedReceiver<AgentControl>,
     ev_tx: &mpsc::UnboundedSender<AgentEvent>,
 ) -> Result<(), String> {
+    // The computer this node is linked to, if any. A link that is set up wrongly costs the session that tool,
+    // not its work: the thread says why.
+    let link = match crate::computer::link(ctx.secrets.as_ref()) {
+        Ok(link) => link,
+        Err(e) => {
+            skip_computer(ev_tx, &e);
+            None
+        }
+    };
     let approver = Arc::new(PolicyApprover {
         inner: ctx.approver.clone(),
         policy: ctx.command_policy,
         worktree: workspace.root().to_path_buf(),
+        computer_auto: link.as_ref().is_some_and(|l| l.auto),
     });
-    let tools = Toolset::new(workspace, approver);
+    let mut tools = Toolset::new(workspace, approver);
+    if let Some(link) = link {
+        match astra_llm::Computer::new(link.config) {
+            Ok(computer) => tools = tools.with_computer(Arc::new(computer)),
+            Err(e) => skip_computer(ev_tx, &e),
+        }
+    }
     let mut agent = AgentLoop::new(provider, tools, astra_llm::agent::DEFAULT_SYSTEM)
         .map_err(|e| e.to_string())?;
     if let Some(policy) = context {
@@ -149,6 +182,13 @@ pub async fn run(
             prompt = Some(queued.join("\n\n"));
         }
     }
+}
+
+fn skip_computer(ev_tx: &mpsc::UnboundedSender<AgentEvent>, why: &str) {
+    let _ = ev_tx.send(AgentEvent::Log(LogLine {
+        verb: "skip".into(),
+        target: format!("computer use: {why}"),
+    }));
 }
 
 /// A failed turn as a sentence: a provider's own message when it sent one (the Astra credit gateway's say what

@@ -24,7 +24,7 @@ members = [
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/mindify-ai/Astra"
@@ -102,6 +102,8 @@ base64 = "0.23"
 getrandom = "0.4"
 url = "2"
 bytes = "1"
+# Screenshots only: the two formats a computer controller captures in, and nothing else.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [profile.wasm]
 inherits = "release"

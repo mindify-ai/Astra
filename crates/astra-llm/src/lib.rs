@@ -9,6 +9,7 @@
 
 pub mod agent;
 pub mod anthropic;
+pub mod computer;
 pub mod context;
 pub mod openai;
 pub mod router;
@@ -18,6 +19,7 @@ pub mod types;
 
 pub use agent::{AgentLoop, LoopEvent, LoopOutcome};
 pub use anthropic::{AnthropicConfig, AnthropicProvider, Effort};
+pub use computer::{Computer, ComputerConfig};
 pub use context::{ContextPolicy, ContextState, Thresholds};
 pub use openai::{
     LocalServer, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL, OpenAiCompatProvider, detect_local_servers,

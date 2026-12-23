@@ -24,8 +24,23 @@ pub enum Block {
         tool_use_id: String,
         content: String,
         is_error: bool,
+        /// A picture that goes with the result (a screenshot). `None` for every tool but `computer`.
+        image: Option<Image>,
     },
 }
+
+/// A picture in a tool result, as the provider takes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    /// `image/jpeg` or `image/png`.
+    pub media_type: String,
+    /// The bytes, base64.
+    pub data: String,
+}
+
+/// What a picture counts for in the context estimate, in bytes at three to a token: a screenshot at the
+/// size [`crate::computer`] sends costs about 1,500 tokens whatever its bytes weigh.
+pub const IMAGE_CONTEXT_BYTES: usize = 4_800;
 
 /// One message of the conversation.
 #[derive(Debug, Clone, PartialEq)]

@@ -362,6 +362,15 @@ turns it into a runner node, with no change to the protocol: a rented machine is
     `serve_mcp_if_asked()` first in `main`; `astrad` and the desktop app do.
   - Every path is confined to the worktree, through symlinks too. The Thermal design screen runs the same solver as
     WebAssembly and never talks to a node.
+- **Computer use** ([COMPUTER-USE.md](COMPUTER-USE.md)).
+  - A runner node can be linked to one desktop that runs an NVIDIA NOCA computer controller. Astra Agent and Astra
+    local then have a `computer` tool (`crates/astra-llm/src/computer.rs`): screenshots, mouse and keyboard, sent
+    straight from the node to the controller over HTTPS.
+  - The link (address, CA, token, and whether _auto_ agents may act unasked) is the node's own setting
+    (`crates/astra-runtime/src/computer.rs`), never an entity. Without one the tool is not offered.
+  - Each action is bound to the screenshot it was chosen from and answers with the screen afterwards. It is the
+    one tool that reaches outside the worktree, so a person approves the first look and every action unless the
+    node says otherwise.
 
 ## File previews (CAD, EDA and genomics)
 

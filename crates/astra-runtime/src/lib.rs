@@ -3,6 +3,7 @@
 //! commands.
 
 pub mod adapters;
+pub mod computer;
 pub mod gateway;
 pub mod git;
 pub mod mcp;
