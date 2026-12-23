@@ -40,9 +40,12 @@ import {
   MockGithub,
   MockGpuHost,
   MockRemoteAccess,
+  MockSharedNotes,
   MockSshHost,
   MockUpdates,
   memberOfferOf,
+  NOTE_PARAM,
+  type NoteRole,
   noTelemetry,
   PostHogTelemetry,
   pendingBilling,
@@ -50,18 +53,22 @@ import {
   RelayAuth,
   RelayBilling,
   RelayCredit,
+  RelaySharedNotes,
   RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
   type SeedFile,
   type Session,
+  SharedNoteClient,
   type SshHost,
   savePendingBilling,
   savePendingInvite,
+  savePendingNote,
   saveSession,
   starterSeed,
   type Telemetry,
   takePendingInvite,
+  takePendingNote,
   trialLevelOf,
   type UpdatesHost,
   WebRemoteAccess,
@@ -131,6 +138,12 @@ if (params.get(INVITE_PARAM)) {
   clean.searchParams.delete(INVITE_PARAM)
   history.replaceState(history.state, '', clean.toString())
 }
+
+/**
+ * A shared note's link (`?astraNote=<code>`): this tab shows that one note, to whoever opens it, as far as the
+ * link's role goes. It stays in the address bar, so a reload opens the note again.
+ */
+const sharedNote = params.get(NOTE_PARAM)
 
 /** The workspace each person last had open in this browser, reopened when they sign in again. */
 const LAST_WORKSPACE = 'astra.lastWorkspace'
@@ -229,6 +242,8 @@ function Workspace({
       workspaces,
       appVersion: __ASTRA_VERSION__,
       updates,
+      // Shared notes open in this web app.
+      noteShareOrigin: location.origin,
     }),
     [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces],
   )
@@ -297,6 +312,15 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       () => open(s, membership),
     )
   }
+  // A shared note that asked for sign-in: back to it, signed in.
+  useEffect(() => {
+    if (!session) return
+    const code = takePendingNote()
+    if (!code) return
+    const back = new URL(location.origin)
+    back.searchParams.set(NOTE_PARAM, code)
+    location.replace(back.toString())
+  }, [session])
   // An invite link opened in this browser: join that workspace once signed in.
   useEffect(() => {
     if (!session) return
@@ -489,6 +513,65 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       }}
     />
   )
+}
+
+/** One shared note, for whoever opened its link: no workspace around it. */
+function Guest({ make, signIn }: { make: () => SharedNoteClient; signIn?: () => void }) {
+  const [client, setClient] = useState<SharedNoteClient | null>(null)
+  useEffect(() => {
+    const c = make()
+    setClient(c)
+    return () => c.close()
+  }, [make])
+  const host = useMemo(() => ({ noteSignIn: signIn, appVersion: __ASTRA_VERSION__ }), [signIn])
+  if (!client) return null
+  return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
+}
+
+/** A shared note through the relay: read as whoever this browser is signed in as, or as nobody. */
+function SharedNoteGuest({ relay, code }: { relay: string; code: string }) {
+  const make = useCallback(() => {
+    const session = loadSession(relay)
+    return new SharedNoteClient(new RelaySharedNotes(relay, session?.token ?? null), code, {
+      session,
+      nodeId: nodeId(),
+    })
+  }, [relay, code])
+  // Signing in happens on the app's own page, which comes back here when it is done.
+  const signIn = useCallback(() => {
+    savePendingNote(code)
+    location.assign(`${location.origin}/`)
+  }, [code])
+  return <Guest make={make} signIn={loadSession(relay) ? undefined : signIn} />
+}
+
+/**
+ * The demo's shared note: `?astraNote=demo` opens the demo workspace's "Product ideas" as a guest who may
+ * comment; `&role=view|comment|edit` picks the role and `&anon` reads it signed out.
+ */
+function SharedNoteDemo({ code }: { code: string }) {
+  const make = useCallback(() => {
+    const source = new MockClient({ seed: demoSeed, latency: 0 })
+    const asked = params.get('role')
+    const role: NoteRole = asked === 'view' || asked === 'edit' ? asked : 'comment'
+    const anon = params.has('anon')
+    const me = anon
+      ? null
+      : ({ kind: 'person', id: 'p-gh-priya', name: 'Priya Nair', initials: 'PN' } as const)
+    const notes = new MockSharedNotes(source, {
+      role: anon ? 'view' : role,
+      me,
+      signInFor: anon && role !== 'view' ? role : null,
+    })
+    const full = code.includes('~') ? code : `ns-demo~nt-ideas~${demoSeed.workspaceId}`
+    return new SharedNoteClient(notes, full, { session: me ? { person: me } : null, pollMs: 1000 })
+  }, [code])
+  const signIn = useCallback(() => {
+    const next = new URL(location.href)
+    next.searchParams.delete('anon')
+    location.assign(next.toString())
+  }, [])
+  return <Guest make={make} signIn={params.has('anon') ? signIn : undefined} />
 }
 
 /** No relay configured: the design's demo workspace, fully in the browser. `?signin` previews the sign-in flow. */
@@ -718,7 +801,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {relayUrl && clerkKey ? (
+    {sharedNote ? (
+      relayUrl ? (
+        <SharedNoteGuest relay={relayUrl} code={sharedNote} />
+      ) : (
+        <SharedNoteDemo code={sharedNote} />
+      )
+    ) : relayUrl && clerkKey ? (
       <WithMembership publishableKey={clerkKey}>
         {(membership) => <Hosted relay={relayUrl} membership={membership} />}
       </WithMembership>

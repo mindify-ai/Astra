@@ -1,0 +1,351 @@
+/* The page a note is written on. Colours and type come from the tokens, so every theme and variant follows. */
+.note-page {
+  position: relative;
+}
+.note-page .tiptap {
+  outline: none;
+  box-shadow: none;
+  font-size: 16px;
+  line-height: 26px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  padding-bottom: 30vh;
+}
+.note-page .tiptap > * {
+  margin: 2px 0;
+  padding: 3px 2px;
+}
+.note-page .tiptap p {
+  margin: 0;
+}
+.note-page .tiptap h1,
+.note-page .tiptap h2,
+.note-page .tiptap h3 {
+  font-weight: 600;
+  margin: 0;
+}
+.note-page .tiptap > h1 {
+  font-size: 28px;
+  line-height: 36px;
+  margin-top: 28px;
+}
+.note-page .tiptap > h2 {
+  font-size: 22px;
+  line-height: 30px;
+  margin-top: 22px;
+}
+.note-page .tiptap > h3 {
+  font-size: 18px;
+  line-height: 26px;
+  margin-top: 14px;
+}
+.note-page .tiptap > :first-child {
+  margin-top: 0;
+}
+.note-page .tiptap a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--signal);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.note-page .tiptap mark {
+  background: var(--warning-soft);
+  color: inherit;
+  padding: 1px 0;
+}
+.note-page .tiptap code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+.note-page .tiptap :not(pre) > code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.note-page .tiptap pre {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.note-page .tiptap pre code {
+  font-size: inherit;
+}
+.note-page .tiptap blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--line-strong);
+}
+.note-page .tiptap hr {
+  border: 0;
+  height: 1px;
+  padding: 0;
+  margin: 14px 0;
+  background: var(--line-strong);
+}
+.note-page .tiptap hr.ProseMirror-selectednode {
+  background: var(--signal);
+}
+.note-page .tiptap ul,
+.note-page .tiptap ol {
+  padding-left: 26px;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.note-page .tiptap li > ul,
+.note-page .tiptap li > ol {
+  margin: 0;
+}
+.note-page .tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 2px;
+}
+.note-page .tiptap ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.note-page .tiptap ul[data-type="taskList"] > li > label {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  user-select: none;
+}
+.note-page .tiptap ul[data-type="taskList"] > li > label input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+.note-page .tiptap ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.note-page .tiptap ul[data-type="taskList"] > li[data-checked="true"] > div > p {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+/* Callouts: a hairline box with an edge in the tone's colour, and the tone's word above. */
+.note-page .tiptap aside[data-callout] {
+  margin: 6px 0;
+  padding: 10px 14px 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--signal);
+  background: var(--surface-raised);
+}
+.note-page .tiptap aside[data-callout]::before {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  content: "Note";
+}
+.note-page .tiptap aside[data-callout="success"] {
+  border-left-color: var(--success);
+}
+.note-page .tiptap aside[data-callout="success"]::before {
+  content: "Tip";
+}
+.note-page .tiptap aside[data-callout="warning"] {
+  border-left-color: var(--warning);
+}
+.note-page .tiptap aside[data-callout="warning"]::before {
+  content: "Warning";
+}
+.note-page .tiptap aside[data-callout="danger"] {
+  border-left-color: var(--danger);
+}
+.note-page .tiptap aside[data-callout="danger"]::before {
+  content: "Caution";
+}
+
+/* Toggles. */
+.note-page .tiptap .note-details {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.note-page .tiptap .note-details > button {
+  flex: none;
+  width: 22px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.note-page .tiptap .note-details > button:hover {
+  color: var(--ink);
+}
+.note-page .tiptap .note-details > button::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 4px 0 4px 6px;
+  border-color: transparent transparent transparent currentColor;
+  transition: transform 120ms;
+}
+.note-page .tiptap .note-details.is-open > button::before {
+  transform: rotate(90deg);
+}
+.note-page .tiptap .note-details > div {
+  flex: 1;
+  min-width: 0;
+}
+.note-page .tiptap .note-details summary {
+  list-style: none;
+  font-weight: 600;
+}
+.note-page .tiptap .note-details summary::-webkit-details-marker {
+  display: none;
+}
+.note-page .tiptap .note-details [data-type="detailsContent"][hidden] {
+  display: none;
+}
+
+/* Pictures. */
+.note-page .tiptap img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.note-page .tiptap [data-resize-container] {
+  max-width: 100%;
+}
+.note-page .tiptap .ProseMirror-selectednode img,
+.note-page .tiptap img.ProseMirror-selectednode {
+  box-shadow: 0 0 0 2px var(--signal);
+}
+.note-page .tiptap [data-resize-handle] {
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border: 2px solid var(--signal);
+  z-index: 2;
+}
+.note-page .tiptap [data-resize-handle="bottom-right"] {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+.note-page .tiptap [data-resize-handle="bottom-left"] {
+  left: -5px;
+  bottom: -5px;
+  cursor: nesw-resize;
+}
+
+/* Tables. */
+.note-page .tiptap .tableWrapper {
+  overflow-x: auto;
+  margin: 6px 0;
+}
+.note-page .tiptap table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0;
+}
+.note-page .tiptap td,
+.note-page .tiptap th {
+  position: relative;
+  min-width: 48px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+  font-size: 14px;
+  line-height: 22px;
+}
+.note-page .tiptap th {
+  background: var(--surface-raised);
+  font-weight: 600;
+}
+.note-page .tiptap .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--signal-soft);
+  pointer-events: none;
+}
+.note-page .tiptap .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -1px;
+  width: 3px;
+  background: var(--signal);
+  pointer-events: none;
+}
+.note-page .tiptap.resize-cursor {
+  cursor: col-resize;
+}
+
+/* Hints in empty blocks, the gap cursor, where a dragged block will land. */
+.note-page .tiptap .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+.note-page .tiptap ::selection {
+  background: var(--selection);
+}
+
+/* Code colours: the few the tokens have, so every theme reads. */
+.note-page .tiptap .hljs-comment,
+.note-page .tiptap .hljs-quote {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+.note-page .tiptap .hljs-keyword,
+.note-page .tiptap .hljs-selector-tag,
+.note-page .tiptap .hljs-literal,
+.note-page .tiptap .hljs-built_in {
+  color: var(--chart-2);
+}
+.note-page .tiptap .hljs-string,
+.note-page .tiptap .hljs-attr,
+.note-page .tiptap .hljs-regexp {
+  color: var(--success);
+}
+.note-page .tiptap .hljs-number,
+.note-page .tiptap .hljs-title,
+.note-page .tiptap .hljs-type {
+  color: var(--chart-3);
+}
+
+/* Embeds: a hairline frame with a bar that names what is inside. */
+.note-page .tiptap .note-embed {
+  margin: 6px 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  font-size: 14px;
+  line-height: 22px;
+}
+.note-page .tiptap .note-embed.is-selected {
+  border-color: var(--signal);
+}
+
+/* A block a comment points at, shown for a moment. */
+.note-page .tiptap > .note-block-shown {
+  outline: 1px solid var(--signal);
+  outline-offset: 4px;
+}

@@ -12,6 +12,7 @@ export type ToolId =
   | 'robotics'
   | 'gpu'
   | 'thermal'
+  | 'notes'
 
 export interface ToolInfo {
   id: ToolId
@@ -19,7 +20,7 @@ export interface ToolInfo {
   /** One sentence for Settings. */
   description: string
   /** The screen it opens, if it has one (the mini browser and the terminal are panels). */
-  to?: '/board' | '/git' | '/code' | '/remotes' | '/robotics' | '/gpu' | '/thermal'
+  to?: '/board' | '/git' | '/code' | '/remotes' | '/robotics' | '/gpu' | '/thermal' | '/notes'
   /** Only offered where the host has this capability (the desktop app). */
   needs?: 'terminal' | 'ssh'
   /** Only offered on desktop layouts. */
@@ -82,6 +83,13 @@ export const TOOLS: readonly ToolInfo[] = [
     name: 'Thermal design',
     description: 'Fluid and heat simulation, and lightening parts.',
     to: '/thermal',
+  },
+  {
+    id: 'notes',
+    name: 'Notes',
+    description: 'Ideas, plans and specs in one place, across every repository. Part of Astra Member.',
+    to: '/notes',
+    phone: true,
   },
 ]
 

@@ -24,6 +24,10 @@ const checks: {
   skill: Same<G.Skill, H.Skill>
   mcpServer: Same<G.McpServer, H.McpServer>
   mcpTransport: Same<G.McpTransport, H.McpTransport>
+  note: Same<G.Note, H.Note>
+  noteBlock: Same<G.NoteBlock, H.NoteBlock>
+  noteShare: Same<G.NoteShare, H.NoteShare>
+  noteComment: Same<G.NoteComment, H.NoteComment>
   state: Same<G.State, H.State>
   presence: Same<G.Presence, H.Presence>
   command: Same<G.Command, H.Command>
@@ -47,6 +51,10 @@ const checks: {
   skill: true,
   mcpServer: true,
   mcpTransport: true,
+  note: true,
+  noteBlock: true,
+  noteShare: true,
+  noteComment: true,
   state: true,
   presence: true,
   command: true,

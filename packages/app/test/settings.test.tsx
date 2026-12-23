@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AstraApp, type HostCapabilities } from '../src'
 import { defaultPreferences, exportPreferences, importPreferences } from '../src/preferences'
+import { defaultSidebar } from '../src/sidebar'
 import { defaultTools } from '../src/tools'
 
 const mount = (
@@ -164,6 +165,7 @@ describe('settings', () => {
       browserIsolated: true,
       tools: { ...defaultTools, robotics: false },
       claudeCodeOnly: false,
+      sidebar: { ...defaultSidebar, sections: { notes: false, missions: true } },
     })
     fireEvent.change(box, { target: { value: file } })
     await user.click(screen.getByRole('button', { name: 'Import' }))
