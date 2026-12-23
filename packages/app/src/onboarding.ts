@@ -3,7 +3,7 @@
 // Progress is derived from the workspace itself (the repositories, agents, missions, approvals and merges you
 // have), never from a separate checklist, so a step ticks itself off the moment you do it, on any device.
 
-import type { State } from '@astra/client'
+import { MISSION_CONTROL, type State } from '@astra/client'
 import { useState } from 'react'
 import { features } from './features'
 import { readStored, writeStored } from './preferences'
@@ -137,7 +137,10 @@ export function completedSteps(s: State): Record<StepId, boolean> {
     repo: Object.keys(s.repositories).length > 0,
     agent: connectedAgents(s).length > 0,
     mission: mine.length > 0,
-    steer: Object.values(s.messages).some((m) => m.author.type === 'person' && m.author.personId === me),
+    // A question for the commander in Mission Control steers nobody.
+    steer: Object.values(s.messages).some(
+      (m) => m.author.type === 'person' && m.author.personId === me && m.missionId !== MISSION_CONTROL,
+    ),
     approve: Object.values(s.approvals).some((a) => a.state !== 'pending' && a.decidedBy === me),
     merge: Object.values(s.merges).some((m) => m.approvedBy === me),
     team: Object.values(s.memberships).some((m) => mineIds.has(m.missionId) && m.personId !== me),

@@ -11,6 +11,7 @@ import {
   topologyOf,
 } from './decision'
 import { ulid } from './hlc'
+import { COMMANDER, demoCommanderAnswer, MISSION_CONTROL } from './missionControl'
 import { mayDecide, mayManage, maySteer } from './policy'
 import { type SeedFile, Store, stateFromSeed } from './store'
 import type {
@@ -209,6 +210,7 @@ export class MockClient extends Store {
           return this.ok(node, op)
         }
         case 'sendMessage': {
+          if (cmd.missionId === MISSION_CONTROL) return this.commander(op, node, cmd)
           if (!maySteer(s, cmd.missionId, op.actor)) return this.ok(node, op, 'not allowed to steer')
           if (cmd.side === '') return this.ok(node, op, 'empty side thread id')
           if (cmd.side) {
@@ -305,6 +307,42 @@ export class MockClient extends Store {
           return this.deleteMission(op, node, cmd.missionId)
       }
     })
+  }
+
+  /** What the runtime's `commander_question` writes: one answer in the same conversation, and nothing else. */
+  private commander(op: Op, node: Id, cmd: Extract<Command, { type: 'sendMessage' }>) {
+    const { side, to, body } = cmd
+    if (!side) return this.ok(node, op, 'a question for the commander needs a conversation (side)')
+    if (!body.trim()) return this.ok(node, op, 'the question is empty')
+    const owner = this.state.nodes[node]?.ownerId
+    if (owner && owner !== op.actor && owner !== node)
+      return this.ok(
+        node,
+        op,
+        `this computer's commander answers only ${this.state.people[owner]?.name ?? owner}. Open Astra on your own computer to ask yours`,
+      )
+    this.ok(node, op)
+    this.later(() => {
+      this.node(node, [
+        {
+          type: 'put',
+          entity: {
+            kind: 'message',
+            id: `msg-${ulid().toLowerCase()}`,
+            missionId: MISSION_CONTROL,
+            author: { type: 'agent', missionAgentId: COMMANDER },
+            steering: null,
+            to: null,
+            body: demoCommanderAnswer(this.getState(), body, to),
+            plan: [],
+            log: [],
+            approvalId: null,
+            side,
+            at: new Date().toISOString(),
+          },
+        },
+      ])
+    }, 2)
   }
 
   private archiveMission(op: Op, node: Id, missionId: Id, archived: boolean) {

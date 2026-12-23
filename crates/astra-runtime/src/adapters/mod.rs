@@ -177,6 +177,37 @@ pub fn for_config(adapter: &Adapter) -> Box<dyn AgentAdapter> {
     }
 }
 
+/// One model call without tools: the answer, trimmed. For questions answered from what the prompt carries.
+pub(crate) async fn one_turn(
+    provider: &dyn astra_llm::Provider,
+    system: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let messages = [astra_llm::ChatMessage::user(prompt)];
+    let response = provider
+        .turn(
+            astra_llm::TurnRequest {
+                system,
+                tools: &[],
+                messages: &messages,
+            },
+            &|_| {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.stop_reason == astra_llm::StopReason::Refusal {
+        return Err(format!(
+            "the model declined: {}",
+            response.refusal.unwrap_or_else(|| "no details".into())
+        ));
+    }
+    let answer = response.message.text().trim().to_string();
+    if answer.is_empty() {
+        return Err("the model gave no answer".into());
+    }
+    Ok(answer)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
