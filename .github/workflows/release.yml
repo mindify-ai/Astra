@@ -32,9 +32,9 @@ permissions:
 env:
   RUST_TOOLCHAIN: "1.100.1"
 
-# Every Apple build runs on an Intel Mac runner and cross-compiles for Apple silicon. GitHub is short of arm64 Macs
-# (macos-latest, macos-26, macos-15): a job none picks up within 15 minutes is cancelled, and one missing installer
-# holds back the whole release (https://github.com/orgs/community/discussions/211885).
+# GitHub is short of arm64 Mac runners (macos-latest, macos-26, macos-15): a job none picks up within 15 minutes is
+# cancelled (https://github.com/orgs/community/discussions/211885). So both Mac desktop builds run on Intel Macs, which
+# cross-compile for Apple silicon. The iOS simulator app can't: on an Intel Mac, Tauri only builds it for Intel.
 jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
@@ -282,8 +282,8 @@ jobs:
 
   ios:
     name: iOS
-    runs-on: macos-26-intel
-    steps:
+    runs-on: macos-latest
+    steps: &ios-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -310,15 +310,27 @@ jobs:
         with:
           { name: ios-simulator, path: "${{ runner.temp }}/astra-ios-simulator.tar.gz", retention-days: 30 }
 
+  # One more place in the queue when no runner took the iOS job. The desktop builds are still running by then.
+  # GitHub calls such a job "cancelled" on the run page, but its result here is "abandoned" (undocumented).
+  ios-retry:
+    name: iOS (second try)
+    needs: ios
+    if: ${{ !cancelled() && needs.ios.result != 'success' && needs.ios.result != 'failure' }}
+    runs-on: macos-latest
+    steps: *ios-steps
+
   # Workflow artifacts need a GitHub sign-in to download; release assets don't. Gather every installer (desktop,
   # Android, iOS simulator) and attach it to a release so anyone can download it from the Releases page.
   # Which release: the pushed tag; on a run by hand, the release_tag input, else the app version in
   # tauri.conf.json (releases are tagged like 0.4.1). If that release doesn't exist yet, a draft is made for it.
   # A file already on the release (say a .dmg uploaded by hand) is kept, not replaced.
+  # If no runner took the iOS job, the other installers are attached without it; "Re-run failed jobs" adds it later.
   publish:
     name: Attach installers to the release
-    needs: [desktop, android, ios]
-    if: github.event_name == 'push' || inputs.attach_to_release
+    needs: [desktop, android, ios, ios-retry]
+    if: >-
+      ${{ !cancelled() && needs.desktop.result == 'success' && needs.android.result == 'success'
+      && needs.ios.result != 'failure' && needs.ios-retry.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -330,7 +342,16 @@ jobs:
           # Installers only: the container jobs' Docker build records are artifacts of this run too.
           pattern: "{desktop-*,android,ios-simulator}"
           merge-multiple: true
+      - name: Check the installers
+        env:
+          INSTALLERS: ${{ runner.temp }}/installers
+        run: |
+          find "$INSTALLERS" -type f -printf '%f (%s bytes)\n' | sort
+          if [ ! -f "$INSTALLERS/astra-ios-simulator.tar.gz" ]; then
+            echo "::warning title=No iOS app::GitHub had no Mac runner for the iOS build. Choose Re-run failed jobs on this run to build it and add it to the release."
+          fi
       - name: Upload to the release
+        if: github.event_name == 'push' || inputs.attach_to_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INSTALLERS: ${{ runner.temp }}/installers
