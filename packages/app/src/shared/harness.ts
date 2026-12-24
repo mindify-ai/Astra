@@ -1,4 +1,4 @@
-import type { AgentConnection, State, WorkMode } from '@astra/client'
+import { type AgentConnection, type State, slugify, type WorkMode } from '@astra/client'
 import { agentOf, missionAgents, roleName } from '../select'
 
 /** Which command-line harness an agent runs on, for its slash commands. */
@@ -11,6 +11,63 @@ export interface SlashCommand {
   args?: string
   description: string
   harness: Harness
+}
+
+/** A command that changes the draft it is typed in, the moment it is picked, and is never part of the text. */
+export interface DraftCommand {
+  /** Without the slash: `race`. */
+  name: string
+  description: string
+  /** What it changes, shown at the end of its row: `HOW`. */
+  tag: string
+  /** Other words that find it: `review` for `loop`. */
+  keywords?: string[]
+  /** Takes the text without the command; what it returns, if anything, replaces it. */
+  run?: (text: string) => string | undefined
+  /** For a command that takes a value (`/branch develop`): the values that match what was typed after it. */
+  choices?: (query: string) => DraftChoice[]
+}
+
+export interface DraftChoice {
+  value: string
+  detail?: string
+  pick: () => void
+}
+
+/** The draft commands `query` could be the start of, by name first and then by their other words. */
+export function matchDraftCommands(commands: DraftCommand[], query: string): DraftCommand[] {
+  const q = query.toLowerCase()
+  const byName = commands.filter((c) => c.name.startsWith(q))
+  const byWord = commands.filter((c) => !byName.includes(c) && c.keywords?.some((k) => k.startsWith(q)))
+  return [...byName, ...byWord]
+}
+
+/**
+ * The draft command being typed at the caret, if any: anywhere a word can start, unlike a message to an agent.
+ * With `command` set, its name is complete and `query` is the value typed after it.
+ */
+export function activeDraftToken(
+  text: string,
+  caret: number,
+  commands: DraftCommand[],
+): { command: DraftCommand | null; query: string; start: number } | null {
+  const before = text.slice(0, caret)
+  const name = /(?:^|\s)\/([\w-]*)$/.exec(before)
+  if (name) {
+    const query = name[1] ?? ''
+    return { command: null, query, start: caret - query.length - 1 }
+  }
+  const value = /(?:^|\s)(\/([\w-]+) +(\S*))$/.exec(before)
+  const command = value ? commands.find((c) => c.choices && c.name === value[2]) : undefined
+  if (!value || !command) return null
+  return { command, query: value[3] ?? '', start: caret - (value[1]?.length ?? 0) }
+}
+
+/** `text` without what lies between `start` and `end`, and without the double space that would leave. */
+export function cut(text: string, start: number, end: number): string {
+  const before = text.slice(0, start)
+  const after = text.slice(end)
+  return before + (/(^|\s)$/.test(before) ? after.replace(/^ /, '') : after)
 }
 
 /**
@@ -151,6 +208,39 @@ export function agentMentions(s: State, missionId: string): Mention[] {
       detail: agentOf(s, ma)?.name,
       missionAgentId: ma.id,
     }))
+}
+
+/** What `@` calls a connected agent before it has a role: `@claude-code`. */
+export const agentHandle = (a: AgentConnection) => slugify(a.name)
+
+/**
+ * The agents a goal names with `@`, in the order it names them: they take every seat of the mission. A mission
+ * runs on one runner node, the first one's, so an agent on another node is left out.
+ */
+export function mentionedAgents(roster: AgentConnection[], goal: string): AgentConnection[] {
+  if (!goal.includes('@')) return []
+  const named = roster
+    .map((agent) => ({ agent, at: mentionIndex(goal, agentHandle(agent)) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.agent)
+  return onOneNode(named, named)
+}
+
+/** The `agents` that can share a mission with `team`: those on its runner node, or that name none. */
+export function onOneNode(agents: AgentConnection[], team: AgentConnection[]): AgentConnection[] {
+  const node = team.find((a) => a.nodeId)?.nodeId
+  return node ? agents.filter((a) => !a.nodeId || a.nodeId === node) : agents
+}
+
+/** Where `@handle` stands as a word of its own (not `@handle/pkg` or `@handle.ts`), or -1. */
+function mentionIndex(text: string, handle: string): number {
+  for (let at = text.indexOf(`@${handle}`); at >= 0; at = text.indexOf(`@${handle}`, at + 1)) {
+    const before = text.charAt(at - 1)
+    const after = text.slice(at + handle.length + 1, at + handle.length + 3)
+    if ((!before || /[\s(]/.test(before)) && !/^(?:[\w/-]|\.\w)/.test(after)) return at
+  }
+  return -1
 }
 
 const looksLikeFile = (t: string) => /^[\w@.-][\w@./-]*\.[\w]+$/.test(t) && !t.includes('://')

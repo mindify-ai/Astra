@@ -168,14 +168,13 @@ describe('starting a mission from a prompt', () => {
     localStorage.setItem('astra.claudeCodeOnly', 'off')
     const { client, user } = mount('/missions/new')
     const goal = await screen.findByLabelText('Goal')
-    await user.click(screen.getByRole('button', { name: '+ Done when' }))
+    await user.type(goal, '/done{enter}')
     expect((goal as HTMLTextAreaElement).value).toBe('Done when:\n- ')
     await user.clear(goal)
     await user.type(
       goal,
       'Fix the typo in the README title{enter}{enter}Done when:{enter}- The title reads Astra',
     )
-    expect(screen.getByText(/Spec: 1 check/i)).toBeTruthy()
     // Auto is the choice until another is made, and the rules preview what it will likely be.
     expect((screen.getByRole('radio', { name: /^Auto/ }) as HTMLInputElement).checked).toBe(true)
     expect(screen.getByText(/Looks like/)).toBeTruthy()
@@ -216,7 +215,7 @@ describe('starting a mission from a prompt', () => {
     const { client, user } = mount('/')
     const goal = await screen.findByPlaceholderText(/What should your agents do/)
     await user.type(goal, 'Compare two ways to cache prices')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'race')
+    await user.type(screen.getByLabelText('Goal'), ' /race{Enter}')
     await user.click(screen.getByRole('button', { name: /start mission/i }))
     await screen.findByRole('list', { name: 'Thread' })
 
@@ -232,20 +231,20 @@ describe('the prompt on Home', () => {
   it('starts on Enter, and takes a new line on Shift+Enter, like a chat box', async () => {
     const { client, user } = mount('/')
     const goal = (await screen.findByRole('textbox', { name: 'Goal' })) as HTMLTextAreaElement
+    expect(screen.getByText('Enter to start · Shift+Enter for a new line')).toBeTruthy()
     await user.type(goal, 'Cache the prices{Shift>}{Enter}{/Shift}Keep the API unchanged')
     // A new line, and still on Home: nothing was started.
     expect(goal.value).toBe('Cache the prices\nKeep the API unchanged')
     expect(Object.values(client.getState().missions).some((m) => m.goal.startsWith('Cache the prices'))).toBe(
       false,
     )
-    expect(screen.getByText('Enter to start · Shift+Enter for a new line')).toBeTruthy()
 
     await user.type(goal, '{Enter}')
     await screen.findByRole('list', { name: 'Thread' })
     expect(missionWith(client, 'Cache the prices\nKeep the API unchanged')).toBeTruthy()
   })
 
-  it('does nothing on Enter with nothing typed, and keeps its choices in reach by name', async () => {
+  it('does nothing on Enter with nothing typed, and says where it will work', async () => {
     const { client, user } = mount('/')
     const goal = await screen.findByRole('textbox', { name: 'Goal' })
     const before = Object.keys(client.getState().missions).length
@@ -253,8 +252,9 @@ describe('the prompt on Home', () => {
     expect(Object.keys(client.getState().missions)).toHaveLength(before)
     expect(document.activeElement).toBe(goal)
     const box = within(goal.closest('form') as HTMLElement)
-    for (const name of ['Repository', 'Branch', 'How the agents are organised', 'What the agents may do'])
-      expect(box.getByRole('combobox', { name })).toBeTruthy()
+    expect(box.getByRole('button', { name: /^Repository: / })).toBeTruthy()
+    // Nothing is set, so nothing is shown.
+    expect(box.queryByRole('list', { name: 'Set for this mission' })).toBeNull()
   })
 })
 
@@ -309,8 +309,8 @@ describe('every seat on Claude Code', () => {
   it('starts from the phone composer on Claude Code alone', async () => {
     const { client, user } = mount('/', { platform: 'ios' })
     await user.type(await screen.findByLabelText('Goal'), 'Compare two ways to cache prices')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'race')
-    expect(screen.getByText(/all on Claude Code/)).toBeTruthy()
+    await user.type(screen.getByLabelText('Goal'), ' /race{Enter}')
+    expect(screen.getByText(/seats? on Claude Code/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Start →' }))
     await screen.findByRole('list', { name: 'Thread' })
     const mission = missionWith(client, 'Compare two ways to cache prices')
@@ -369,7 +369,7 @@ describe('every seat on Claude Code', () => {
   it('keeps a shape named on the home composer as the person chose it', async () => {
     const { client, user } = mount('/')
     await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'How the agents are organised' }), 'swarm')
+    await user.type(screen.getByLabelText('Goal'), ' /swarm{Enter}')
     await user.click(screen.getByRole('button', { name: 'Start mission →' }))
     await screen.findByRole('list', { name: 'Thread' })
     const mission = missionWith(client, 'Add a rate limiter')
@@ -383,7 +383,7 @@ describe('every seat on Claude Code', () => {
   it('starts an Auto mission from the phone composer on Claude Code alone, decided by the rules', async () => {
     const { client, user } = mount('/', { platform: 'ios' })
     await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
-    expect(screen.getByText(/all on Claude Code/)).toBeTruthy()
+    expect(screen.getByText(/seats? on Claude Code/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Start →' }))
     await screen.findByRole('list', { name: 'Thread' })
     const mission = missionWith(client, 'Fix the typo in the README title')
@@ -398,10 +398,7 @@ describe('every seat on Claude Code', () => {
       localStorage.setItem('astra.claudeCodeOnly', 'off')
       const { client, user } = mount('/', { platform })
       await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
-      await user.selectOptions(
-        screen.getByRole('combobox', { name: 'How the agents are organised' }),
-        'swarm',
-      )
+      await user.type(screen.getByLabelText('Goal'), ' /swarm{Enter}')
       expect(screen.queryByText(/on Claude Code/)).toBeNull()
       await user.click(
         screen.getByRole('button', { name: platform === 'ios' ? 'Start →' : 'Start mission →' }),

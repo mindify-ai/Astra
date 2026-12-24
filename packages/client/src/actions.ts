@@ -125,10 +125,11 @@ export interface MissionDraft {
   people?: { personId: Id; access: Access }[]
   nodeId?: Id
   /**
-   * Seat every role on this one agent (with `topology` and no `agents`). The topology is decided here, by the
-   * rules for `auto`, and the team is put with the mission, so the runner node seats no one else.
+   * Seat every role on these agents alone (with `topology` and no `agents`). The topology is decided here, by
+   * the rules for `auto`, and the team is put with the mission, so the runner node seats no one else. The
+   * agents must run on one node.
    */
-  onlyAgentId?: Id
+  onlyAgentIds?: Id[]
 }
 
 /** The Claude Code CLI's adapter command (`claude-agent-acp`), as the catalog connects it. */
@@ -212,17 +213,20 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
   const title = draft.title ?? titleFromGoal(goal)
   const branch = draft.branch?.trim() || uniqueBranch(state, draft.repoId, `astra/${slugify(title)}`)
   const only =
-    draft.topology && !draft.agents?.length && draft.onlyAgentId ? state.agents[draft.onlyAgentId] : undefined
+    draft.topology && !draft.agents?.length
+      ? (draft.onlyAgentIds ?? []).flatMap((agentId) => state.agents[agentId] ?? [])
+      : []
   let agents = draft.agents ?? []
   // A mission runs on one runner node: the one its first enabled agent runs on, unless the draft names one.
   // With no team, that is the node of the first connected agent, which then seats the team.
   const lead = agents.find((a) => a.enabled) ?? agents[0]
-  const leadAgent = only ?? (lead ? state.agents[lead.agentId] : rosterOf(state)[0])
+  const leadAgent =
+    only.find((a) => a.nodeId) ?? only[0] ?? (lead ? state.agents[lead.agentId] : rosterOf(state)[0])
   const nodeId = draft.nodeId ?? nodeForAgent(state, leadAgent, client.nodeId)
   let shape = draftDecision(draft, goal, spec, rosterOf(state, nodeId).length, state.me)
-  if (only && draft.topology) {
-    // One agent takes every seat. The decision keeps who made it: the rules for Auto, the person for a named shape.
-    const input = decisionInput(goal, spec, 1)
+  if (only.length > 0 && draft.topology) {
+    // The named agents take every seat. The decision keeps who made it: the rules for Auto, the person for a named shape.
+    const input = decisionInput(goal, spec, only.length)
     const at = new Date().toISOString()
     const decision =
       draft.topology === 'auto'
@@ -230,7 +234,7 @@ export async function createMission(client: AstraClient, draft: MissionDraft): P
         : decisionByPerson(draft.topology, null, input, state.me, at)
     const topology = decision.topology as Topology
     shape = { topology, decision, mode: modeOf(topology) }
-    agents = teamFor(decision, [only]).map((seat) => ({
+    agents = teamFor(decision, only).map((seat) => ({
       agentId: seat.agentId,
       role: seat.role,
       enabled: true,

@@ -102,8 +102,8 @@ builder, tester, reviewer, writer), and tracks everything in one thread. You do 
 one.
 
 1. On Home, describe the goal in plain words, as you would to a teammate.
-2. Optionally say when it is done and what must not change, on lines of their own. **+ Done when** and
-   **+ Constraint** add the headings; every agent is held to them.
+2. Optionally say when it is done and what must not change, on lines of their own. `/done` and
+   `/constraint` add the headings; every agent is held to them.
 
    ```text
    Add token-bucket rate limiting to the gateway.
@@ -115,11 +115,25 @@ one.
    - The public API stays unchanged
    ```
 
-3. Leave **How** on **Auto**. Astra reads the goal, picks one of five shapes (Solo, Pipeline, Swarm, Race, Review
-   loop) and seats the team from your connected agents. To choose yourself, pick a shape.
-4. Press **Start mission**, or Enter in the prompt on Home (Shift+Enter starts a new line; ⌘ Enter or Ctrl Enter
-   starts it from the full launch screen too). **More options** opens the full launch
-   screen, where **Customize** lets you choose the team by hand and **Options** holds the work mode and branch.
+3. Press **Start mission**, or Enter in the prompt on Home (Shift+Enter starts a new line; on **New mission** and
+   on phones Enter is a new line, and ⌘ Enter or Ctrl Enter starts it).
+
+That is all a mission needs. Astra reads the goal, picks one of five shapes (Solo, Pipeline, Swarm, Race, Review
+loop) and seats the team from your connected agents. To set something yourself, type it in the prompt:
+
+| Type                                                           | To                                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `/plan` · `/chat` · `/build`                                   | Say what the agents may do: only plan, only talk, or change the code |
+| `/race` · `/swarm` · `/pipeline` · `/loop` · `/solo` · `/auto` | Choose how they are organised, or leave it to Astra                  |
+| `/done` · `/constraint`                                        | Say when it is done, or what must not change                         |
+| `/repo` · `/branch`                                            | Work on another repository, or start from another branch             |
+| `/options`                                                     | Open **New mission**, with the team, the branch and the people       |
+| `@` and a file                                                 | Point the agents at it                                               |
+| `@` and an agent                                               | Give it every seat; name several and the team comes from those alone |
+
+What you set shows as a chip under the prompt; press it to take it back. The line below says what the prompt comes
+to: its shape, its seats and who fills them. **More options** opens **New mission** too, where **Customize** lets
+you choose the team by hand and **Options** holds the work mode and branch.
 
 On Astra Cloud, Auto asks a decision model (Jev) and shows how sure it was. When it is not sure, the mission waits
 under **Needs you** with the likeliest shapes as buttons: pick one, on the map or in the thread, and it starts.
