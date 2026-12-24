@@ -311,10 +311,11 @@ jobs:
           { name: ios-simulator, path: "${{ runner.temp }}/astra-ios-simulator.tar.gz", retention-days: 30 }
 
   # One more place in the queue when no runner took the iOS job. The desktop builds are still running by then.
+  # GitHub calls such a job "cancelled" on the run page, but its result here is "abandoned" (undocumented).
   ios-retry:
     name: iOS (second try)
     needs: ios
-    if: ${{ !cancelled() && needs.ios.result == 'cancelled' }}
+    if: ${{ !cancelled() && needs.ios.result != 'success' && needs.ios.result != 'failure' }}
     runs-on: macos-latest
     steps: *ios-steps
 
@@ -345,7 +346,7 @@ jobs:
         env:
           INSTALLERS: ${{ runner.temp }}/installers
         run: |
-          ls -l "$INSTALLERS"
+          find "$INSTALLERS" -type f -printf '%f (%s bytes)\n' | sort
           if [ ! -f "$INSTALLERS/astra-ios-simulator.tar.gz" ]; then
             echo "::warning title=No iOS app::GitHub had no Mac runner for the iOS build. Choose Re-run failed jobs on this run to build it and add it to the release."
           fi
