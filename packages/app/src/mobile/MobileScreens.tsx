@@ -1,20 +1,16 @@
 import {
   type AgentConnection,
   ASTRA_MEMBER,
-  createMission,
   decisionOf,
   disconnectAgent,
   type Mission,
   memberLevel,
   missionsUsingAgent,
   replyText,
-  rosterOf,
   runnerNodes,
-  specSummary,
   splitSimulations,
   trialLevelOf,
   type WorkMode,
-  workModeInfo,
 } from '@astra/client'
 import {
   ArrowUpIcon,
@@ -39,7 +35,6 @@ import {
   Status,
   UnderlineTabs,
 } from '@astra/ui'
-import { useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useClient, useHost, usePlatform, useUi } from '../context'
 import { useCredit } from '../credit'
@@ -68,22 +63,20 @@ import {
   roleName,
   skills,
 } from '../select'
-import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { DecisionBanner, SpecList } from '../shared/decision'
 import { useFollowEnd } from '../shared/followEnd'
 import { MergeNotice, useResultMerge } from '../shared/git'
 import { MissionActions } from '../shared/missionActions'
+import {
+  MissionPrompt,
+  type MissionPromptHandle,
+  NoAgent,
+  PromptSummary,
+  useMissionDraft,
+} from '../shared/missionPrompt'
 import { sendFromComposer } from '../shared/sideChat'
 import { SimulationPanel } from '../shared/simulation'
 import { ApprovalActions, ApprovalDock, latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
-import {
-  aTopology,
-  type Shape,
-  TopologyGlyph,
-  TopologySelect,
-  useDecider,
-  usePromptPreview,
-} from '../shared/topology'
 import { useWorkMode, workModeShort, workModes } from '../shared/workMode'
 import { MissionTabs, type MissionView } from '../shell/MissionHeader'
 import { missionLine } from '../shell/Sidebar'
@@ -134,16 +127,10 @@ function MobileMemberCard({ bare }: { bare?: boolean } = {}) {
 
 export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) {
   const s = useAstraState()
-  const client = useClient()
   const ui = useUi()
-  const router = useRouter()
   const render = useLinkRenderer()
-  const [goal, setGoal] = useState(initialGoal)
-  const [shape, setShape] = useState<Shape>('auto')
-  const [workMode, setWorkMode] = useState<WorkMode>('build')
-  const decider = useDecider()
-  const claude = useClaudeCodeTeam(s)
-  const only = claude.on ? claude.agent : null
+  const draft = useMissionDraft({ goal: initialGoal })
+  const prompt = useRef<MissionPromptHandle>(null)
   const needs = useNeedsYou()
   const agents = connectedAgents(s)
   const running = orderedMissions(s, ui.repoId)
@@ -152,28 +139,11 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const me = s.people[s.me]
   // Nobody has started a mission in this workspace yet.
   const newHere = Object.keys(s.missions).length === 0
-  // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
-  const roster = rosterOf(s)
-  const preview = usePromptPreview(s, goal, shape, only)
 
-  const start = async () => {
-    if (roster.length === 0) return
-    const repo = s.repositories[ui.repoId]
-    if (!goal.trim() || !repo) {
-      document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Goal"]')?.focus()
-      return
-    }
-    const id = await createMission(client, {
-      goal: goal.trim(),
-      topology: shape,
-      decide: decider.decide,
-      onlyAgentId: only?.id,
-      workMode,
-      repoId: repo.id,
-      baseBranch: repo.defaultBranch,
-    })
-    ui.setLastMissionId(id)
-    router.history.push(`/missions/${id}`)
+  const start = () => {
+    if (draft.roster.length === 0) return
+    if (!draft.goal.trim() || !draft.repo) prompt.current?.focus()
+    else void draft.start()
   }
 
   // A phone holds no project of its own: until one syncs here, it says how to get one.
@@ -203,78 +173,20 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
         <h1 className="m-0 text-display-sm uppercase">
           {newHere ? 'Start your first mission.' : 'Start a mission.'}
         </h1>
-        <form
-          className="flex flex-col rounded-sm border border-line-strong bg-surface-raised"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void start()
-          }}
+        <MissionPrompt
+          touch
+          handle={prompt}
+          draft={draft}
+          onStart={start}
+          placeholder="What should your agents do?"
         >
-          <select
-            aria-label="Repository"
-            value={ui.repoId}
-            onChange={(e) => ui.setRepoId(e.target.value)}
-            className="box-border h-11 w-full border-0 border-b border-line bg-transparent px-3 font-mono text-data text-ink-muted"
-          >
-            {Object.values(s.repositories).map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <textarea
-            aria-label="Goal"
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            placeholder="What should your agents do?"
-            className="box-border min-h-24 resize-none border-0 bg-transparent p-3 text-[16px] leading-6 text-ink -outline-offset-2"
-          />
-          <div className="flex items-center gap-2 border-t border-line p-2">
-            <TopologySelect
-              short
-              value={shape}
-              onChange={setShape}
-              className="h-11 min-w-0 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink"
-            />
-            <select
-              aria-label="What the agents may do"
-              value={workMode}
-              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-              className="h-11 min-w-0 rounded-sm border border-line-strong bg-surface-raised px-2 text-ink"
-            >
-              {workModes.map((w) => (
-                <option key={w} value={w}>
-                  {workModeInfo[w].label}
-                </option>
-              ))}
-            </select>
-            <div className="grow" />
-            <Button type="submit" size="touchSm" disabled={roster.length === 0}>
-              Start →
-            </Button>
-          </div>
-          {preview && roster.length > 0 ? (
-            <p
-              className="m-0 flex items-center gap-2 border-t border-line px-3 py-2 text-ink-muted"
-              aria-live="polite"
-            >
-              <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
-              <Spec>
-                {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)}
-                {only ? ` · all on ${only.name}` : ''}
-                {preview.spec ? ` · ${specSummary(preview.spec)}` : ''}
-              </Spec>
-            </p>
-          ) : null}
-          {roster.length === 0 ? (
-            <div role="status" className="flex flex-col gap-1 border-t border-line bg-surface-alt p-3">
-              <Status tone="needsYou">No agent is connected</Status>
-              <span className="text-[13px] text-ink-muted">
-                A mission needs an agent. Connect one in the desktop app, where agents run.
-              </span>
+          {draft.preview && draft.roster.length > 0 ? (
+            <div aria-live="polite" className="border-t border-line px-3 py-2">
+              <PromptSummary draft={draft} preview={draft.preview} />
             </div>
           ) : null}
-        </form>
+          {draft.roster.length === 0 ? <NoAgent mobile /> : null}
+        </MissionPrompt>
       </section>
       {ui.tools.missionControl && Object.keys(s.missions).length > 0 ? (
         <div className="border-t border-line">

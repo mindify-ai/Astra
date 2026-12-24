@@ -1,23 +1,18 @@
-import { createMission, rosterOf, type WorkMode, workModeInfo } from '@astra/client'
-import { Button, buttonClass, Data, Eyebrow, inlineLinkClass, SectionHeading, Spec, Status } from '@astra/ui'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useAstraState, useClient, useTelemetry, useUi } from '../context'
+import { buttonClass, Data, Eyebrow, inlineLinkClass, SectionHeading, Spec, Status } from '@astra/ui'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
+import { useAstraState, useTelemetry, useUi } from '../context'
 import { type NeedsYouItem, useNeedsYou } from '../needsYou'
 import { connectedAgents, missionNo, missionRoute, orderedMissions } from '../select'
-import { useClaudeCodeTeam } from '../shared/claudeCode'
-import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
-import { ApprovalActions } from '../shared/thread'
 import {
-  aTopology,
-  type Shape,
-  SpecChips,
-  TopologyGlyph,
-  TopologySelect,
-  useDecider,
-  usePromptPreview,
-} from '../shared/topology'
-import { workModes } from '../shared/workMode'
+  MissionPrompt,
+  type MissionPromptHandle,
+  NoAgent,
+  PromptSummary,
+  seedOf,
+  useMissionDraft,
+} from '../shared/missionPrompt'
+import { ApprovalActions } from '../shared/thread'
 import { AppHeader, Page, ShareButton } from '../shell/AppHeader'
 import { missionLine } from '../shell/Sidebar'
 import { GettingStartedCard } from './Guide'
@@ -25,9 +20,6 @@ import { firstName } from './Onboarding'
 
 const rowLink =
   'flex min-h-11 items-center gap-4 border-b border-line-subtle text-ink no-underline transition-colors hover:bg-surface-raised'
-/** A choice in the prompt's toolbar: quiet until you reach for it. */
-const chipCls =
-  'h-8 max-w-56 cursor-pointer rounded-sm border border-line bg-transparent px-2 text-[13px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink focus:text-ink'
 
 /** Goals that show the whole loop on any repository, offered until you have started a mission of your own. */
 const EXAMPLE_GOALS = [
@@ -76,50 +68,17 @@ function NeedsYouRow({ item }: { item: NeedsYouItem }) {
   )
 }
 
-/** Under the goal box while no agent is connected: a mission needs one. */
-function NoAgent() {
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-surface-alt px-4 py-3"
-    >
-      <Status tone="needsYou">No agent is connected</Status>
-      <span className="min-w-0 grow basis-60 text-[13px] text-ink-muted">
-        A mission needs an agent to work on it.
-      </span>
-      <Link to="/setup/agents" className={buttonClass('text', 'sm')}>
-        Connect an agent →
-      </Link>
-    </div>
-  )
-}
-
 /** 4 · Home. */
 export function Home() {
   const s = useAstraState()
-  const client = useClient()
   const ui = useUi()
-  const navigate = useNavigate()
   const telemetry = useTelemetry()
-  const [goal, setGoal] = useState('')
-  const [shape, setShape] = useState<Shape>('auto')
-  const [workMode, setWorkMode] = useState<WorkMode>('build')
-  const [branch, setBranch] = useState('')
-  const decider = useDecider()
-  const claude = useClaudeCodeTeam(s)
-  const only = claude.on ? claude.agent : null
-  const preview = usePromptPreview(s, goal, shape, only)
-  const repo = s.repositories[ui.repoId]
+  const draft = useMissionDraft()
   const me = s.people[s.me]
-  // While the editor works on a connected host, the mission runs there too.
-  const onHost = useMissionHost()
-  const [placeError, setPlaceError] = useState<string | null>(null)
   const needs = useNeedsYou()
   const missions = orderedMissions(s, ui.repoId).slice(0, 5)
   const agents = connectedAgents(s)
-  // Who the runner node can seat: a mission with nobody to seat would start and do nothing.
-  const roster = rosterOf(s)
-  const goalBox = useRef<HTMLTextAreaElement>(null)
+  const goalBox = useRef<MissionPromptHandle>(null)
   // A first visit (no mission in this repository yet) starts in the goal box: typing is all that is left.
   const firstVisit = missions.length === 0
   const startHere = useRef(firstVisit)
@@ -128,42 +87,11 @@ export function Home() {
   useEffect(() => {
     if (startHere.current) goalBox.current?.focus()
   }, [])
-  // The box grows with what is typed, up to its cap, like a chat box: nothing to drag.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again whenever the text changes
-  useLayoutEffect(() => {
-    const box = goalBox.current
-    if (!box) return
-    box.style.height = 'auto'
-    if (box.scrollHeight > 0) box.style.height = `${box.scrollHeight}px`
-  }, [goal])
 
-  const start = async () => {
-    if (roster.length === 0) return
-    if (!goal.trim() || !repo) {
-      goalBox.current?.focus()
-      return
-    }
-    let place: MissionPlace
-    try {
-      place = await placeMission(client, onHost, repo)
-    } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
-      return
-    }
-    setPlaceError(null)
-    const id = await createMission(client, {
-      goal: goal.trim(),
-      topology: shape,
-      decide: decider.decide,
-      onlyAgentId: only?.id,
-      workMode,
-      repoId: place.repoId,
-      baseBranch: branch || repo.defaultBranch,
-      nodeId: place.nodeId,
-    })
-    if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
-    ui.setLastMissionId(id)
-    void navigate({ to: '/missions/$missionId', params: { missionId: id } })
+  const start = () => {
+    if (draft.roster.length === 0) return
+    if (!draft.goal.trim() || !draft.repo) goalBox.current?.focus()
+    else void draft.start()
   }
 
   return (
@@ -181,109 +109,30 @@ export function Home() {
         <h1 className="m-0 mt-4 text-display-md uppercase">
           {newHere ? 'Start your first mission.' : 'Start a mission.'}
         </h1>
-        <p className="m-0 mt-4 max-w-[640px] text-lead text-ink-muted">
-          {newHere
-            ? 'Describe what you want done. Your agents get to work, each on its own branch, and you choose what to merge.'
-            : 'Give one goal to every agent you have connected, from any vendor or harness.'}
-        </p>
+        {newHere ? (
+          <p className="m-0 mt-4 max-w-[640px] text-lead text-ink-muted">
+            Describe what you want done. Your agents get to work, each on its own branch, and you choose what
+            to merge.
+          </p>
+        ) : null}
 
-        {/* The prompt comes first: one box, what to do in it, and everything else a quiet choice under it. */}
-        <form
-          className="mt-8 flex flex-col rounded-sm border border-line-strong bg-surface-raised transition-colors focus-within:border-signal"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void start()
-          }}
-        >
-          <textarea
-            ref={goalBox}
-            aria-label="Goal"
-            aria-describedby="home-goal-keys"
-            rows={2}
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            onKeyDown={(e) => {
-              // Enter starts, as in every chat box; Shift+Enter is a new line. Never mid-composition (IME).
-              // The box shows focus itself (its border turns to the signal), so the field draws no second ring.
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey || e.altKey) return
-              e.preventDefault()
-              void start()
-            }}
-            placeholder="What should your agents do? For example: add rate limiting to the gateway and keep the public API unchanged."
-            className="box-border max-h-80 min-h-24 resize-none border-0 bg-transparent px-5 pt-5 pb-3 text-lead text-ink focus-visible:shadow-none placeholder:text-ink-muted"
-          />
-          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
-            <select
-              aria-label="Repository"
-              value={ui.repoId}
-              onChange={(e) => ui.setRepoId(e.target.value)}
-              className={`${chipCls} font-mono text-data`}
-            >
-              {Object.values(s.repositories).map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Branch"
-              value={branch || repo?.defaultBranch}
-              onChange={(e) => setBranch(e.target.value)}
-              className={`${chipCls} font-mono text-data`}
-            >
-              {[...new Set([repo?.defaultBranch ?? 'main', 'develop'])].map((b) => (
-                <option key={b}>{b}</option>
-              ))}
-            </select>
-            <TopologySelect value={shape} onChange={setShape} className={chipCls} />
-            <select
-              aria-label="What the agents may do"
-              value={workMode}
-              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
-              className={chipCls}
-            >
-              {workModes.map((w) => (
-                <option key={w} value={w}>
-                  {workModeInfo[w].label}
-                </option>
-              ))}
-            </select>
-            <div className="grow" />
-            <Button
-              type="submit"
-              className="px-6"
-              disabled={roster.length === 0}
-              title={roster.length === 0 ? 'Connect an agent first' : undefined}
-            >
-              Start mission →
-            </Button>
-          </div>
-          {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
-          {roster.length === 0 ? <NoAgent /> : null}
-        </form>
-        {/* What the prompt adds up to, as it is typed; then the quiet extras. */}
-        <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
-          <SpecChips prompt={goal} onChange={setGoal} focus={() => goalBox.current?.focus()} />
-          <div className="grow" />
-          {preview && roster.length > 0 ? (
-            <span className="flex items-center gap-2 text-ink-muted" aria-live="polite">
-              <TopologyGlyph shape={shape === 'auto' ? preview.topology : shape} width={32} />
-              <Spec>
-                {shape === 'auto' ? `Looks like ${aTopology(preview.topology)}` : aTopology(shape)} ·{' '}
-                {preview.seats.length} {preview.seats.length === 1 ? 'seat' : 'seats'} on{' '}
-                {only ? only.name : `${roster.length} ${roster.length === 1 ? 'agent' : 'agents'}`}
-              </Spec>
-            </span>
-          ) : null}
+        {/* The prompt comes first. What to do goes in it; how is a command or a mention away. */}
+        <div className="mt-8">
+          <MissionPrompt handle={goalBox} draft={draft} onStart={start}>
+            {draft.roster.length === 0 ? <NoAgent /> : null}
+          </MissionPrompt>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Spec id="home-goal-keys">Enter to start · Shift+Enter for a new line</Spec>
-          <div className="grow" />
-          <Link to="/missions/new" search={{ goal: goal || undefined }} className={inlineLinkClass}>
+        {/* One line under it: the keys, until there is a prompt to say what it comes to. */}
+        <div className="mt-3 flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div aria-live="polite">
+            {draft.preview && draft.roster.length > 0 ? (
+              <PromptSummary draft={draft} preview={draft.preview} />
+            ) : (
+              <Spec>Enter to start · Shift+Enter for a new line</Spec>
+            )}
+          </div>
+          <Link to="/missions/new" search={seedOf(draft)} className={inlineLinkClass}>
             More options
-          </Link>
-          <Link to="/setup/repo" className={inlineLinkClass}>
-            + Add a repository
           </Link>
         </div>
         {firstVisit ? (
@@ -296,7 +145,7 @@ export function Home() {
                     type="button"
                     className="flex w-full cursor-pointer flex-col gap-2 rounded-sm border border-line bg-transparent p-4 text-left text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
                     onClick={() => {
-                      setGoal(g.goal)
+                      draft.setGoal(g.goal)
                       goalBox.current?.focus()
                       telemetry.capture('example_goal_used', { index: i })
                     }}

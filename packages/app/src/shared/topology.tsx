@@ -1,5 +1,5 @@
 // How a mission's agents are organised, in the composers: the six choices (Auto and the five topologies), each
-// with a drawn glyph of its shape; the spec chips under the prompt; and the line that says who decides.
+// with a drawn glyph of its shape; what a prompt comes to as it is typed; and the line that says who decides.
 
 import {
   type AgentConnection,
@@ -11,14 +11,12 @@ import {
   rosterOf,
   type Seat,
   type State,
-  specSummary,
   type Topology,
   teamFor,
   topologies,
   topologyInfo,
-  withSection,
 } from '@astra/client'
-import { cx, Spec } from '@astra/ui'
+import { cx } from '@astra/ui'
 import { useMemo, useState } from 'react'
 import { useCredit } from '../credit'
 import { readStored, writeStored } from '../preferences'
@@ -171,35 +169,6 @@ export function TopologyPicker({ value, onChange }: { value: Shape; onChange: (s
   )
 }
 
-/** The six choices as a native select, for the quick composers. */
-export function TopologySelect({
-  value,
-  onChange,
-  className,
-  short,
-}: {
-  value: Shape
-  onChange: (shape: Shape) => void
-  className?: string
-  /** Where there is no room for more than a word, as in the phone composer. */
-  short?: boolean
-}) {
-  return (
-    <select
-      aria-label="How the agents are organised"
-      value={value}
-      onChange={(e) => onChange(e.target.value as Shape)}
-      className={className}
-    >
-      {shapes.map((shape) => (
-        <option key={shape} value={shape}>
-          {shape === 'auto' && !short ? 'Auto: Astra decides' : shapeInfo[shape].label}
-        </option>
-      ))}
-    </select>
-  )
-}
-
 export interface PromptPreview {
   /** The prompt without its spec sections. */
   goal: string
@@ -213,18 +182,20 @@ export interface PromptPreview {
   roster: number
 }
 
+const NOBODY: AgentConnection[] = []
+
 /**
  * What a prompt comes to, worked out as it is typed with the rules a runner node falls back to: the spec found
  * in it, the likely topology, and the team that topology would get from the connected agents (or from `only`,
- * when every seat goes to one agent). Null until there is a goal.
+ * when it names the agents that take every seat). Null until there is a goal.
  */
 export function usePromptPreview(
   s: State,
   prompt: string,
   shape: Shape,
-  only?: AgentConnection | null,
+  only: AgentConnection[] = NOBODY,
 ): PromptPreview | null {
-  const roster = useMemo(() => (only ? [only] : rosterOf(s)), [s, only])
+  const roster = useMemo(() => (only.length > 0 ? only : rosterOf(s)), [s, only])
   return useMemo(() => {
     const { goal, spec } = parseMissionSpec(prompt)
     if (!goal.trim()) return null
@@ -260,40 +231,6 @@ export function TopologyHint({ shape, preview }: { shape: Shape; preview: Prompt
   )
 }
 
-/**
- * Chips under the prompt that add a "Done when" or "Constraints" section to it, and what Astra has understood
- * of the spec so far. The spec stays plain text in the prompt: nothing else to fill in.
- */
-export function SpecChips({
-  prompt,
-  onChange,
-  focus,
-}: {
-  prompt: string
-  onChange: (prompt: string) => void
-  /** Puts the caret back in the prompt, at its end. */
-  focus?: () => void
-}) {
-  const summary = specSummary(parseMissionSpec(prompt).spec)
-  const chip =
-    'h-7 cursor-pointer rounded-sm border border-line bg-transparent px-3 text-kicker uppercase text-ink-muted hover:border-ink hover:text-ink'
-  const add = (section: 'doneWhen' | 'constraints') => {
-    onChange(withSection(prompt, section))
-    focus?.()
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={chip} onClick={() => add('doneWhen')}>
-        + Done when
-      </button>
-      <button type="button" className={chip} onClick={() => add('constraints')}>
-        + Constraint
-      </button>
-      <Spec aria-live="polite">{summary ? `Spec: ${summary}` : 'Optional: say when it is done'}</Spec>
-    </div>
-  )
-}
-
 const DECIDER_KEY = 'astra.decider'
 
 /**
@@ -319,15 +256,15 @@ export function useDecider(): {
 }
 
 /**
- * Says who decides an Auto topology, and lets the person keep the prompt on this computer. With every seat on
- * one agent the rules decide, on this computer.
+ * Says who decides an Auto topology, and lets the person keep the prompt on this computer. With the agents
+ * named the rules decide, on this computer.
  */
 export function DeciderLine({
   decider,
   onlyAgent,
 }: {
   decider: ReturnType<typeof useDecider>
-  /** The agent every seat goes to, when there is one. */
+  /** The agents every seat goes to, when they are named. */
   onlyAgent?: string | null
 }) {
   const link = 'cursor-pointer border-0 bg-transparent p-0 text-ink underline underline-offset-2'

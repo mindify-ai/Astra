@@ -211,8 +211,10 @@ async function main() {
     await page.getByText('Agents · 3 connected').waitFor()
     check(true, 'repository and agents synced')
 
+    await page.getByLabel('Goal').fill('/race')
+    await page.getByLabel('Goal').press('Enter')
+    await page.getByRole('button', { name: 'Remove Race' }).waitFor()
     await page.getByLabel('Goal').fill('Cache the pricing endpoint.')
-    await page.getByLabel('How the agents are organised').selectOption('race')
     await page.getByRole('button', { name: /start mission/i }).click()
     await page.getByRole('list', { name: 'Thread' }).waitFor()
     const missionId = decodeURIComponent(new URL(page.url()).pathname.split('/')[2])

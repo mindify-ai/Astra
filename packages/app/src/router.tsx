@@ -1,4 +1,4 @@
-import { GPU_PROVIDERS, type GpuProvider, guestOf } from '@astra/client'
+import { GPU_PROVIDERS, type GpuProvider, guestOf, type WorkMode } from '@astra/client'
 import {
   createHashHistory,
   createMemoryHistory,
@@ -49,6 +49,8 @@ import { Robotics } from './screens/Robotics'
 import { MobileSettings, Settings } from './screens/Settings'
 import { Thread } from './screens/Thread'
 import { Welcome } from './screens/Welcome'
+import { type Shape, shapes } from './shared/topology'
+import { workModes } from './shared/workMode'
 import { CommandPalette } from './shell/CommandPalette'
 import { Frame } from './shell/Frame'
 import { MiniBrowser } from './shell/MiniBrowser'
@@ -180,11 +182,17 @@ const connectRoute = createRoute({
 const launchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/missions/new',
-  validateSearch: (search: Record<string, unknown>): { goal?: string } =>
-    typeof search.goal === 'string' ? { goal: search.goal } : {},
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { goal?: string; shape?: Shape; mode?: WorkMode; base?: string } => ({
+    goal: typeof search.goal === 'string' ? search.goal : undefined,
+    shape: shapes.find((x) => x === search.shape),
+    mode: workModes.find((x) => x === search.mode),
+    base: typeof search.base === 'string' ? search.base : undefined,
+  }),
   component: function LaunchRoute() {
-    const { goal } = launchRoute.useSearch()
-    return <Launch initialGoal={goal ?? ''} />
+    const { goal, shape, mode, base } = launchRoute.useSearch()
+    return <Launch seed={{ goal, shape, workMode: mode, base }} />
   },
 })
 const threadRoute = createRoute({

@@ -126,7 +126,7 @@ describe('every seat on Claude Code', () => {
       decide: 'jev',
       repoId: repoOf(c),
       baseBranch: 'main',
-      onlyAgentId: 'a-claude-code',
+      onlyAgentIds: ['a-claude-code'],
     })
     const m = c.getState().missions[id]
     expect(m?.decision).toMatchObject({ state: 'decided', source: 'rules', decidedBy: null })
@@ -143,7 +143,7 @@ describe('every seat on Claude Code', () => {
       topology: 'swarm',
       repoId: repoOf(c),
       baseBranch: 'main',
-      onlyAgentId: 'a-claude-code',
+      onlyAgentIds: ['a-claude-code'],
     })
     const m = c.getState().missions[id]
     expect(m?.decision).toMatchObject({ state: 'decided', source: 'person', topology: 'swarm' })
@@ -162,7 +162,7 @@ describe('every seat on Claude Code', () => {
       topology: 'auto',
       repoId: repoOf(c),
       baseBranch: 'main',
-      onlyAgentId: 'a-claude-code',
+      onlyAgentIds: ['a-claude-code'],
       agents: [{ agentId: 'a-codex', role: 'builder', enabled: true }],
     })
     expect(teamOf(c, id).map((ma) => ma.agentId)).toEqual(['a-codex'])

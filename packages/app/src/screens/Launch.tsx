@@ -1,14 +1,12 @@
 import {
   type Access,
   type AgentConnection,
-  createMission,
   rolesFor,
   rosterOf,
   type Seat,
   seat,
   slugify,
   titleFromGoal,
-  type WorkMode,
   workModeInfo,
 } from '@astra/client'
 import {
@@ -22,27 +20,17 @@ import {
   RadioCard,
   Select,
   Spec,
-  TextArea,
   TextInput,
 } from '@astra/ui'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useAstraState, useClient, useUi } from '../context'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { useAstraState, useUi } from '../context'
 import { missionAgentName, orderedMissions, roleName } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
 import { Check } from '../shared/check'
-import { useClaudeCodeTeam } from '../shared/claudeCode'
-import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from '../shared/missionHost'
-import {
-  DeciderLine,
-  type Shape,
-  SpecChips,
-  shapeInfo,
-  TopologyHint,
-  TopologyPicker,
-  useDecider,
-  usePromptPreview,
-} from '../shared/topology'
+import { RunsOnHost } from '../shared/missionHost'
+import { agentNames, type DraftSeed, MissionPrompt, useMissionDraft } from '../shared/missionPrompt'
+import { DeciderLine, type Shape, shapeInfo, TopologyHint, TopologyPicker } from '../shared/topology'
 import { workModes } from '../shared/workMode'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { defaultTeam, seatedTeam } from '../team'
@@ -57,22 +45,23 @@ const rowKey = () => `row-${++rows}`
 
 /**
  * The rows a hand-made team starts from. With Auto, one per connected agent in the role it is known for, as
- * before topologies. With a named shape, the seats a runner node would give it. With every seat on one agent
- * (`only`), the seats that shape would get on it; Auto takes the shape the rules see in the prompt (`likely`).
+ * before topologies. With a named shape, the seats a runner node would give it. With every seat on named agents
+ * (`only`), the seats that shape would get on them; Auto takes the shape the rules see in the prompt (`likely`).
  */
 const teamRows = (
   s: ReturnType<typeof useAstraState>,
   shape: Shape,
-  only: AgentConnection | null,
+  only: AgentConnection[],
   likely: Seat[],
 ): TeamRow[] => {
-  const roster = only ? [only] : rosterOf(s)
-  const team = only
+  const first = only[0]
+  const roster = first ? only : rosterOf(s)
+  const team = first
     ? shape === 'auto'
       ? likely.length > 0
         ? seatedTeam(s, likely)
-        : [{ agent: only, role: 'builder' as const }]
-      : seatedTeam(s, seat(rolesFor(shape, 40, 30, 40, 1), roster))
+        : [{ agent: first, role: 'builder' as const }]
+      : seatedTeam(s, seat(rolesFor(shape, 40, 30, 40, only.length), roster))
     : shape === 'auto'
       ? defaultTeam(s, 'split')
       : seatedTeam(s, seat(rolesFor(shape, 40, 30, 40, roster.length), roster))
@@ -87,28 +76,16 @@ const teamRows = (
 
 const PLACEHOLDER = `Add token-bucket rate limiting to the gateway.
 
-Done when:
-- The gateway tests pass
-
-Constraints:
-- The public API stays unchanged`
+Type / for commands, @ for files and agents.`
 
 /** 5 · New mission. */
-export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
+export function Launch({ seed }: { seed?: DraftSeed }) {
   const s = useAstraState()
-  const client = useClient()
   const ui = useUi()
-  const navigate = useNavigate()
-  const [goal, setGoal] = useState(initialGoal)
-  const goalField = useRef<HTMLDivElement | null>(null)
-  const [shape, setShape] = useState<Shape>('auto')
-  const [workMode, setWorkMode] = useState<WorkMode>('build')
+  const draft = useMissionDraft(seed)
+  const { goal, shape, setShape, workMode, setWorkMode, decider, claude, only, preview, roster, repo } = draft
+  const onlyIds = only.map((a) => a.id).join(',')
   const [branch, setBranch] = useState('')
-  const decider = useDecider()
-  const claude = useClaudeCodeTeam(s)
-  const only = claude.on ? claude.agent : null
-  const preview = usePromptPreview(s, goal, shape, only)
-  const roster = rosterOf(s)
   // The team is Astra's to seat until you customise it; then it is yours, and stays as you left it.
   const [custom, setCustom] = useState(false)
   const [team, setTeamRows] = useState<TeamRow[]>([])
@@ -121,13 +98,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the connected agents or the shape change
   useEffect(() => {
     if (custom && !edited) setTeamRows(teamRows(s, shape, only, preview?.seats ?? []))
-  }, [connected, shape, only])
+  }, [connected, shape, onlyIds])
   const [options, setOptions] = useState(false)
   const [managing, setManaging] = useState(false)
-  const repo = s.repositories[ui.repoId]
-  // While the editor works on a connected host, the mission runs there too.
-  const onHost = useMissionHost()
-  const [placeError, setPlaceError] = useState<string | null>(null)
 
   // People default to the access they had on the most recent mission; everyone else can watch.
   const [people, setPeople] = useState<Record<string, Access>>(() => {
@@ -172,24 +145,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
 
   const ready = !!goal.trim() && (custom ? team.some((t) => t.enabled) : roster.length > 0)
 
-  const start = async () => {
-    if (!ready || !repo) return
-    let place: MissionPlace
-    try {
-      place = await placeMission(client, onHost, repo)
-    } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
-      return
-    }
-    setPlaceError(null)
-    const id = await createMission(client, {
-      goal: goal.trim(),
-      topology: shape,
-      decide: decider.decide,
-      workMode,
-      repoId: place.repoId,
-      nodeId: place.nodeId,
-      baseBranch: repo.defaultBranch,
+  const start = () => {
+    if (!ready) return
+    void draft.start({
       branch: branch || undefined,
       agents: custom
         ? team.map(({ agentId, role, enabled, agentTypeId }) => ({
@@ -199,12 +157,8 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
             agentTypeId,
           }))
         : undefined,
-      onlyAgentId: !custom && only ? only.id : undefined,
       people: Object.entries(people).map(([personId, access]) => ({ personId, access })),
     })
-    if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
-    ui.setLastMissionId(id)
-    void navigate({ to: '/missions/$missionId', params: { missionId: id } })
   }
 
   const cancelTo = ui.lastMissionId && s.missions[ui.lastMissionId] ? ui.lastMissionId : null
@@ -234,36 +188,8 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
       }
     >
       <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-8 px-4 py-6 sm:px-6 sm:py-12">
-        <div className="flex flex-col gap-2">
-          <h1 className="m-0 text-display-sm uppercase">What should the agents do?</h1>
-        </div>
-        <div className="flex flex-col gap-3" ref={goalField}>
-          <Field label="Goal">
-            {(id) => (
-              <TextArea
-                id={id}
-                rows={8}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void start()
-                }}
-                placeholder={PLACEHOLDER}
-              />
-            )}
-          </Field>
-          <SpecChips
-            prompt={goal}
-            onChange={setGoal}
-            focus={() => {
-              const box = goalField.current?.querySelector('textarea')
-              if (!box) return
-              box.focus()
-              // After React has written the new prompt, so the caret lands at its end.
-              requestAnimationFrame(() => box.setSelectionRange(box.value.length, box.value.length))
-            }}
-          />
-        </div>
+        <h1 className="m-0 text-display-sm uppercase">What should the agents do?</h1>
+        <MissionPrompt full draft={draft} onStart={start} mentionAgents={!custom} placeholder={PLACEHOLDER} />
 
         <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
           <legend className="mb-3 p-0 text-kicker uppercase text-ink-muted">How</legend>
@@ -275,7 +201,9 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
           ) : (
             <TopologyHint shape={shape} preview={preview} />
           )}
-          {shape === 'auto' && !custom ? <DeciderLine decider={decider} onlyAgent={only?.name} /> : null}
+          {shape === 'auto' && !custom ? (
+            <DeciderLine decider={decider} onlyAgent={agentNames(only)} />
+          ) : null}
         </fieldset>
 
         <section className="flex flex-col gap-3" aria-label="Team">
@@ -372,8 +300,8 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line-subtle px-3 py-3">
               <div className="flex flex-[1_1_320px] flex-col gap-1">
                 <span>
-                  {only
-                    ? `Every role runs on ${only.name}, whatever the shape.`
+                  {only.length > 0
+                    ? `Every role runs on ${agentNames(only)}, whatever the shape.`
                     : `Astra picks the team from your ${roster.length} connected ${roster.length === 1 ? 'agent' : 'agents'}.`}
                 </span>
                 {seats.length > 0 ? (
@@ -388,7 +316,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
               </Button>
             </div>
           )}
-          {claude.agent && !custom ? (
+          {claude.agent && !custom && draft.named.length === 0 ? (
             <Check checked={claude.on} onChange={claude.setOn}>
               Run every seat on {claude.agent.name}
             </Check>
@@ -498,7 +426,7 @@ export function Launch({ initialGoal = '' }: { initialGoal?: string }) {
           ) : null}
         </section>
 
-        {onHost ? <RunsOnHost host={onHost} error={placeError} /> : null}
+        {draft.onHost ? <RunsOnHost host={draft.onHost} error={draft.placeError} /> : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-6">
           <Button className="px-6" onClick={start} disabled={!ready}>
             Start mission →
