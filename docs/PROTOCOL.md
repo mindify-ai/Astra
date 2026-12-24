@@ -390,6 +390,27 @@ a node never hands one over blindly:
   exactly like an agent's own `command` (see SR-03 in `docs/SECURITY-REVIEW.md`): share a workspace only with
   people you would let run commands on your runner nodes.
 
+## Plugins
+
+A plugin is one JSON file that adds skills, agent types and MCP servers together and takes them away together.
+`@astra/client` `plugins.ts` reads the file; [PLUGINS.md](PLUGINS.md) describes it for people writing one.
+
+Plugins add **no entity kind and no command**. A node, phone or relay that meets a kind it doesn't know can't decode
+the frame it came in, so a new kind would stop every older app in the workspace from syncing. Everything is an entity
+that older versions already read:
+
+- Each part is an ordinary `skill`, `agentType` or `mcpServer` with a fixed id,
+  `plugin:<pluginId>:<kind>:<partId>`. Installing twice, or on two devices at once, gives one copy.
+- The plugin itself is recorded as a `skill` with the id `plugin:<pluginId>`, `enabled: false`, and the checked file
+  as JSON in `instructions`. It is off, so no runner node of any version puts it in a brief. Clients don't list it
+  as a skill; one from before plugins shows it as `Plugin: <name>`, off.
+- Installing and updating is one batch: deletes for parts the new version no longer has, a `put` for each part, then
+  the record. An update keeps whether a skill or server is on, and the agent an agent type runs on.
+- Removing deletes the parts and the record.
+
+Runner nodes treat a plugin's parts like any others, so the size limits for skills and the trust model for MCP
+servers apply unchanged.
+
 ## Notes
 
 A note is a page for ideas, plans and specs. It belongs to the workspace, not to a repository, so it is the same

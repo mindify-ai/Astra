@@ -18,6 +18,15 @@ import {
   planNoteWrites,
   posSpread,
 } from './notes'
+import {
+  installedPlugins,
+  type Plugin,
+  pluginNeedsAgent,
+  pluginParts,
+  pluginProblem,
+  pluginRecord,
+  pluginRecordId,
+} from './plugins'
 import type { PresetSkill } from './skillCatalog'
 import { parseMissionSpec } from './spec'
 import type { AstraClient, CommandOutcome } from './store'
@@ -686,6 +695,46 @@ export function setMcpServerEnabled(client: AstraClient, serverId: Id, enabled: 
 
 export function deleteMcpServer(client: AstraClient, serverId: Id) {
   return client.submit([{ type: 'delete', entityKind: 'mcpServer', id: serverId }])
+}
+
+/** The deletes that take away a plugin's parts, all but the ones in `keep`. */
+const deleteParts = (state: State, pluginId: string, keep: ReadonlySet<Id> = new Set()): OpBody[] => {
+  const installed = installedPlugins(state).find((p) => p.id === pluginId)
+  if (!installed) return []
+  return [...installed.skills, ...installed.agentTypes, ...installed.mcpServers]
+    .filter((e) => !keep.has(e.id))
+    .map((e) => ({ type: 'delete', entityKind: e.kind, id: e.id }))
+}
+
+/**
+ * Installs a plugin, or replaces the installed version of it: its parts are written as the file has them, and
+ * parts the new version no longer has are deleted. `agentId` is the agent its new agent types run on. Throws
+ * when it can't be installed (`pluginProblem`).
+ */
+export async function installPlugin(
+  client: AstraClient,
+  plugin: Plugin,
+  { agentId }: { agentId?: Id | null } = {},
+): Promise<void> {
+  const state = client.getState()
+  const problem = pluginProblem(state, plugin)
+  if (problem) throw new Error(problem)
+  if (!agentId && pluginNeedsAgent(state, plugin))
+    throw new Error('Connect an agent for its agent types first')
+  const parts = pluginParts(state, plugin, agentId ?? '')
+  await client.submit([
+    ...deleteParts(state, plugin.id, new Set(parts.map((e) => e.id))),
+    ...parts.map((entity): OpBody => ({ type: 'put', entity })),
+    { type: 'put', entity: pluginRecord(plugin) },
+  ])
+}
+
+/** Removes a plugin and everything it added. Agents already added as one of its types keep their role. */
+export async function removePlugin(client: AstraClient, pluginId: string): Promise<void> {
+  await client.submit([
+    ...deleteParts(client.getState(), pluginId),
+    { type: 'delete', entityKind: 'skill', id: pluginRecordId(pluginId) },
+  ])
 }
 
 /** "Astra local" (Mindify AI): Astra's own loop in the runner, Claude online and a local model offline. */

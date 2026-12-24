@@ -46,6 +46,7 @@ export * from './missionControl'
 export { MockClient, type MockOptions } from './mock'
 export * from './noteSharing'
 export * from './notes'
+export * from './plugins'
 export * from './policy'
 export * from './reducer'
 export {

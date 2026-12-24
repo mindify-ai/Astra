@@ -188,6 +188,11 @@ permission requests to approvals, confine file and terminal access to the worktr
 `{verb, target}`. Then add a seed or connect row (an `agent` entity with `category` and `transport`) so it shows
 on the Connect screen.
 
+**New plugin, or a change to the format.** The file format and its checks are in `packages/client/src/plugins.ts`,
+described in `docs/PLUGINS.md`. A plugin that comes with Astra is a file in `packages/client/src/plugins/`, listed in
+`pluginCatalog`; raise its `version` when you change it, or nobody is offered the update. Plugins are stored as
+ordinary skills, agent types and MCP servers: don't add an entity kind for them, since older apps can't sync past one.
+
 **New hardware preview (CAD/EDA).** Previews live in `packages/app/src/preview/`: map the extension in
 `formats.ts`, write a pure parser (text in, plain data out, throws a readable error), a view built on
 `PreviewFrame`, and a case in `Preview.tsx`. Draw with token classes (`stroke-warning`, `fill-chart-3`), never
