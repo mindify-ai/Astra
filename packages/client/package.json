@@ -17,6 +17,7 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@tauri-apps/api": "2.12.5",
+    "fflate": "0.8.3",
     "idb-keyval": "6.3.0",
     "posthog-js": "1.451.2"
   },

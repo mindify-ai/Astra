@@ -1,4 +1,13 @@
-import { demoSeed, type FilesHost, MockClient, memoryFiles, type SeedFile } from '@astra/client'
+import {
+  demoSeed,
+  type FilesHost,
+  type FoldersHost,
+  MockClient,
+  memoryFiles,
+  type OpenFolder,
+  type RememberedFolder,
+  type SeedFile,
+} from '@astra/client'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -338,6 +347,97 @@ describe('code editor', () => {
       .join('\n')
     expect(editor).toBe(expected)
     expect(diff?.lines.some((l) => l.kind === 'del' && editor.includes(l.text))).toBe(false)
+  })
+
+  describe('in a browser', () => {
+    const opened = (name: string, saves: OpenFolder['saves'] = 'disk') => ({
+      name,
+      saves,
+      files: spyFiles({ 'main.ts': `// ${name}` }),
+    })
+    const foldersHost = (over: Partial<FoldersHost>): FoldersHost => ({
+      inPlace: true,
+      pick: async () => null,
+      remembered: async () => null,
+      unlock: async () => opened('unused'),
+      close: vi.fn(async () => {}),
+      reset: async () => {},
+      ...over,
+    })
+    const mountWeb = (folders: FoldersHost, seed: SeedFile = seedWith(null)) =>
+      render(
+        <AstraApp
+          client={new MockClient({ seed, latency: 0 })}
+          platform="web"
+          history={{ memory: '/code' }}
+          host={{ folders }}
+        />,
+      )
+    const leaving = () => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+
+    it('opens a folder on this computer from the demo files, and edits and saves it', async () => {
+      const folder = opened('gateway-local')
+      const pick = vi.fn(async () => folder)
+      mountWeb(foldersHost({ pick }))
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: 'OPEN FOLDER' }))
+      expect(pick).toHaveBeenCalledWith('r-gateway')
+      expect(await screen.findByText('FOLDER ON THIS COMPUTER')).toBeTruthy()
+      expect(screen.queryByText('DEMO FILES · CHANGES STAY IN THIS TAB')).toBeNull()
+      await user.click(await screen.findByRole('treeitem', { name: 'main.ts' }))
+      const editor = await editorFor('main.ts')
+      expect(leaving()).toBe(false)
+      await typeAtEnd(editor, '!')
+      expect(leaving()).toBe(true)
+      await user.keyboard('{Control>}s{/Control}')
+      expect(folder.files.write).toHaveBeenCalledWith('gateway-local', 'main.ts', '// gateway-local!')
+      await waitFor(() => expect(leaving()).toBe(false))
+    })
+
+    it('asks before closing a folder with unsaved edits', async () => {
+      const host = foldersHost({
+        remembered: async (): Promise<RememberedFolder> => ({ status: 'open', folder: opened('a') }),
+      })
+      mountWeb(host)
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('treeitem', { name: 'main.ts' }))
+      await typeAtEnd(await editorFor('main.ts'), '!')
+      await user.click(screen.getByRole('button', { name: 'CLOSE FOLDER' }))
+      expect(host.close).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'DISCARD UNSAVED EDITS' }))
+      expect(host.close).toHaveBeenCalledWith('r-gateway')
+      expect(await screen.findByText('DEMO FILES · CHANGES STAY IN THIS TAB')).toBeTruthy()
+    })
+
+    it('opens last time’s folder again with a click, and says when the browser refuses', async () => {
+      const unlock = vi
+        .fn<FoldersHost['unlock']>()
+        .mockRejectedValueOnce(new Error('The browser didn’t let Astra use it.'))
+        .mockResolvedValueOnce(opened('gateway-local'))
+      mountWeb(foldersHost({ remembered: async () => ({ status: 'locked', name: 'gateway-local' }), unlock }))
+      const user = userEvent.setup()
+      const again = await screen.findByRole('button', { name: 'OPEN FOLDER AGAIN' })
+      await user.click(again)
+      expect((await screen.findByRole('alert')).textContent).toContain('didn’t let Astra')
+      await user.click(again)
+      expect(await screen.findByRole('treeitem', { name: 'main.ts' })).toBeTruthy()
+    })
+
+    it('needs no repository, and says when saving downloads', async () => {
+      const seed = { ...demoSeed, entities: demoSeed.entities.filter((e) => e.kind !== 'repository') }
+      const pick = vi.fn(async () => opened('notes', 'download'))
+      mountWeb(foldersHost({ inPlace: false, pick }), seed)
+      const user = userEvent.setup()
+      expect(await screen.findByText(/This browser can only open a copy/)).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'OPEN FOLDER' }))
+      // Folders are kept by repository; with none there is still one to open.
+      expect(pick).toHaveBeenCalledWith('')
+      expect(await screen.findByText('COPY · SAVING DOWNLOADS THE FILE')).toBeTruthy()
+    })
   })
 
   it('builds demo files only from the repository’s own missions', () => {

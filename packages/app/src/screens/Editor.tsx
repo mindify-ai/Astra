@@ -4,6 +4,7 @@ import {
   type FilesHost,
   type KernelHost,
   type LatexHost,
+  MAX_TEXT_BYTES,
   type MemoryFile,
   memoryFiles,
   type State,
@@ -38,7 +39,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useAstraState, useHost, useUi } from '../context'
+import { useAstraState, useHost, usePlatform, useUi } from '../context'
 import type { DocModel } from '../preview/docs/document'
 import {
   documentKind,
@@ -66,6 +67,7 @@ import {
   previousChange,
 } from '../shared/codeEditor'
 import { setLatexHints } from '../shared/latexLanguage'
+import { FolderBar, type LocalFolderApi, useLocalFolder } from '../shared/localFolder'
 import { hostLabel, type RemoteFolder, type SshApi, useRemoteFolder, useSsh } from '../shared/ssh'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { LayoutMenu, Workbench } from '../shell/Workbench'
@@ -176,7 +178,8 @@ const folderName = (path: string) => path.replace(/\/+$/, '').split('/').pop() |
 /**
  * The code editor for the current repository: explorer, open-file tabs, editor and status bar. While an SSH
  * host or a codespace is connected, it works on the files there instead (a folder on the host, its
- * repository by default), as the terminal's new shells do.
+ * repository by default), as the terminal's new shells do. In a browser it works in the folder on this computer
+ * that you open for the repository.
  */
 export function Editor() {
   const s = useAstraState()
@@ -187,6 +190,8 @@ export function Editor() {
   const remoteFiles = target && ssh ? ssh.files(target) : null
   const { folder, choose } = useRemoteFolder(remoteFiles ? target : null)
   const repo = s.repositories[ui.repoId]
+  const local = useLocalFolder(host.files ? undefined : host.folders, repo?.id ?? '')
+  const [dirty, setDirty] = useState(false)
   const { missions, results } = s
   const demo = useMemo(() => {
     if (host.files || !repo) return null
@@ -221,6 +226,22 @@ export function Editor() {
           {folder.error} Pick a folder there above, or work on this computer.
         </Empty>
       )
+  } else if (local?.state.status === 'open') {
+    const { folder: opened, serial } = local.state
+    body = (
+      <Workspace
+        key={`folder\u0000${serial}`}
+        files={opened.files}
+        root={opened.name}
+        repoName={opened.name}
+        demo={false}
+        onDirty={setDirty}
+      />
+    )
+  } else if (local?.state.status === 'loading') {
+    body = null
+  } else if (local && (local.state.status === 'locked' || !demo)) {
+    body = <OpenFolderPage api={local} inPlace={host.folders?.inPlace ?? false} repoName={repo?.name} />
   } else if (!repo) {
     body = (
       <Empty title="No repository yet." action>
@@ -246,7 +267,16 @@ export function Editor() {
       </Empty>
     )
   } else if (demo) {
-    body = <Workspace key={repo.id} files={demo} root={repo.path ?? repo.name} repoName={repo.name} demo />
+    body = (
+      <Workspace
+        key={repo.id}
+        files={demo}
+        root={repo.path ?? repo.name}
+        repoName={repo.name}
+        demo
+        openFolder={local ?? undefined}
+      />
+    )
   } else {
     body = (
       <Empty title="Editing files needs the desktop app.">
@@ -259,14 +289,19 @@ export function Editor() {
   const where = ssh?.connected.some((a) => ssh.files(a)) ? (
     <WorkOn ssh={ssh} folder={target ? folder : null} onChoose={choose} />
   ) : null
+  const bar =
+    !target && local?.state.status === 'open' ? (
+      <FolderBar folder={local.state.folder} api={local} dirty={dirty} />
+    ) : null
 
   return (
     <Page fill header={<AppHeader title="Code" actions={<LayoutMenu />} />}>
       <h1 className="sr-only">Code editor</h1>
       <Workbench>
-        {where ? (
+        {where || bar ? (
           <div className="flex min-h-0 min-w-0 grow flex-col">
             {where}
+            {bar}
             <div className="flex min-h-0 min-w-0 grow">{body}</div>
           </div>
         ) : (
@@ -406,6 +441,52 @@ function Empty({ title, action, children }: { title: string; action?: boolean; c
   )
 }
 
+/** In a browser, before a folder is open: opens one, or the one from last time again. */
+function OpenFolderPage({
+  api,
+  inPlace,
+  repoName,
+}: {
+  api: LocalFolderApi
+  inPlace: boolean
+  repoName?: string
+}) {
+  const locked = api.state.status === 'locked' ? api.state.name : null
+  return (
+    <main className="mx-auto flex w-full max-w-[720px] flex-col gap-6 overflow-y-auto px-6 py-24">
+      <Eyebrow>Code</Eyebrow>
+      <h2 className="m-0 text-title">{locked ? `Open ${locked} again.` : 'Open a folder to edit.'}</h2>
+      <p className="m-0 text-ink-muted">
+        {locked
+          ? 'Your browser asks before Astra can use this folder after a reload.'
+          : `Pick ${repoName ? `your copy of ${repoName}` : 'a project folder'} on this computer to browse and edit its files. They stay on this computer: nothing is uploaded.`}
+        {inPlace
+          ? null
+          : ' This browser can only open a copy: saving a file downloads it. Chrome and Edge save into the folder.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        {locked ? (
+          <button type="button" className={buttonClass('primary', 'md')} onClick={api.unlock}>
+            OPEN FOLDER AGAIN
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={buttonClass(locked ? 'outline' : 'primary', 'md')}
+          onClick={api.pick}
+        >
+          {locked ? 'OPEN ANOTHER FOLDER' : 'OPEN FOLDER'}
+        </button>
+      </div>
+      {api.error ? (
+        <p role="alert" className="m-0 text-danger">
+          {api.error}
+        </p>
+      ) : null}
+    </main>
+  )
+}
+
 // ── Workspace ──────────────────────────────────────────────────────────────
 
 type Dir =
@@ -443,9 +524,6 @@ interface Doc {
   rev?: number
 }
 
-/** The largest file that opens as text to edit (the hosts' own limit); a larger mesh is only drawn. */
-const MAX_TEXT_BYTES = 2 * 1024 * 1024
-
 const isDirty = (d: Doc) => d.status === 'ready' && (d.model ? d.model !== d.savedModel : d.text !== d.saved)
 const HISTORY = 200
 const hasChanges = (d: DiffCount | null | undefined): d is DiffCount => !!d && (d.added > 0 || d.removed > 0)
@@ -458,6 +536,8 @@ function Workspace({
   kernel,
   remote,
   demo,
+  openFolder,
+  onDirty,
 }: {
   files: FilesHost
   root: string
@@ -469,8 +549,13 @@ function Workspace({
   /** The connected host the files are on (its alias); this machine when left out. */
   remote?: string
   demo: boolean
+  /** Beside the demo's files, in a browser: opens a folder on this computer instead. */
+  openFolder?: LocalFolderApi
+  /** Told when the first unsaved edit is made, and when none is left. */
+  onDirty?: (dirty: boolean) => void
 }) {
   const navigate = useNavigate()
+  const { platform } = usePlatform()
   const [dirs, setDirs] = useState<Record<string, Dir>>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [docs, setDocs] = useState<Doc[]>([])
@@ -850,6 +935,20 @@ function Workspace({
     )
   }, [])
 
+  const unsaved = docs.some(isDirty)
+  useEffect(() => {
+    onDirty?.(unsaved)
+    return () => onDirty?.(false)
+  }, [onDirty, unsaved])
+  // Closing a browser tab is one key away from closing a file: ask before it takes edits with it.
+  const guard = unsaved && !demo && platform === 'web'
+  useEffect(() => {
+    if (!guard) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [guard])
+
   const doc = docs.find((d) => d.path === active) ?? null
   const previewable = doc && !doc.model ? previewKind(doc.path) !== null : false
   const previewing = previewable && (doc?.preview === true || doc?.bytes !== undefined)
@@ -1015,6 +1114,16 @@ function Workspace({
               notebooks/ and a LaTeX paper with Markdown notes under writing/. Nothing is written to disk;
               reloading discards edits.
             </span>
+            {openFolder ? (
+              <button type="button" className={buttonClass('outline', 'sm')} onClick={openFolder.pick}>
+                OPEN FOLDER
+              </button>
+            ) : null}
+            {openFolder?.error ? (
+              <span role="alert" className="text-body-sm text-danger">
+                {openFolder.error}
+              </span>
+            ) : null}
           </div>
         ) : null}
         <div

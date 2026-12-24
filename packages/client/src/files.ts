@@ -8,7 +8,8 @@ export interface FileEntry {
 /**
  * Reads and writes the files of a repository folder for the code editor. Every `path`/`dir` is relative
  * to `root` ("" is the root itself); implementations refuse anything that would leave `root`.
- * The desktop shell provides one backed by the disk; the web and tests use `memoryFiles`.
+ * The desktop shell provides one backed by the disk, a browser one for a folder it opened (`folders.ts`); the
+ * demo and tests use `memoryFiles`.
  */
 export interface FilesHost {
   /** The folder's entries, folders first, then by name. */
@@ -36,6 +37,9 @@ export interface FilesHost {
 /** The largest file `readBytes` and `writeBytes` handle; the desktop shell enforces the same limit. */
 export const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 
+/** The largest file `read` and `write` handle; the desktop shell enforces the same limit. */
+export const MAX_TEXT_BYTES = 2 * 1024 * 1024
+
 /** What a memory tree holds for a file: text, bytes, or bytes fetched the first time the file is opened. */
 export type MemoryFile = string | Uint8Array | (() => Promise<Uint8Array>)
 
@@ -52,7 +56,8 @@ export function relativeSegments(path: string): string[] {
   return parts
 }
 
-const byKindThenName = (a: FileEntry, b: FileEntry) =>
+/** The explorer's order: folders first, then by name. */
+export const byKindThenName = (a: FileEntry, b: FileEntry) =>
   a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1
 
 /**
