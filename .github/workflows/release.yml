@@ -2,8 +2,9 @@ name: Release apps
 
 # Builds installers for every platform. Run by hand, or push a tag like v0.1.0.
 # Every run uploads the installers as workflow artifacts: open the run in the Actions tab and download them under
-# "Artifacts" (kept 30 days). Every run also attaches the installers (desktop, Android, iOS simulator) to a GitHub
-# release (see the publish job), where anyone can download them without signing in once the release is published.
+# "Artifacts" (kept 30 days). Unless attach_to_release is off, the run also attaches the installers (desktop, Android,
+# iOS simulator) to a GitHub release (see the publish job), where anyone can download them without signing in once the
+# release is published.
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +16,10 @@ on:
         description: Release to attach the installers to (blank = the app version, e.g. 0.4.1; made as a draft if missing)
         type: string
         default: ""
+      attach_to_release:
+        description: Attach the installers to the release (off = test build; they stay on the run, under Artifacts)
+        type: boolean
+        default: true
   push:
     tags: ["v*"]
 
@@ -27,6 +32,9 @@ permissions:
 env:
   RUST_TOOLCHAIN: "1.100.1"
 
+# Every Apple build runs on an Intel Mac runner and cross-compiles for Apple silicon. GitHub is short of arm64 Macs
+# (macos-latest, macos-26, macos-15): a job none picks up within 15 minutes is cancelled, and one missing installer
+# holds back the whole release (https://github.com/orgs/community/discussions/211885).
 jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
@@ -39,14 +47,14 @@ jobs:
               name: macOS (Apple silicon),
               artifact: macos-arm64,
               arch: aarch64,
-              os: macos-latest,
+              os: macos-26-intel,
               args: "--target aarch64-apple-darwin",
             }
           - {
               name: macOS (Intel),
               artifact: macos-x64,
               arch: x86_64,
-              os: macos-latest,
+              os: macos-26-intel,
               args: "--target x86_64-apple-darwin",
             }
           - { name: Windows, artifact: windows, arch: x86_64, os: windows-latest, args: "" }
@@ -156,7 +164,7 @@ jobs:
             Already have Astra 0.6.0 or later? It finds this release by itself: choose **Update now** in the app.
           releaseDraft: true
           # The publish job writes latest.json from every platform's build (apps/desktop/scripts/updater-manifest.mjs).
-          includeUpdaterJson: false
+          uploadUpdaterJson: false
       # Fail the job (the release stays a draft) if the bundle's signature is broken, which is what makes
       # Gatekeeper call the app "damaged". Checks the .app and the copy inside the .dmg that users download.
       - name: Verify macOS signature
@@ -274,7 +282,7 @@ jobs:
 
   ios:
     name: iOS
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -310,6 +318,7 @@ jobs:
   publish:
     name: Attach installers to the release
     needs: [desktop, android, ios]
+    if: github.event_name == 'push' || inputs.attach_to_release
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -318,6 +327,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/installers
+          # Installers only: the container jobs' Docker build records are artifacts of this run too.
+          pattern: "{desktop-*,android,ios-simulator}"
           merge-multiple: true
       - name: Upload to the release
         env:
