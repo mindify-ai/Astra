@@ -1,0 +1,153 @@
+{
+  "$comment": "The skill kits the app ships, each at a pinned commit. `pnpm skills:import` writes packages/client/src/generated/skillKits.ts from it; read what changed before you move a commit.",
+  "kits": [
+    {
+      "id": "devkits",
+      "name": "DevKits",
+      "by": "Mark Chen",
+      "about": "Agentic software engineering: bounded work, independent checks, evidence before release.",
+      "repo": "MarkCodering/DevKits",
+      "commit": "310fcf2d962a2d698f681b36bfa816ff57f9bba3",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2026 Hao-Yuan Chen (Mark Chen)",
+      "notice": "Derived from methods described in the book \"Agentic Software Engineering: A zero-trust field guide for engineering with AI coding agents,\" first edition, 2026.",
+      "skills": [
+        {
+          "path": "plugins/agentic-software-engineering/skills/trace-agentic-delivery",
+          "name": "TRACE agentic delivery"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/write-target-contract",
+          "name": "Write a target contract"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/design-agent-route",
+          "name": "Design an agent route"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/run-bounded-implementation",
+          "name": "Run a bounded implementation"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/distill-context-capsule",
+          "name": "Distill a context capsule"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/verify-agentic-delivery",
+          "name": "Verify agentic delivery"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/orchestrate-parallel-agents",
+          "name": "Orchestrate parallel agents"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/ready-repository-for-agents",
+          "name": "Ready a repository for agents"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/apply-delivery-playbook",
+          "name": "Apply a delivery playbook"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/govern-agentic-release",
+          "name": "Govern an agentic release"
+        },
+        {
+          "path": "plugins/agentic-software-engineering/skills/adopt-agentic-engineering",
+          "name": "Adopt agentic engineering"
+        }
+      ]
+    },
+    {
+      "id": "seckits",
+      "name": "SecKits",
+      "by": "Mark Chen",
+      "about": "Security: audits, secrets, dependencies, code review, threat models and hardening.",
+      "repo": "MarkCodering/SecKits",
+      "commit": "abf0a912509df0234681f60ffd40131e67060a983012fe96747d934c3a1b8e05",
+      "license": null,
+      "copyright": "Mark Chen (MarkCodering)",
+      "notice": null,
+      "skills": [
+        {
+          "path": "skills/security-audit",
+          "name": "Security audit"
+        },
+        {
+          "path": "skills/secure-code-review",
+          "name": "Secure code review"
+        },
+        {
+          "path": "skills/secrets-scan",
+          "name": "Secrets scan"
+        },
+        {
+          "path": "skills/dependency-audit",
+          "name": "Dependency audit"
+        },
+        {
+          "path": "skills/threat-model",
+          "name": "Threat model"
+        },
+        {
+          "path": "skills/web-app-security",
+          "name": "Web app security"
+        },
+        {
+          "path": "skills/ai-app-security",
+          "name": "AI app security"
+        },
+        {
+          "path": "skills/infra-hardening",
+          "name": "Infrastructure hardening"
+        },
+        {
+          "path": "skills/cryptographic-security-guardian",
+          "name": "Cryptographic security guardian"
+        }
+      ]
+    },
+    {
+      "id": "labkits",
+      "name": "LabKits",
+      "by": "Mark Chen",
+      "about": "Research: papers, mathematics, experiments, tuning and writing it up.",
+      "repo": "MarkCodering/LabKits",
+      "commit": "4ea205530d7db01a65732fa232610769e36299f5",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Mark Chen",
+      "notice": null,
+      "skills": [
+        {
+          "path": "skills/paper-reading/cothinking",
+          "name": "Cothinking",
+          "omit": [
+            "Step 3 — Knowledge graph decomposition",
+            "Step 4 — Choose the visualization medium",
+            "Session shapes by goal"
+          ]
+        },
+        {
+          "path": "skills/math-understanding/math-knowledge-graph",
+          "name": "Math knowledge graph"
+        },
+        {
+          "path": "skills/agentic-simulation/agentic-solution-search",
+          "name": "Agentic solution search"
+        },
+        {
+          "path": "skills/experiment-design/hypothesis-experiment-loop",
+          "name": "Hypothesis experiment loop"
+        },
+        {
+          "path": "skills/ml-training/fine-tune-hyperparameter-search",
+          "name": "Fine-tune hyperparameter search"
+        },
+        {
+          "path": "skills/paper-writing/latex-paper-writing",
+          "name": "LaTeX paper writing"
+        }
+      ]
+    }
+  ]
+}

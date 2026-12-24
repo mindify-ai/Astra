@@ -265,6 +265,20 @@ export function CommandPalette() {
         keywords: 'claude codex gemini setup',
         run: go('/setup/agents'),
       },
+      {
+        id: 'skills',
+        group: 'Go to',
+        label: 'Skills',
+        keywords: 'instructions brief gallery presets devkits seckits labkits design security research add',
+        run: go('/skills'),
+      },
+      {
+        id: 'mcp',
+        group: 'Go to',
+        label: 'MCP servers',
+        keywords: 'model context protocol tools registry gallery presets github playwright context7 add',
+        run: go('/skills', undefined, { tab: 'mcp' }),
+      },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
       {
         id: 'robotics',

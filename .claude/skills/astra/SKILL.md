@@ -52,6 +52,7 @@ pnpm lint                         # biome (format + lint); `pnpm format` / `npx 
 pnpm tokens                       # regenerate token CSS/TS after editing tokens.json
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo run -p astra-protocol --bin export-ts   # after changing Rust protocol types
+pnpm skills:import                # after editing packages/client/skill-kits.json: re-import the skill kits (`--check` verifies)
 pnpm thermal:wasm                 # after changing crates/astra-thermal: rebuild the committed wasm solver
 # Rust is pinned in rust-toolchain.toml; bump it together with RUST_TOOLCHAIN in .github/workflows/{ci,release}.yml
 pnpm e2e                          # whole stack, no mocks: browser → relay → astrad → git worktrees → merge
@@ -152,6 +153,13 @@ A change is live only once that run is green, so check it before telling anyone 
 3. Add a test in `packages/app/test/` that mounts `<AstraApp client={new MockClient({ seed: demoSeed, latency: 0 })}
 platform=… history={{ memory: '/path' }} />`.
 4. Screenshot it.
+
+**Built-in skills and MCP presets (Skills & MCP, `/skills`).** A skill kit is an entry in
+`packages/client/skill-kits.json`, pinned to a commit: read the skills at that commit first, then `pnpm skills:import`
+(needs network) writes `src/generated/skillKits.ts`. A skill over 8,000 bytes fails the import; leave sections out
+with `omit`. Never import `@astra/client/skillKits` from the main bundle. An MCP preset goes in `mcpCatalog.ts` after
+checking the publisher's own documentation, and never holds a secret. A new `knownPublishers` namespace must be one
+the MCP Registry verified as theirs. Registry results only ever prefill the form.
 
 **New command.**
 

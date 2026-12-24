@@ -59,16 +59,16 @@ look by carrying both attributes.
 
 ## Primitives (`@astra/ui`)
 
-| Need              | Use                                                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Buttons           | `Button` / `buttonClass(variant, size)`: `primary`, `outline`, `text`; sizes `sm` `md` `lg` `touch` `touchSm`                                                                                  |
-| Status            | `Status tone=…` (dot + word), `SpecStatus` (mono "014 · WORKING"), `Dot`, `SectionHeading tone`                                                                                                |
-| People and agents | `Avatar` (white square initials; 28/24/20), `AvatarStack`, `AgentGlyph` (outlined role letter)                                                                                                 |
-| Text voices       | `Eyebrow`, `Spec`, `Data`, `TitleBlock`, `Badge` (signal-soft "REVIEWER'S PICK")                                                                                                               |
-| Forms             | `Field` (label + `id` render prop), `TextInput`, `Select`, `TextArea`, `RadioCard`, `Radio`, `Fieldset`                                                                                        |
-| Data              | `LogWell` (`verb  target` column), `DiffView` (+ green, − red), `formatDiffStats` (true minus sign), `KVList`, `Card`                                                                          |
-| Chrome            | `WindowControls platform`, `TabBar variant`, `MobileTopBar variant`, `Segmented` (iOS), `UnderlineTabs` (Android)                                                                              |
-| Icons             | `LogoMark`, `CheckIcon`, `ArrowRightIcon`, `ArrowLeftIcon`, `ChevronLeftIcon`, `ArrowUpIcon`, `CloseIcon`, `HomeIcon`, `ListIcon`, `ChipIcon`, `UsersIcon`. Stroke icons at 1.5px, never emoji |
+| Need              | Use                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Buttons           | `Button` / `buttonClass(variant, size)`: `primary`, `outline`, `text`; sizes `sm` `md` `lg` `touch` `touchSm`                                                                                              |
+| Status            | `Status tone=…` (dot + word), `SpecStatus` (mono "014 · WORKING"), `Dot`, `SectionHeading tone`                                                                                                            |
+| People and agents | `Avatar` (white square initials; 28/24/20), `AvatarStack`, `AgentGlyph` (outlined role letter)                                                                                                             |
+| Text voices       | `Eyebrow`, `Spec`, `Data`, `TitleBlock`, `Badge` (signal-soft "REVIEWER'S PICK")                                                                                                                           |
+| Forms             | `Field` (label + `id` render prop), `TextInput`, `Select`, `TextArea`, `RadioCard`, `Radio`, `Fieldset`, `Switch` (on/off at once; name it with `label`)                                                   |
+| Data              | `LogWell` (`verb  target` column), `DiffView` (+ green, − red), `formatDiffStats` (true minus sign), `KVList`, `Card`                                                                                      |
+| Chrome            | `WindowControls platform`, `TabBar variant`, `MobileTopBar variant`, `Segmented` (iOS), `UnderlineTabs` (Android)                                                                                          |
+| Icons             | `LogoMark`, `CheckIcon`, `ArrowRightIcon`, `ArrowLeftIcon`, `ChevronLeftIcon`, `ArrowUpIcon`, `CloseIcon`, `HomeIcon`, `ListIcon`, `ChipIcon`, `UsersIcon`, `PlugIcon`. Stroke icons at 1.5px, never emoji |
 
 ## Layout
 

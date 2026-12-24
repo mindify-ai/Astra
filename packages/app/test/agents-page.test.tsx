@@ -94,10 +94,10 @@ describe('the Agents page', () => {
     expect(form.queryByRole('button', { name: /^USE / })).toBeNull()
   })
 
-  it('opens the other tabs from the address, and switches between them', async () => {
-    mount('/setup/agents?tab=mcp')
+  it('opens the other tab from the address, and switches between them', async () => {
+    mount('/setup/agents?tab=types')
     const user = userEvent.setup()
-    expect((await screen.findByRole('tab', { name: 'MCP servers' })).getAttribute('aria-selected')).toBe(
+    expect((await screen.findByRole('tab', { name: 'Agent types' })).getAttribute('aria-selected')).toBe(
       'true',
     )
     // The setup panel belongs to the Agents tab only.

@@ -39,6 +39,8 @@ const desktop = [
   ['17-gpu', '/gpu'],
   ['18-thermal', '/thermal'],
   ['19-control', '/control'],
+  ['28-skills', '/skills'],
+  ['29-mcp', '/skills?tab=mcp'],
 ]
 const phone = [
   ['home', '/'],
@@ -54,6 +56,8 @@ const phone = [
   ['robotics', '/robotics'],
   ['gpu', '/gpu'],
   ['thermal', '/thermal'],
+  ['skills', '/skills'],
+  ['mcp', '/skills?tab=mcp'],
 ]
 
 // The thermal simulation starts its flow from rest: wait until it reads against the limit before the shot.
@@ -82,7 +86,7 @@ const scale = Number(process.env.SCALE ?? 1)
 for (const platform of process.env.PLATFORMS?.split(',') ?? ['mac']) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: scale })
   for (const [name, path] of desktop) {
-    await page.goto(`${base}${path}?platform=${platform}&instant`)
+    await page.goto(`${base}${path}${path.includes('?') ? '&' : '?'}platform=${platform}&instant`)
     await page.waitForLoadState('networkidle')
     await settled(page, path)
     await whole(page, `${out}/desktop-${platform}-${name}.png`)

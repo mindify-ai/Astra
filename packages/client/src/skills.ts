@@ -32,7 +32,7 @@ export function skillsLoad(state: Pick<State, 'skills'>): SkillsLoad {
     })
   const load: SkillsLoad = { loaded: [], leftOut: [], bytes: 0 }
   for (const skill of enabled) {
-    const size = Math.min(byteLength(skill.instructions.trim()), MAX_SKILL_BYTES)
+    const size = skillBytes(skill)
     if (load.bytes + size > MAX_SKILLS_BRIEF_BYTES) {
       load.leftOut.push(skill)
       continue
@@ -42,3 +42,31 @@ export function skillsLoad(state: Pick<State, 'skills'>): SkillsLoad {
   }
   return load
 }
+
+/**
+ * Whether `more` can be turned on and still load, without pushing out a skill that loads now. Skills load by name
+ * while they fit, so one that sorts early can cost another its place.
+ */
+export function skillsFit(
+  state: Pick<State, 'skills'>,
+  more: readonly Pick<Skill, 'name' | 'instructions'>[],
+): boolean {
+  const added = more.map(
+    (m, i): Skill => ({
+      kind: 'skill',
+      id: `+${i}`,
+      name: m.name,
+      description: '',
+      instructions: m.instructions,
+      enabled: true,
+    }),
+  )
+  const after = skillsLoad({
+    skills: { ...state.skills, ...Object.fromEntries(added.map((a) => [a.id, a])) },
+  }).loaded.map((k) => k.id)
+  return [...skillsLoad(state).loaded, ...added].every((k) => after.includes(k.id))
+}
+
+/** What a skill takes of the brief, in bytes: the part of it that is loaded. */
+export const skillBytes = (skill: Pick<Skill, 'instructions'>): number =>
+  Math.min(byteLength(skill.instructions.trim()), MAX_SKILL_BYTES)

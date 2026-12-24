@@ -18,6 +18,7 @@ import {
   HomeIcon,
   LogoMark,
   NoteIcon,
+  PlugIcon,
   PlusIcon,
   RadarIcon,
   ResizeHandle,
@@ -266,6 +267,7 @@ export function Sidebar() {
       ...place('agents', '/agents', 'Agents', <ChipIcon key="i" size={16} />),
       active: at('/agents') || at('/setup/agents'),
     },
+    skills: place('skills', '/skills', 'Skills & MCP', <PlugIcon key="i" />),
     ...(tools.notes ? { notes: place('notes', '/notes', 'Notes', <NoteIcon key="i" />) } : {}),
     ...(host.ssh && tools.remotes
       ? { remotes: place('remotes', '/remotes', 'Remote hosts', <ServerIcon key="i" />) }

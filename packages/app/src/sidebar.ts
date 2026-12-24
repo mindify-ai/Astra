@@ -9,6 +9,7 @@ export const SIDEBAR_ITEMS = [
   'code',
   'git',
   'agents',
+  'skills',
   'notes',
   'remotes',
   'robotics',

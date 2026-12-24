@@ -72,6 +72,53 @@ export function TextArea({ className, ...props }: ComponentPropsWithoutRef<'text
   )
 }
 
+/**
+ * On or off, taking effect at once (a choice that waits for a Save button is a checkbox). It has no words of its own:
+ * `label` names what it turns on, and the state is written beside it.
+ */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  touch,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: string
+  /** A 44px target around the same track, for phones. */
+  touch?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        'group flex shrink-0 items-center justify-center border-0 bg-transparent p-0',
+        touch ? 'size-11' : 'h-8 w-9',
+      )}
+    >
+      <span
+        className={cx(
+          'flex h-[18px] w-8 items-center rounded-sm border px-[3px] transition-colors duration-200',
+          checked
+            ? 'border-signal bg-signal-soft'
+            : 'border-line-strong bg-transparent group-hover:border-ink-muted',
+        )}
+      >
+        <span
+          className={cx(
+            'size-2.5 rounded-[1px] transition-[translate,background-color] duration-200 ease-out motion-reduce:transition-none',
+            checked ? 'translate-x-3.5 bg-signal' : 'bg-ink-muted',
+          )}
+        />
+      </span>
+    </button>
+  )
+}
+
 /** A radio presented as a selectable card (Launch: "Split the work" / "Race"). */
 export function RadioCard({
   name,

@@ -207,3 +207,9 @@ export const NoteIcon = ({ size = 16, ...p }: IconProps) => (
     <path d="M6 3.5h9l3.5 3.5v13.5H6zM14.5 3.5V7.5h4M9 12h6M9 15.5h6" />
   </svg>
 )
+/** A plug on its cord: what agents are given to use. */
+export const PlugIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
+  </svg>
+)

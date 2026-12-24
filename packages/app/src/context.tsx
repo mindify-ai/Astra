@@ -13,6 +13,7 @@ import {
   instrumentClient,
   type KernelHost,
   type LatexHost,
+  type McpRegistry,
   type MemberOffer,
   noTelemetry,
   type Person,
@@ -172,6 +173,8 @@ export interface HostCapabilities {
   git?: GitHost
   /** Agent keys saved in this machine's keychain for its runner node, write-only (desktop app). */
   agentSecrets?: AgentSecretsHost
+  /** Where Skills & MCP searches for MCP servers; the official registry when absent. */
+  mcpRegistry?: McpRegistry
   /** Remote SSH hosts as runner nodes: connect to a machine over SSH and run astrad there (desktop app). */
   ssh?: SshHost
   /** Cloud GPUs to rent and attach as runner nodes: Lambda and Glows.AI (desktop app). */
