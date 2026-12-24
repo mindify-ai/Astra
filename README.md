@@ -65,7 +65,8 @@ release doesn't have them yet, build from source
 ([Development](#development)). iOS needs Xcode (see [Phones](#phones)).
 
 **Web.** Open the hosted app at [goastra.cloud.run](https://goastra.cloud.run), or host the relay and web app
-yourself ([Self-hosting](#self-hosting)).
+yourself ([Self-hosting](#self-hosting)). The code editor works there too: _Code_, _Open folder_. Chrome and Edge
+save into the folder on your computer; Safari and Firefox open a copy, and saving downloads the file.
 
 New here? [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) is a step-by-step tour from first launch to your first
 merge (the app has the same guide built in). In short: _Get started_ (a new account starts with 7 days of Sync, free, no card), _Open a folder_ or

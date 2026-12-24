@@ -379,6 +379,25 @@ turns it into a runner node, with no change to the protocol: a rented machine is
     one tool that reaches outside the worktree, so a person approves the first look and every action unless the
     node says otherwise.
 
+## The code editor in a browser
+
+The editor is the same screen everywhere and reads files through a `FilesHost`. The desktop app's is backed by the
+Rust core. The web app opens a folder on the person's own computer (`FoldersHost`, `packages/client/src/folders.ts`),
+and the files never leave the browser.
+
+- **In place.** Chromium browsers hand the page a folder handle (the File System Access API): files are read and
+  saved on disk, each save swapped in whole. The handle is kept in IndexedDB per person, workspace and repository;
+  after a reload the browser may want a click before it can be used again. Signing out forgets them.
+- **A copy.** Safari and Firefox only hand over a copy of the folder, so saving a file downloads it. The bar above
+  the editor says so.
+- **The same rules as the desktop app.** Paths stay inside the folder, `.git` can't be opened or written, new
+  folders are never made, text stops at 2 MB and documents at 32 MB.
+- **The diff** is against the last commit there too: `gitHead.ts` reads `HEAD` from the folder's `.git` (loose
+  objects and packs, SHA-1). A folder below the repository's top, a linked worktree or a submodule has no `.git`
+  folder to read, so there the diff is against the last save.
+- **Not in a browser:** compiling LaTeX, notebook kernels and the terminal, which need programs on the machine.
+  The previews beside the source work.
+
 ## File previews (CAD, EDA and genomics)
 
 The code editor draws hardware and genomics files as well as showing their text. A file whose extension
@@ -589,6 +608,9 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
+- **Folders in the web app.** The code editor reads and writes only a folder the person picked in the browser's own
+  dialog, and no file goes to the relay. As with remote access from a browser, the page is trusted: whatever can
+  run script in it can use a folder while it is open.
 - **In-app browser.** The workbench's browser pane and the floating mini browser load pages in a sandboxed
   iframe that can never navigate or read the app. A page from the app's own origin never keeps that origin, so it
   can't reach the app's storage or session. The **isolated sandbox** (the `ISOLATED` toggle, kept per device)

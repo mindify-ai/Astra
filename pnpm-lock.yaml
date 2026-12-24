@@ -323,6 +323,9 @@ importers:
       '@tauri-apps/api':
         specifier: 2.12.5
         version: 2.12.5
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       idb-keyval:
         specifier: 6.3.0
         version: 6.3.0

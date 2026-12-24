@@ -12,10 +12,20 @@ export {
   type FilesHost,
   HIDDEN_DIRS,
   MAX_DOCUMENT_BYTES,
+  MAX_TEXT_BYTES,
   type MemoryFile,
   memoryFiles,
   relativeSegments,
 } from './files'
+export {
+  browserFolders,
+  copiedTree,
+  type FolderStorage,
+  type FoldersHost,
+  folderFiles,
+  type OpenFolder,
+  type RememberedFolder,
+} from './folders'
 export * from './git'
 export {
   type GithubHost,

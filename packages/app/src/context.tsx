@@ -7,6 +7,7 @@ import {
   type CreditBalance,
   type CreditOffer,
   type FilesHost,
+  type FoldersHost,
   type GitHost,
   type GithubHost,
   type GpuHost,
@@ -166,6 +167,8 @@ export interface HostCapabilities {
   terminal?: TerminalHost
   /** Reads and writes the repository's files for the code editor (desktop app). */
   files?: FilesHost
+  /** Opens folders on this computer for the code editor, where the app has no `files` of its own (the web app). */
+  folders?: FoldersHost
   /** Compiles LaTeX with a TeX engine on this machine; the editor's live preview needs none (desktop app). */
   latex?: LatexHost
   /** Runs notebooks on the Jupyter kernels of this machine and the project (desktop app). */
