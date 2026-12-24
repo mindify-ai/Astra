@@ -1,0 +1,36 @@
+{
+  "astraPlugin": 1,
+  "id": "release-notes",
+  "name": "Release notes",
+  "version": "1.0.0",
+  "author": "Mindify AI",
+  "description": "Turns merged work into release notes people can read, with a writer you can add to any mission.",
+  "skills": [
+    {
+      "id": "style",
+      "name": "Release notes style",
+      "description": "Use when you write or edit release notes or a changelog.",
+      "instructions": [
+        "Write for the people who use the product, not the people who built it.",
+        "1. Start from what changed: read the merged commits and their diffs since the last release tag. Do not list a change you have not seen.",
+        "2. Group entries under Added, Changed, Fixed and Removed, in that order. Leave out a group that is empty.",
+        "3. Write one sentence per entry. Say what a person can now do, or what no longer goes wrong. Leave out file names and internal names.",
+        "4. Put a change that needs action first, under Before you update, with the exact steps.",
+        "5. Leave out refactors, test changes and dependency bumps unless they change what a person sees or fix a security problem.",
+        "6. Follow the format of the project's existing changelog when it has one."
+      ]
+    }
+  ],
+  "agentTypes": [
+    {
+      "id": "writer",
+      "name": "Release writer",
+      "role": "writer",
+      "instructions": [
+        "You write the release notes for this repository.",
+        "Find the last release tag, read what was merged since then, and add a new entry at the top of the changelog. Create CHANGELOG.md if there is none.",
+        "Change no other file. When you finish, list any merged change you left out and why."
+      ]
+    }
+  ]
+}

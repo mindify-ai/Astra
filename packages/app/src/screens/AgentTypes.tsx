@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useAstraState, useClient } from '../context'
 import { agentTypes, connectedAgents, roleName, roles } from '../select'
 import { HarnessSelect } from '../shared/agentPicker'
+import { FromPlugin } from '../shared/fromPlugin'
 
 interface Draft {
   id?: string
@@ -84,6 +85,7 @@ export function AgentTypesSection() {
                 <Spec>
                   {roleName[t.role]} · {s.agents[t.agentId]?.name ?? 'Unknown agent'}
                 </Spec>
+                <FromPlugin id={t.id} />
               </span>
               {t.instructions ? (
                 <span className="line-clamp-2 text-[13px] text-ink-muted">{t.instructions}</span>

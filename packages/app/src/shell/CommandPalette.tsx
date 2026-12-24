@@ -279,6 +279,13 @@ export function CommandPalette() {
         keywords: 'model context protocol tools registry gallery presets github playwright context7 add',
         run: go('/skills', undefined, { tab: 'mcp' }),
       },
+      {
+        id: 'plugins',
+        group: 'Go to',
+        label: 'Plugins',
+        keywords: 'extensions add-ons install skills agent types mcp servers bundle',
+        run: go('/skills', undefined, { tab: 'plugins' }),
+      },
       { id: 'repos', group: 'Go to', label: 'Repositories', keywords: 'folder repo', run: go('/setup/repo') },
       {
         id: 'robotics',

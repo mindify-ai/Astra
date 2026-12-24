@@ -156,9 +156,10 @@ const repoRoute = createRoute({
       : {},
   component: Repo,
 })
-/** The two tabs of Skills & MCP; `?tab=mcp` opens the second. */
-type ToolkitTab = 'skills' | 'mcp'
-const toolkitTab = (v: unknown): ToolkitTab | undefined => (v === 'skills' || v === 'mcp' ? v : undefined)
+/** The tabs of Skills & MCP; `?tab=` opens one. */
+type ToolkitTab = 'skills' | 'mcp' | 'plugins'
+const toolkitTab = (v: unknown): ToolkitTab | undefined =>
+  v === 'skills' || v === 'mcp' || v === 'plugins' ? v : undefined
 
 const tabSearch = (search: Record<string, unknown>): { tab?: AgentsTab | ToolkitTab } => {
   const tab = agentsTab(search.tab) ?? toolkitTab(search.tab)

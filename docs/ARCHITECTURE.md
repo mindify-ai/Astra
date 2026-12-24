@@ -318,6 +318,9 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   or header) is never synced: each runner node keeps its own value, in the keychain or `ASTRA_SECRET_…`, under a
   name that contains a fingerprint of the whole command or URL, so a value typed for one server is never handed
   to an edited one. See "MCP servers" in [PROTOCOL.md](PROTOCOL.md).
+- **Plugins.** One file that adds skills, agent types and MCP servers together, managed on the Skills & MCP page
+  (`packages/client/src/plugins.ts`, `packages/app/src/screens/Plugins.tsx`). A plugin becomes ordinary entities
+  with ids that name it, so runner nodes need to know nothing about plugins. See [PLUGINS.md](PLUGINS.md).
 - **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
   protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
   engine (`crates/astra-biosim`, pure Rust) is reached by Astra local's `simulate` tool and, for every

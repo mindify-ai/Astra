@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useMemo, useState } from 'react'
 import { useAstraState, useClient } from '../context'
 import { skills as skillsOf } from '../select'
+import { FromPlugin } from '../shared/fromPlugin'
 import { type Desk, NEW } from './toolkit/desk'
 import {
   Cell,
@@ -221,6 +222,7 @@ export function SkillsTab({ intro, desk }: { intro: ReactNode; desk: Desk<SkillD
             <Row
               key={k.id}
               name={k.name}
+              tag={<FromPlugin id={k.id} />}
               detail={
                 k.description ? (
                   <span className="truncate text-[13px] leading-5 text-ink-muted">{k.description}</span>
