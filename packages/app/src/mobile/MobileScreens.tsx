@@ -50,7 +50,6 @@ import { GitContent } from '../screens/Git'
 import { GettingStartedCard } from '../screens/Guide'
 import { firstName } from '../screens/Onboarding'
 import { checksStatus, resultsOf, useVerdict } from '../screens/Review'
-import { SuggestedSkills } from '../screens/Skills'
 import {
   agentOf,
   agentStatus,
@@ -871,47 +870,20 @@ export function MobileAgents() {
           ? `${more} more ${more === 1 ? 'agent' : 'agents'}, Astra Agent among them, can be connected from the desktop or web app, where they run.`
           : 'Connect new agents from the desktop or web app, where they run.'}
       </p>
-      {skillList.length > 0 ? (
-        <section aria-labelledby="m-skills" className="flex flex-col gap-1">
-          <Eyebrow as="h2" id="m-skills">
-            Skills
-          </Eyebrow>
-          <ul className="m-0 list-none border-t border-line p-0">
-            {skillList.map((k) => (
-              <li key={k.id} className="flex min-h-12 items-center gap-3 border-b border-line-subtle py-1">
-                <span className="flex min-w-0 grow flex-col">
-                  <span>{k.name}</span>
-                  {k.description ? <span className="text-[13px] text-ink-muted">{k.description}</span> : null}
-                </span>
-                <Status tone={k.enabled ? 'success' : 'idle'}>{k.enabled ? 'On' : 'Off'}</Status>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <SuggestedSkills mobile />
-      {serverList.length > 0 ? (
-        <section aria-labelledby="m-mcp" className="flex flex-col gap-1">
-          <Eyebrow as="h2" id="m-mcp">
-            MCP servers
-          </Eyebrow>
-          <ul className="m-0 list-none border-t border-line p-0">
-            {serverList.map((m) => (
-              <li key={m.id} className="flex min-h-12 items-center gap-3 border-b border-line-subtle py-1">
-                <span className="flex min-w-0 grow flex-col">
-                  <span>{m.name}</span>
-                  <Spec>{m.transport.type === 'stdio' ? 'COMMAND' : 'HTTP'}</Spec>
-                </span>
-                <Status tone={m.enabled ? 'success' : 'idle'}>{m.enabled ? 'On' : 'Off'}</Status>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {skillList.length + serverList.length > 0 ? (
-        <p className="m-0 text-ink-muted">Add and edit skills and MCP servers in the desktop or web app.</p>
-      ) : null}
       <div className="border-t border-line">
+        {render({
+          to: '/skills',
+          className: rowLink,
+          children: (
+            <>
+              <span>Skills & MCP</span>
+              <Spec>
+                {skillList.length} {skillList.length === 1 ? 'SKILL' : 'SKILLS'} · {serverList.length} MCP{' '}
+                {serverList.length === 1 ? 'SERVER' : 'SERVERS'}
+              </Spec>
+            </>
+          ),
+        })}
         {ui.tools.notes
           ? render({
               to: '/notes',

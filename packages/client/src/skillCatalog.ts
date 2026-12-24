@@ -1,4 +1,4 @@
-// Ready-made skills a workspace can add in one click from the Skills tab. Each becomes an ordinary skill entity
+// Ready-made skills a workspace can add in one click from Skills & MCP. Each becomes an ordinary skill entity
 // (`saveSkill`): it goes into every agent's brief like one written by hand, and can be edited or deleted.
 
 /** A skill Astra suggests, before it is added. */
@@ -6,9 +6,26 @@ export interface PresetSkill {
   /** Stable id of the preset; the skill it becomes gets its own id. */
   presetId: string
   name: string
-  /** When to use it, as the Skills tab shows it. */
+  /** When to use it, as the gallery shows it. */
   description: string
   instructions: string
+  /** Where it was read from, at the commit it was read at; absent for the ones written for Astra. */
+  url?: string
+}
+
+/** A named set of skills from one author. Astra ships only kits someone has read, each at a pinned commit. */
+export interface SkillKit {
+  id: string
+  name: string
+  by: string
+  /** What it is for, in a line. */
+  about: string
+  /** SPDX id, or null when the source states none. */
+  license: string | null
+  /** The commit it was read at; null for the ones written for Astra. */
+  commit: string | null
+  url: string | null
+  skills: PresetSkill[]
 }
 
 /**

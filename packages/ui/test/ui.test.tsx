@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DiffView, formatDiffStats, LogWell, Status, WindowControls } from '../src'
+import { DiffView, formatDiffStats, LogWell, Status, Switch, WindowControls } from '../src'
 
 afterEach(cleanup)
 
@@ -49,5 +49,21 @@ describe('ui primitives', () => {
     render(<WindowControls platform={platform} />)
     expect(screen.getByLabelText('Close window')).toBeTruthy()
     expect(screen.getByLabelText('Minimize window')).toBeTruthy()
+  })
+})
+
+describe('Switch', () => {
+  it('is named, says whether it is on, and asks for the other', () => {
+    const asked: boolean[] = []
+    const { rerender } = render(
+      <Switch label="Use fetch" checked={false} onChange={(on) => asked.push(on)} />,
+    )
+    const control = screen.getByRole('switch', { name: 'Use fetch' })
+    expect(control.getAttribute('aria-checked')).toBe('false')
+    control.click()
+    rerender(<Switch label="Use fetch" checked onChange={(on) => asked.push(on)} />)
+    expect(control.getAttribute('aria-checked')).toBe('true')
+    control.click()
+    expect(asked).toEqual([true, false])
   })
 })

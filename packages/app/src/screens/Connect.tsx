@@ -51,21 +51,17 @@ import { ASTRA_CLOUD_AGENT_ID, agentCatalog, personName, platformLabel } from '.
 import { AppHeader, Page } from '../shell/AppHeader'
 import { PageIntro } from '../shell/PageIntro'
 import { AgentTypesSection } from './AgentTypes'
-import { McpServersSection } from './McpServers'
-import { SkillsSection } from './Skills'
 
 /** The tabs of the Agents screen; `?tab=` opens one. */
-export type AgentsTab = 'agents' | 'types' | 'skills' | 'mcp'
+export type AgentsTab = 'agents' | 'types'
 
 export const AGENTS_TABS: { value: AgentsTab; label: string }[] = [
   { value: 'agents', label: 'Agents' },
   { value: 'types', label: 'Agent types' },
-  { value: 'skills', label: 'Skills' },
-  { value: 'mcp', label: 'MCP servers' },
 ]
 
 export const agentsTab = (v: unknown): AgentsTab | undefined =>
-  v === 'agents' || v === 'types' || v === 'skills' || v === 'mcp' ? v : undefined
+  v === 'agents' || v === 'types' ? v : undefined
 
 type Kind = 'all' | AgentConnection['category']
 
@@ -860,7 +856,7 @@ function intro(agent: AgentConnection, type: Adapter['type']): string {
 
 /**
  * 3 · Agents. One tab at a time: the agents themselves (yours first, then a searchable list to add from, with the
- * built-in Astra Agent first), agent types, skills and MCP servers. Clicking an agent opens its setup beside the list;
+ * built-in Astra Agent first), and agent types. Clicking an agent opens its setup beside the list;
  * only what connecting needs is shown, the rest is under MORE OPTIONS.
  */
 export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
@@ -910,7 +906,7 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
               keys there.
             </p>
           </PageIntro>
-          <div className="max-w-[720px]">
+          <div className="max-w-[420px]">
             <UnderlineTabs options={AGENTS_TABS} value={tab} onChange={setTab} />
           </div>
 
@@ -993,8 +989,6 @@ export function Connect({ tab: initialTab }: { tab?: AgentsTab } = {}) {
             </>
           ) : null}
           {tab === 'types' ? <AgentTypesSection /> : null}
-          {tab === 'skills' ? <SkillsSection /> : null}
-          {tab === 'mcp' ? <McpServersSection /> : null}
         </main>
         {tab === 'agents' ? (
           <aside

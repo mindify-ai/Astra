@@ -297,9 +297,12 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   approvals are denied, and each role it held says in its thread why it stopped. Its setup and its missions stay;
   a role is switched to another agent, or the agent connected again, to carry on. Nothing starts a disconnected
   agent (`connected_agent_of` in `orchestrator.rs`).
-- **Skills.** Instructions the workspace gives every agent ("how we write commits"), managed on the Agents screen
-  and synced as `skill` entities. A skill is text, so it goes where every adapter can take it: the runner adds the
-  enabled ones to each brief, within a size budget (`crates/astra-runtime/src/skills.rs`).
+- **Skills.** Instructions the workspace gives every agent ("how we write commits"), managed on the Skills & MCP
+  screen (`/skills`) and synced as `skill` entities. A skill is text, so it goes where every adapter can take it: the runner adds the
+  enabled ones to each brief, within a size budget (`crates/astra-runtime/src/skills.rs`). The screen's gallery is
+  built in (`packages/client/src/skillKits.ts`): Astra's own design skills, and kits copied from their repositories
+  at a pinned commit by `pnpm skills:import`. A kit skill's scripts and references are not copied; its text says
+  where they are.
 - **Notes.** Pages of blocks that belong to the workspace, not to a repository (`packages/app/src/notes`,
   `packages/client/src/notes.ts`). A `note` and one `noteBlock` per top-level block sync like any entity, so a
   page is written offline and merges block by block; the editor writes only the blocks that changed, and takes a
@@ -308,8 +311,8 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   reading it. A note is shared outside the workspace with a `noteShare`; guests never join the sync socket:
   the relay serves them that one note and checks each of their ops against their role
   (`crates/astra-server/src/notes.rs`, `SharedNoteClient` in `packages/client/src/noteSharing.ts`).
-- **MCP servers.** Tools the workspace offers its agents over the Model Context Protocol, managed on the Agents
-  screen and synced as `mcpServer` entities: a command the agent starts, or a URL. The runner hands the enabled
+- **MCP servers.** Tools the workspace offers its agents over the Model Context Protocol, managed on the Skills &
+  MCP screen and synced as `mcpServer` entities: a command the agent starts, or a URL. The runner hands the enabled
   ones to ACP sessions in `session/new`, after Astra's own thermal server (`crates/astra-runtime/src/mcp.rs`);
   other adapters take none, and the screen says which connected agents get them. A secret (a token in a variable
   or header) is never synced: each runner node keeps its own value, in the keychain or `ASTRA_SECRET_…`, under a

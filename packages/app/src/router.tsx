@@ -8,6 +8,7 @@ import {
   Navigate,
   Outlet,
   type RouterHistory,
+  redirect,
   useNavigate,
 } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect } from 'react'
@@ -153,16 +154,26 @@ const repoRoute = createRoute({
       : {},
   component: Repo,
 })
-const tabSearch = (search: Record<string, unknown>): { tab?: AgentsTab } => {
-  const tab = agentsTab(search.tab)
+/** The two tabs of Skills & MCP; `?tab=mcp` opens the second. */
+type ToolkitTab = 'skills' | 'mcp'
+const toolkitTab = (v: unknown): ToolkitTab | undefined => (v === 'skills' || v === 'mcp' ? v : undefined)
+
+const tabSearch = (search: Record<string, unknown>): { tab?: AgentsTab | ToolkitTab } => {
+  const tab = agentsTab(search.tab) ?? toolkitTab(search.tab)
   return tab ? { tab } : {}
+}
+/** Skills and MCP servers were tabs of the Agents screen: their addresses lead to the screen they have now. */
+const movedTabs = ({ search }: { search: { tab?: AgentsTab | ToolkitTab } }) => {
+  const tab = toolkitTab(search.tab)
+  if (tab) throw redirect({ to: '/skills', search: { tab }, replace: true })
 }
 const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup/agents',
   validateSearch: tabSearch,
+  beforeLoad: movedTabs,
   component: function ConnectRoute() {
-    const { tab } = connectRoute.useSearch()
+    const tab = agentsTab(connectRoute.useSearch().tab)
     return <Connect key={tab ?? 'agents'} tab={tab} />
   },
 })
@@ -240,9 +251,29 @@ const agentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/agents',
   validateSearch: tabSearch,
+  beforeLoad: movedTabs,
   component: function AgentsRoute() {
-    const { tab } = agentsRoute.useSearch()
+    const tab = agentsTab(agentsRoute.useSearch().tab)
     return <Adaptive desktop={<Connect key={tab ?? 'agents'} tab={tab} />} mobile={<MobileAgents />} />
+  },
+})
+// Loaded on demand: the text of the skill kits comes with the screen that shows it.
+const Toolkit = lazy(() => import('./screens/Toolkit').then((m) => ({ default: m.Toolkit })))
+const skillsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/skills',
+  validateSearch: (search: Record<string, unknown>): { tab?: ToolkitTab } => {
+    const tab = toolkitTab(search.tab)
+    return tab ? { tab } : {}
+  },
+  // One element for both tabs, so what is half written on one is still there after a look at the other.
+  component: function SkillsRoute() {
+    const { tab = 'skills' } = skillsRoute.useSearch()
+    return (
+      <Suspense fallback={<div className="h-dvh bg-surface" />}>
+        <Toolkit tab={tab} />
+      </Suspense>
+    )
   },
 })
 const peopleRoute = createRoute({
@@ -353,6 +384,7 @@ const routeTree = rootRoute.addChildren([
   gitRoute,
   codeRoute,
   agentsRoute,
+  skillsRoute,
   peopleRoute,
   remotesRoute,
   roboticsRoute,

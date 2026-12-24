@@ -631,9 +631,9 @@ export function setSkillEnabled(client: AstraClient, skillId: Id, enabled: boole
 
 /**
  * Adds a preset skill (`skillCatalog.ts`) to the workspace. Does nothing, and returns the existing skill's id,
- * when a skill with its name is already there.
+ * when a skill with its name is already there. `enabled` is false for one the brief has no room for.
  */
-export async function addPresetSkill(client: AstraClient, preset: PresetSkill): Promise<Id> {
+export async function addPresetSkill(client: AstraClient, preset: PresetSkill, enabled = true): Promise<Id> {
   const name = preset.name.trim().toLowerCase()
   const existing = Object.values(client.getState().skills).find((k) => k.name.trim().toLowerCase() === name)
   if (existing) return existing.id
@@ -641,7 +641,7 @@ export async function addPresetSkill(client: AstraClient, preset: PresetSkill): 
     name: preset.name,
     description: preset.description,
     instructions: preset.instructions,
-    enabled: true,
+    enabled,
   })
 }
 

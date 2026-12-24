@@ -56,7 +56,7 @@ export const GUIDE_STEPS: readonly GuideStep[] = [
       'Open Connect agents and pick an agent from the catalog. Astra Agent runs on Astra Cloud and comes with Astra Member and its free trial, where it is connected for you with your first project.',
       'Choose where each agent runs: this machine, or a runner node on a server.',
       'Choose when each may run commands: Ask me, Ask anyone who can steer, or Run without asking.',
-      'Connect Claude Code, then add design skills from the Skills tab. With Claude Code connected, every seat of a new mission runs on it; change that in Settings, under Agents.',
+      'Connect Claude Code, then add design skills from Skills & MCP in the sidebar. With Claude Code connected, every seat of a new mission runs on it; change that in Settings, under Agents.',
     ],
     tip: 'One agent is enough to start: Claude Code alone can take every role. With two or more, Astra can run them as a pipeline, a swarm or a race.',
     cta: 'Connect an agent',

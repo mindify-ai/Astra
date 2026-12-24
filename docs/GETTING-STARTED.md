@@ -73,6 +73,9 @@ On the same screen:
 
 - **Disconnect** takes an agent out of Astra. It asks first, because the agent stops what it is doing; its setup
   and its missions stay, and you can connect it again or switch its roles to another agent.
+
+**Skills & MCP**, in the sidebar (on a phone, from the Agents tab), is where you give agents more to work with:
+
 - **Skills** are instructions every agent gets with its task, whatever its vendor: how you write commits, how to
   run the tests.
 - **MCP servers** give agents more tools over the Model Context Protocol. Agents that speak the Agent Client
@@ -89,11 +92,24 @@ The setting is **Run every seat on Claude Code** in **Settings → Agents**, and
 screen. It is on whenever Claude Code is connected; turn it off to build teams from every connected agent, as
 before. It is kept on each device. Pressing **Customize** on the new mission screen still lets you seat anyone.
 
-### Design skills
+### Skills and MCP servers from the gallery
 
-The **Skills** tab suggests ready-made design skills: frontend design, design-system fidelity, an accessibility
-pass, responsive layouts and a visual check before done. Press **Add** on one, or **Add all design skills**.
-Each becomes an ordinary skill that goes into every agent's brief; edit or delete it like your own.
+Under your own skills is a gallery of ready-made ones. Search it, open one to read it in full, and press **Add**.
+It becomes an ordinary skill that you can edit or delete like your own.
+
+- **Design**: frontend design, design-system fidelity, an accessibility pass, responsive layouts, a visual check.
+- **[DevKits](https://github.com/MarkCodering/DevKits)**: agentic software delivery.
+- **[SecKits](https://github.com/MarkCodering/SecKits)**: security audits, code review, threat models.
+- **[LabKits](https://github.com/MarkCodering/LabKits)**: papers, mathematics, experiments.
+
+Every skill that is on goes into every agent's brief, which has room for 24 KB of them, so turn on the ones you
+use. The bar above your skills shows how full it is; a skill with no room is added turned off.
+
+The **MCP servers** tab has a gallery of servers checked against their publishers' documentation. A search of three
+letters or more also looks in the [official MCP Registry](https://registry.modelcontextprotocol.io), which is sent
+the words you type and nothing else. Publishers Astra knows come first. Anyone can publish there, so a result only
+fills in the form: check the command or URL before you save it. Astra sends a server the headers and variables you
+give it; one that only takes a sign-in through the browser will not work.
 
 ## 3. Start your first mission
 
