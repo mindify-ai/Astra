@@ -1,4 +1,5 @@
-//! File access for the in-app code editor: list a folder, read a text file, write a text file. Paths
+//! File access for the in-app code editor: list a folder, read a text file, write a text file, and the
+//! explorer's changes (make a folder, move or rename, delete). Paths
 //! arrive relative to a repository folder (`root`) and are confined to it: `..`, absolute paths and
 //! symlinks that resolve outside the canonical root are refused, and `.git` is off limits (writing there
 //! could plant hooks). Listings skip `.git`, `node_modules` and `target`. Text reads stop at 2 MB and refuse
@@ -123,6 +124,76 @@ fn confine_for_write(root: &Path, rel: &str) -> Result<PathBuf, String> {
         return Ok(resolved);
     }
     Ok(target)
+}
+
+/// Where something named `rel` is or would be: its folder must exist inside `root`, and the last name is
+/// taken as it is, so a link there is moved or deleted itself, never followed.
+fn confine_entry(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let lexical = relative(rel)?;
+    let name = lexical
+        .file_name()
+        .ok_or_else(|| "A path is required.".to_string())?
+        .to_owned();
+    let parent = root
+        .join(lexical.parent().unwrap_or(Path::new("")))
+        .canonicalize()
+        .map_err(|_| format!("The folder of {rel} doesn't exist."))?;
+    ensure_inside(root, &parent)?;
+    Ok(parent.join(name))
+}
+
+/// Makes an empty folder. Its own folder must exist inside the root, and nothing may be there already.
+pub fn mkdir(root: &str, path: &str) -> Result<(), String> {
+    let root = root_dir(root)?;
+    let target = confine_entry(&root, path)?;
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(format!("{path} already exists."));
+    }
+    std::fs::create_dir(&target).map_err(|e| format!("Cannot make {path}: {e}"))
+}
+
+/// Moves a file, or a folder with everything in it, to a new path inside the root. Nothing may be there
+/// already, and a folder can't move into itself.
+pub fn rename(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let root = root_dir(root)?;
+    let source = confine_entry(&root, from)?;
+    let target = confine_entry(&root, to)?;
+    if source == target {
+        return Ok(());
+    }
+    if std::fs::symlink_metadata(&source).is_err() {
+        return Err(format!("{from} isn't there any more."));
+    }
+    if target.starts_with(&source) {
+        return Err(format!("{from} can't move into itself."));
+    }
+    // On a disk that ignores capitals, a new name that differs only in them finds the file itself.
+    let recase = source.parent() == target.parent()
+        && source
+            .file_name()
+            .zip(target.file_name())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+    if !recase && std::fs::symlink_metadata(&target).is_ok() {
+        return Err(format!("{to} already exists."));
+    }
+    std::fs::rename(&source, &target).map_err(|e| format!("Cannot move {from}: {e}"))
+}
+
+/// Deletes a file, or a folder with everything in it. A link is removed, never followed.
+pub fn remove(root: &str, path: &str) -> Result<(), String> {
+    let root = root_dir(root)?;
+    let target = confine_entry(&root, path)?;
+    let meta =
+        std::fs::symlink_metadata(&target).map_err(|_| format!("{path} isn't there any more."))?;
+    let done = if meta.file_type().is_symlink() {
+        // A link to a folder is a file on Unix and a folder on Windows.
+        std::fs::remove_file(&target).or_else(|_| std::fs::remove_dir(&target))
+    } else if meta.is_dir() {
+        std::fs::remove_dir_all(&target)
+    } else {
+        std::fs::remove_file(&target)
+    };
+    done.map_err(|e| format!("Cannot delete {path}: {e}"))
 }
 
 pub fn list(root: &str, dir: &str) -> Result<Vec<Entry>, String> {
@@ -336,6 +407,21 @@ pub async fn files_write(root: String, path: String, text: String) -> Result<(),
 #[tauri::command]
 pub async fn files_write_bytes(root: String, path: String, data: String) -> Result<(), String> {
     blocking(move || write_bytes(&root, &path, &base64_decode(&data)?)).await
+}
+
+#[tauri::command]
+pub async fn files_mkdir(root: String, path: String) -> Result<(), String> {
+    blocking(move || mkdir(&root, &path)).await
+}
+
+#[tauri::command]
+pub async fn files_rename(root: String, from: String, to: String) -> Result<(), String> {
+    blocking(move || rename(&root, &from, &to)).await
+}
+
+#[tauri::command]
+pub async fn files_remove(root: String, path: String) -> Result<(), String> {
+    blocking(move || remove(&root, &path)).await
 }
 
 #[tauri::command]
@@ -600,6 +686,76 @@ mod tests {
         assert!(read_bytes(&root, ".git/config").is_err());
         assert!(read_bytes(&root, "src").is_err());
         assert!(read_bytes(&root, "missing.stl").is_err());
+    }
+
+    #[test]
+    fn makes_moves_and_deletes_inside_the_root() {
+        let t = Tmp::new("manage");
+        let root = t.root();
+        let repo = t.0.join("repo");
+        mkdir(&root, "docs").unwrap();
+        assert!(repo.join("docs").is_dir());
+        assert!(mkdir(&root, "docs").unwrap_err().contains("already exists"));
+        assert!(mkdir(&root, "nope/deep").is_err());
+        assert!(mkdir(&root, "").is_err());
+        assert!(mkdir(&root, "../outside/planted").is_err());
+        assert!(mkdir(&root, ".git").is_err());
+
+        rename(&root, "src/main.ts", "docs/main.ts").unwrap();
+        assert_eq!(read(&root, "docs/main.ts").unwrap(), "export {}\n");
+        assert!(!repo.join("src/main.ts").exists());
+        rename(&root, "docs", "src/docs").unwrap();
+        assert!(repo.join("src/docs/main.ts").is_file());
+        assert!(
+            rename(&root, "src", "src/docs/src")
+                .unwrap_err()
+                .contains("into itself")
+        );
+        write(&root, "a.txt", "a").unwrap();
+        write(&root, "b.txt", "b").unwrap();
+        assert!(
+            rename(&root, "a.txt", "b.txt")
+                .unwrap_err()
+                .contains("already exists")
+        );
+        assert_eq!(read(&root, "b.txt").unwrap(), "b");
+        rename(&root, "a.txt", "A.txt").unwrap();
+        assert_eq!(read(&root, "A.txt").unwrap(), "a");
+        assert!(rename(&root, "gone.txt", "here.txt").is_err());
+        assert!(rename(&root, "b.txt", "../outside/b.txt").is_err());
+        assert!(rename(&root, "../outside/secret.txt", "stolen.txt").is_err());
+        assert!(rename(&root, "b.txt", ".git/b.txt").is_err());
+        assert!(t.0.join("outside/secret.txt").exists());
+
+        remove(&root, "b.txt").unwrap();
+        assert!(!repo.join("b.txt").exists());
+        remove(&root, "src").unwrap();
+        assert!(!repo.join("src").exists());
+        assert!(remove(&root, "src").unwrap_err().contains("isn't there"));
+        assert!(remove(&root, "").is_err());
+        assert!(remove(&root, "../outside/secret.txt").is_err());
+        assert!(remove(&root, ".git").is_err());
+        assert!(t.0.join("outside/secret.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn changes_never_follow_links_out_of_the_root() {
+        use std::os::unix::fs::symlink;
+        let t = Tmp::new("manage-links");
+        let root = t.root();
+        symlink(t.0.join("outside"), t.0.join("repo/out-dir")).unwrap();
+        assert!(mkdir(&root, "out-dir/planted").is_err());
+        assert!(rename(&root, "src/main.ts", "out-dir/main.ts").is_err());
+        assert!(rename(&root, "out-dir/secret.txt", "stolen.txt").is_err());
+        assert!(remove(&root, "out-dir/secret.txt").is_err());
+        // Deleting the link removes the link, not the folder it points at.
+        remove(&root, "out-dir").unwrap();
+        assert!(fs::symlink_metadata(t.0.join("repo/out-dir")).is_err());
+        assert_eq!(
+            fs::read_to_string(t.0.join("outside/secret.txt")).unwrap(),
+            "secret"
+        );
     }
 
     #[test]

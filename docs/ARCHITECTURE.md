@@ -393,8 +393,15 @@ and the files never leave the browser.
   after a reload the browser may want a click before it can be used again. Signing out forgets them.
 - **A copy.** Safari and Firefox only hand over a copy of the folder, so saving a file downloads it. The bar above
   the editor says so.
-- **The same rules as the desktop app.** Paths stay inside the folder, `.git` can't be opened or written, new
-  folders are never made, text stops at 2 MB and documents at 32 MB.
+- **The explorer changes files where the host can.** A host that has `mkdir`, `rename` and `remove` gets the whole
+  file sidebar: new files and folders, renaming in place, delete, cut, copy and paste, dragging to move, and files
+  brought in from the computer by a button, a drop or a paste (`screens/Explorer.tsx`). The desktop app, a connected
+  SSH host or codespace, a folder opened in place and the demo all have them; a copy of a folder is only browsed.
+  A copy is made file by file through the host, and a browser moves a folder by copying it and deleting the
+  original, so both work wherever the files are. Open tabs follow a move and close on a delete. The desktop
+  window turns Tauri's own drag-and-drop off (`dragDropEnabled`), so drops reach the page.
+- **The same rules as the desktop app.** Paths stay inside the folder, `.git` can't be opened or written, a
+  save never makes a folder, text stops at 2 MB and documents at 32 MB.
 - **The diff** is against the last commit there too: `gitHead.ts` reads `HEAD` from the folder's `.git` (loose
   objects and packs, SHA-1). A folder below the repository's top, a linked worktree or a submodule has no `.git`
   folder to read, so there the diff is against the last save.

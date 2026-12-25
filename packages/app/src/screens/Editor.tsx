@@ -1,6 +1,5 @@
 import {
   codespaceName,
-  type FileEntry,
   type FilesHost,
   type KernelHost,
   type LatexHost,
@@ -28,17 +27,7 @@ import { openSearchPanel } from '@codemirror/search'
 import type { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { Link, useNavigate } from '@tanstack/react-router'
-import {
-  type KeyboardEvent,
-  lazy,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAstraState, useHost, usePlatform, useUi } from '../context'
 import type { DocModel } from '../preview/docs/document'
 import {
@@ -71,6 +60,8 @@ import { FolderBar, type LocalFolderApi, useLocalFolder } from '../shared/localF
 import { hostLabel, type RemoteFolder, type SshApi, useRemoteFolder, useSsh } from '../shared/ssh'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { LayoutMenu, Workbench } from '../shell/Workbench'
+import { type Dir, type Edit, Explorer } from './Explorer'
+import { baseName, isWithin, parentOf, rebase } from './explorerOps'
 
 // The document views and their parsers load the first time a document is opened.
 const DocumentView = lazy(() =>
@@ -99,11 +90,8 @@ const writePref = (key: string, value: string) => {
   }
 }
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
-const baseName = (path: string) => path.split('/').pop() ?? path
-const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 
-/** How an open file differs: edited since the last save, or saved but changed since the last commit. */
-export type Edit = 'unsaved' | 'changed'
+export type { Edit } from './Explorer'
 
 /** Every folder above the given files (not the root), so the explorer can point the way to edits. */
 export function editedFolders(paths: Iterable<string>): Set<string> {
@@ -489,11 +477,6 @@ function OpenFolderPage({
 
 // ── Workspace ──────────────────────────────────────────────────────────────
 
-type Dir =
-  | { status: 'loading' }
-  | { status: 'ready'; entries: FileEntry[] }
-  | { status: 'error'; error: string }
-
 interface Doc {
   path: string
   status: 'loading' | 'ready' | 'error'
@@ -637,6 +620,20 @@ function Workspace({
     if (open) loadDir(path)
   }
 
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+  /** Opens a folder that is closed, and reads it. */
+  const expandDir = (path: string) => {
+    if (!path) return
+    setExpanded((prev) => (prev.has(path) ? prev : new Set(prev).add(path)))
+    loadDir(path)
+  }
+  /** Drops what was read of a folder and everything below it (it moved, or it is gone). */
+  const forgetDirs = (path: string) => {
+    for (const dir of [...requested.current]) if (isWithin(dir, path)) requested.current.delete(dir)
+    setDirs((d) => Object.fromEntries(Object.entries(d).filter(([dir]) => !isWithin(dir, path))))
+  }
+
   const patchDoc = useCallback(
     (path: string, patch: Partial<Doc>) =>
       setDocs((ds) => ds.map((d) => (d.path === path ? { ...d, ...patch } : d))),
@@ -768,6 +765,62 @@ function Workspace({
     },
     [files, root],
   )
+
+  /**
+   * The explorer moved a file or a folder: open tabs under it keep their text and unsaved edits at the new
+   * path, and folders that were open stay open there.
+   */
+  const entryMoved = (from: string, to: string) => {
+    // A kept editor state belongs to its path (its language, its label): the moved files start new ones
+    // from their text.
+    for (const path of [...states.keys()]) if (isWithin(path, from)) states.delete(path)
+    const showing = active ? rebase(active, from, to) : null
+    for (const d of docsRef.current) {
+      const next = rebase(d.path, from, to)
+      if (!next) continue
+      // A notebook's kernel was started for the old path.
+      closeKernel(root, d.path)
+      // What was committed at the new path is another file, or none.
+      if (!d.model) {
+        files.base?.(root, next).then(
+          (base) => patchDoc(next, { base }),
+          () => patchDoc(next, { base: null }),
+        )
+      }
+    }
+    docsRef.current = docsRef.current.map((d) => {
+      const next = rebase(d.path, from, to)
+      return next ? { ...d, path: next } : d
+    })
+    setDocs(docsRef.current)
+    setChanged((c) => Object.fromEntries(Object.entries(c).map(([p, v]) => [rebase(p, from, to) ?? p, v])))
+    if (showing) setActive(showing)
+    setArmedClose(null)
+    const open = [...expandedRef.current].flatMap((p) => rebase(p, from, to) ?? [])
+    forgetDirs(from)
+    setExpanded((prev) => new Set([...prev].map((p) => rebase(p, from, to) ?? p)))
+    for (const dir of open) loadDir(dir)
+    refreshDir(parentOf(from))
+    refreshDir(parentOf(to))
+  }
+
+  /** The explorer deleted a file or a folder: its tabs close, whatever they held. */
+  const entryRemoved = (path: string) => {
+    const gone = docsRef.current.filter((d) => isWithin(d.path, path))
+    for (const d of gone) {
+      closeKernel(root, d.path)
+      states.delete(d.path)
+    }
+    const rest = docsRef.current.filter((d) => !isWithin(d.path, path))
+    docsRef.current = rest
+    setDocs(rest)
+    setChanged((c) => Object.fromEntries(Object.entries(c).filter(([p]) => !isWithin(p, path))))
+    if (active && isWithin(active, path)) setActive(rest.at(-1)?.path ?? null)
+    setArmedClose(null)
+    forgetDirs(path)
+    setExpanded((prev) => new Set([...prev].filter((p) => !isWithin(p, path))))
+    refreshDir(parentOf(path))
+  }
 
   const [refreshing, setRefreshing] = useState(false)
   /**
@@ -1050,60 +1103,30 @@ function Workspace({
     />
   )
 
-  const rootDir = dirs['']
   return (
     <main className="flex min-h-0 min-w-0 grow">
-      <aside
-        aria-label="Explorer"
-        style={{ width: explorerWidth }}
-        className="relative box-border flex shrink-0 flex-col border-r border-line bg-surface-alt"
-      >
-        <ResizeHandle {...explorerHandle} label="Resize explorer" />
-        <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
-          <Eyebrow as="h2">Explorer</Eyebrow>
-          <Spec className="min-w-0 truncate" title={remote ? `${remote}:${root}` : root}>
-            {repoName}
-          </Spec>
-          <span className="grow" />
-          <button
-            type="button"
-            className={buttonClass('text', 'sm', 'shrink-0')}
-            aria-label="Refresh files"
-            title={
-              remote
-                ? `Read the folders and open files on ${hostLabel(remote)} again`
-                : 'Read the folders and open files from disk again'
-            }
-            disabled={refreshing}
-            aria-busy={refreshing || undefined}
-            onClick={() => void refreshAll()}
-          >
-            {refreshing ? 'REFRESHING' : 'REFRESH'}
-          </button>
-        </div>
-        <div className="min-h-0 grow overflow-auto py-2">
-          {!rootDir || rootDir.status === 'loading' ? (
-            <p className="m-0 px-4 py-2 text-ink-muted">Loading files…</p>
-          ) : rootDir.status === 'error' ? (
-            <p role="alert" className="m-0 px-4 py-2 text-danger">
-              {rootDir.error}
-            </p>
-          ) : rootDir.entries.length === 0 ? (
-            <p className="m-0 px-4 py-2 text-ink-muted">This folder is empty.</p>
-          ) : (
-            <Tree
-              dirs={dirs}
-              expanded={expanded}
-              active={active}
-              edited={edited}
-              editedDirs={editedDirs}
-              onToggle={toggleDir}
-              onOpen={openFile}
-              onCollapse={(path) => expanded.has(path) && toggleDir(path)}
-            />
-          )}
-        </div>
-      </aside>
+      <Explorer
+        files={files}
+        root={root}
+        repoName={repoName}
+        remote={remote}
+        dirs={dirs}
+        expanded={expanded}
+        active={active}
+        edited={edited}
+        editedDirs={editedDirs}
+        width={explorerWidth}
+        handle={explorerHandle}
+        refreshing={refreshing}
+        onRefresh={() => void refreshAll()}
+        onToggle={toggleDir}
+        onExpand={expandDir}
+        onCollapse={(path) => expanded.has(path) && toggleDir(path)}
+        onOpen={openFile}
+        onChanged={(changed) => changed.forEach(refreshDir)}
+        onMoved={entryMoved}
+        onRemoved={entryRemoved}
+      />
       <section aria-label="Editor" className="flex min-w-0 grow flex-col">
         {demo ? (
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-alt px-4 py-2">
@@ -1306,193 +1329,6 @@ function Workspace({
         />
       </section>
     </main>
-  )
-}
-
-// ── Explorer tree ──────────────────────────────────────────────────────────
-
-type Row =
-  | { kind: 'entry'; entry: FileEntry; level: number }
-  | { kind: 'note'; id: string; level: number; text: string; error?: boolean }
-
-function visibleRows(dirs: Record<string, Dir>, expanded: ReadonlySet<string>): Row[] {
-  const rows: Row[] = []
-  const walk = (dir: string, level: number) => {
-    const d = dirs[dir]
-    if (!d || d.status === 'loading') {
-      rows.push({ kind: 'note', id: `${dir}:loading`, level, text: 'Loading…' })
-      return
-    }
-    if (d.status === 'error') {
-      rows.push({ kind: 'note', id: `${dir}:error`, level, text: d.error, error: true })
-      return
-    }
-    if (d.entries.length === 0) rows.push({ kind: 'note', id: `${dir}:empty`, level, text: 'Empty folder' })
-    for (const entry of d.entries) {
-      rows.push({ kind: 'entry', entry, level })
-      if (entry.kind === 'dir' && expanded.has(entry.path)) walk(entry.path, level + 1)
-    }
-  }
-  walk('', 1)
-  return rows
-}
-
-function Tree({
-  dirs,
-  expanded,
-  active,
-  edited,
-  editedDirs,
-  onToggle,
-  onOpen,
-  onCollapse,
-}: {
-  dirs: Record<string, Dir>
-  expanded: ReadonlySet<string>
-  active: string | null
-  /** Open files with edits, and the folders above them, marked with a dot. */
-  edited: ReadonlyMap<string, Edit>
-  editedDirs: ReadonlySet<string>
-  onToggle: (path: string) => void
-  onOpen: (path: string) => void
-  onCollapse: (path: string) => void
-}) {
-  const rows = visibleRows(dirs, expanded)
-  const entries = rows.flatMap((r) => (r.kind === 'entry' ? [r] : []))
-  const [focused, setFocused] = useState<string | null>(null)
-  const refs = useRef(new Map<string, HTMLDivElement>())
-  const keyboard = useRef(false)
-  const tabStop = entries.some((r) => r.entry.path === focused) ? focused : (entries[0]?.entry.path ?? null)
-
-  useEffect(() => {
-    if (keyboard.current && tabStop) refs.current.get(tabStop)?.focus()
-    keyboard.current = false
-  }, [tabStop])
-
-  const activate = (entry: FileEntry) => (entry.kind === 'dir' ? onToggle(entry.path) : onOpen(entry.path))
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const at = entries.findIndex((r) => r.entry.path === tabStop)
-    const row = entries[at]
-    if (!row) return
-    const { entry } = row
-    const move = (i: number) => {
-      const next = entries[Math.max(0, Math.min(entries.length - 1, i))]
-      if (next) {
-        keyboard.current = true
-        setFocused(next.entry.path)
-      }
-    }
-    switch (e.key) {
-      case 'ArrowDown':
-        move(at + 1)
-        break
-      case 'ArrowUp':
-        move(at - 1)
-        break
-      case 'Home':
-        move(0)
-        break
-      case 'End':
-        move(entries.length - 1)
-        break
-      case 'ArrowRight':
-        if (entry.kind !== 'dir') return
-        if (!expanded.has(entry.path)) onToggle(entry.path)
-        else if (entries[at + 1]?.level === row.level + 1) move(at + 1)
-        break
-      case 'ArrowLeft':
-        if (entry.kind === 'dir' && expanded.has(entry.path)) onCollapse(entry.path)
-        else if (row.level > 1) move(entries.findIndex((r) => r.entry.path === parentOf(entry.path)))
-        break
-      case 'Enter':
-      case ' ':
-        activate(entry)
-        break
-      default:
-        return
-    }
-    e.preventDefault()
-  }
-
-  return (
-    <div role="tree" aria-label="Files" onKeyDown={onKeyDown}>
-      {rows.map((r) => {
-        const indent = { paddingLeft: `${8 + (r.level - 1) * 14}px` }
-        if (r.kind === 'note') {
-          return (
-            <div
-              key={r.id}
-              role="treeitem"
-              aria-level={r.level}
-              aria-disabled="true"
-              aria-selected={false}
-              tabIndex={-1}
-              style={indent}
-              className={cx(
-                'flex h-7 items-center pr-3 text-body-sm',
-                r.error ? 'text-danger' : 'text-ink-muted',
-              )}
-            >
-              <span className="w-5 shrink-0" />
-              <span className="truncate">{r.text}</span>
-            </div>
-          )
-        }
-        const { entry } = r
-        const dir = entry.kind === 'dir'
-        const open = dir && expanded.has(entry.path)
-        const mark = dir ? (editedDirs.has(entry.path) ? 'folder' : null) : (edited.get(entry.path) ?? null)
-        return (
-          <div
-            key={entry.path}
-            ref={(el) => {
-              if (el) refs.current.set(entry.path, el)
-              else refs.current.delete(entry.path)
-            }}
-            role="treeitem"
-            aria-level={r.level}
-            aria-expanded={dir ? open : undefined}
-            aria-selected={entry.path === active}
-            tabIndex={entry.path === tabStop ? 0 : -1}
-            title={entry.path}
-            style={indent}
-            onClick={() => {
-              setFocused(entry.path)
-              activate(entry)
-            }}
-            onKeyDown={() => {}}
-            className={cx(
-              'flex h-7 cursor-pointer select-none items-center pr-3 text-body-sm',
-              entry.path === active ? 'bg-signal-soft text-ink' : 'text-ink hover:bg-surface-raised',
-            )}
-          >
-            <span className="flex w-4 shrink-0 items-center text-ink-muted">
-              {dir ? <ChevronLeftIcon size={12} className={open ? '-rotate-90' : 'rotate-180'} /> : null}
-            </span>
-            <FileIcon name={entry.name} folder={dir} open={open} className="mr-1.5" />
-            <span className={cx('min-w-0 truncate', dir ? 'text-ink' : 'font-mono text-data')}>
-              {entry.name}
-            </span>
-            {mark ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  data-edit={mark}
-                  className={cx(
-                    'ml-auto inline-block size-1.5 shrink-0 rounded-full',
-                    mark === 'unsaved' ? 'bg-ink' : mark === 'changed' ? 'bg-success' : 'bg-ink-muted',
-                  )}
-                />
-                <span className="sr-only">
-                  {mark === 'unsaved' ? ', unsaved' : mark === 'changed' ? ', changed' : ', contains edits'}
-                </span>
-              </>
-            ) : null}
-          </div>
-        )
-      })}
-    </div>
   )
 }
 
