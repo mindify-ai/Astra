@@ -41,6 +41,9 @@ webpki-root-certs.workspace = true
 
 [dev-dependencies]
 astra-client-core.workspace = true
+# The person's computer in tests/remote.rs is a real runner node.
+astra-node = { workspace = true, features = ["runtime"] }
+astra-runtime.workspace = true
 astra-server.workspace = true
 tempfile.workspace = true
 

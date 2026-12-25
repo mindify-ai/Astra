@@ -125,6 +125,34 @@ struct Field: View {
     }
 }
 
+extension AstraTextStyle {
+    /// Commands, branches and changed lines: the mono face at a size a phone can read.
+    static let code = AstraTextStyle(font: .geistMono500, size: 13, lineHeight: 18, tracking: 0)
+}
+
+/// A box for more than one line of text, with the same edge as a field.
+struct Editor: View {
+    let label: String
+    @Binding var value: String
+    var lines = 3...8
+    @FocusState private var focused: Bool
+    @Environment(\.astra) private var colors
+
+    var body: some View {
+        TextField("", text: $value, axis: .vertical)
+            .focused($focused)
+            .lineLimit(lines)
+            .text(.body)
+            .padding(12)
+            .frame(minHeight: 48)
+            .background(colors.surfaceRaised, in: .rect(cornerRadius: 2))
+            .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(colors.lineStrong, lineWidth: 1) }
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            .accessibilityLabel(label)
+    }
+}
+
 struct Hairline: View {
     var color: Color?
     @Environment(\.astra) private var colors

@@ -186,8 +186,10 @@ pnpm --filter @astra/desktop android:init
 ```
 
 **Native apps (preview).** `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose) are fully native apps over the
-same Rust core. So far they sign in, sync and show your missions live. They install beside the Tauri app, as
-`ai.mindify.astra.preview`.
+same Rust core. They are for working on your computer from your phone: sign in to the same account, and you see
+your missions live, read each thread, answer what the agents ask, read a result's changes, merge it, message the
+agents, and start a new mission on a computer that has an agent connected. The computer does the work, so Astra
+must be open and online there. They install beside the Tauri app, as `ai.mindify.astra.preview`.
 
 ```bash
 apps/ios/build-core.sh && open apps/ios/Astra.xcodeproj    # Xcode 26 or later
@@ -196,6 +198,19 @@ apps/ios/build-core.sh && open apps/ios/Astra.xcodeproj    # Xcode 26 or later
 ```bash
 cd apps/android && ./gradlew installDebug                  # Android SDK, NDK 28.2
 ```
+
+**On your own iPhone.** Three ways, the first needs nothing but a Mac:
+
+- _Xcode, with any Apple ID._ Run the line above, plug the iPhone in, and in Xcode pick the **Astra** target →
+  _Signing & Capabilities_ → your team (add your Apple ID under Xcode → Settings → Accounts). If Xcode says the bundle
+  identifier is taken, change it to one of your own. Choose the iPhone as the destination and press Run; the first
+  time, allow Developer Mode on the phone and trust yourself under Settings → General → VPN & Device Management. A
+  free Apple ID signs the app for seven days, a paid membership for a year.
+- _TestFlight._ With an Apple Developer Program membership, run the **iPhone app (TestFlight)** workflow
+  (`.github/workflows/testflight.yml`, whose first lines name the four secrets it needs). It signs the app and
+  uploads it; install it from the TestFlight app.
+- _An unsigned build._ Every CI run keeps `astra-native-ios-unsigned` (an `.ipa`), for a tool that signs with your
+  Apple ID.
 
 To try them without an account, run a relay and a stand-in for your computer. In a debug build choose _Use another
 server_, type the relay's address (from the Android emulator, `http://10.0.2.2:8787`; from a phone, your
