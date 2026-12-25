@@ -213,3 +213,21 @@ export const PlugIcon = ({ size = 16, ...p }: IconProps) => (
     <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
   </svg>
 )
+/** A page with a plus: a new file. */
+export const FilePlusIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M13.5 3.5H6v17h12V8zM13.5 3.5V8H18M12 11.5v5M9.5 14h5" />
+  </svg>
+)
+/** A folder with a plus: a new folder. */
+export const FolderPlusIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M3 6.5V19h18V8.5h-9L9.5 6.5zM12 11.5v5M9.5 14h5" />
+  </svg>
+)
+/** An arrow up out of a tray: files brought in from this computer. */
+export const UploadIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg {...stroke(size, p)}>
+    <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v5h16v-5" />
+  </svg>
+)

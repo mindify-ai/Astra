@@ -62,12 +62,25 @@ class FakeDir {
     for (const [name, c] of this.children)
       yield [name, { kind: c instanceof FakeDir ? 'directory' : 'file' }] as const
   }
-  async getDirectoryHandle(name: string) {
+  async getDirectoryHandle(name: string, o?: { create: boolean }) {
     this.check()
-    const c = this.children.get(name)
+    let c = this.children.get(name)
+    if (!c && o?.create) {
+      c = new FakeDir(name)
+      this.children.set(name, c)
+    }
     if (!c) throw new DOMException('no', 'NotFoundError')
     if (!(c instanceof FakeDir)) throw new DOMException('no', 'TypeMismatchError')
     return c
+  }
+  async removeEntry(name: string, o?: { recursive: boolean }) {
+    this.check()
+    const c = this.children.get(name)
+    if (!c) throw new DOMException('no', 'NotFoundError')
+    if (c instanceof FakeDir && c.children.size > 0 && !o?.recursive) {
+      throw new DOMException('no', 'InvalidModificationError')
+    }
+    this.children.delete(name)
   }
   async getFileHandle(name: string, o?: { create: boolean }) {
     this.check()
@@ -233,7 +246,94 @@ describe('the last commit, read from .git', () => {
   })
 })
 
+describe('changing a folder opened in a browser', () => {
+  const project = () => {
+    const root = new FakeDir('gateway')
+    const src = new FakeDir('src')
+    const lib = new FakeDir('lib')
+    const vendored = new FakeDir('node_modules')
+    vendored.children.set('dep.js', new Blob(['dep']))
+    lib.children.set('util.ts', new Blob(['util']))
+    src.children.set('main.ts', new Blob(['main']))
+    src.children.set('lib', lib)
+    src.children.set('node_modules', vendored)
+    root.children.set('README.md', new Blob(['# Hi']))
+    root.children.set('src', src)
+    return { root, src, files: folderFiles(handleTree(asHandle(root))) }
+  }
+  const text = async (dir: FakeDir, name: string) => (dir.children.get(name) as Blob).text()
+
+  it('makes folders, once', async () => {
+    const { files, root } = project()
+    await files.mkdir?.('', 'docs')
+    expect(root.children.get('docs')).toBeInstanceOf(FakeDir)
+    await expect(files.mkdir?.('', 'docs')).rejects.toThrow('already exists')
+    await expect(files.mkdir?.('', 'README.md')).rejects.toThrow('already exists')
+    await expect(files.mkdir?.('', 'nope/deep')).rejects.toThrow('isn’t there any more')
+    await expect(files.mkdir?.('', '')).rejects.toThrow('A path is required')
+    await expect(files.mkdir?.('', '.git')).rejects.toThrow('off limits')
+  })
+
+  it('renames a file, and moves a folder with everything in it', async () => {
+    const { files, root, src } = project()
+    await files.rename?.('', 'README.md', 'src/NOTES.md')
+    expect(root.children.has('README.md')).toBe(false)
+    expect(await text(src, 'NOTES.md')).toBe('# Hi')
+
+    await files.rename?.('', 'src', 'code')
+    expect(root.children.has('src')).toBe(false)
+    const code = root.children.get('code') as FakeDir
+    expect(await text(code, 'main.ts')).toBe('main')
+    expect(await text(code.children.get('lib') as FakeDir, 'util.ts')).toBe('util')
+    // What the explorer hides moves too.
+    expect(await text(code.children.get('node_modules') as FakeDir, 'dep.js')).toBe('dep')
+  })
+
+  it('refuses a move onto something, into itself, or of nothing', async () => {
+    const { files, root, src } = project()
+    await expect(files.rename?.('', 'README.md', 'src/main.ts')).rejects.toThrow('already exists')
+    await expect(files.rename?.('', 'README.md', 'src')).rejects.toThrow('already exists')
+    await expect(files.rename?.('', 'src', 'src/lib/src')).rejects.toThrow('into itself')
+    await expect(files.rename?.('', 'gone.ts', 'here.ts')).rejects.toThrow('isn’t there any more')
+    await expect(files.rename?.('', 'README.md', '.git/README.md')).rejects.toThrow('off limits')
+    expect(await text(root, 'README.md')).toBe('# Hi')
+    expect(await text(src, 'main.ts')).toBe('main')
+  })
+
+  it('keeps the original when a move fails half way', async () => {
+    const { files, root, src } = project()
+    const lib = src.children.get('lib') as FakeDir
+    const copy = root.getDirectoryHandle.bind(root)
+    // The copy of `lib` can't be written into.
+    root.getDirectoryHandle = async (name, o) => {
+      const made = await copy(name, o)
+      if (name === 'moved') made.failWrites = true
+      return made
+    }
+    await expect(files.rename?.('', 'src/lib', 'moved')).rejects.toThrow('The disk is full.')
+    expect(root.children.has('moved')).toBe(false)
+    expect(await text(lib, 'util.ts')).toBe('util')
+  })
+
+  it('deletes a file, and a folder with everything in it', async () => {
+    const { files, root } = project()
+    await files.remove?.('', 'README.md')
+    await files.remove?.('', 'src')
+    expect([...root.children.keys()]).toEqual([])
+    await expect(files.remove?.('', 'src')).rejects.toThrow('isn’t there any more')
+    await expect(files.remove?.('', '')).rejects.toThrow('A path is required')
+    await expect(files.remove?.('', '.git')).rejects.toThrow('off limits')
+  })
+})
+
 describe('a copy of a folder', () => {
+  it('is only browsed and saved: it has no folders to make, move or delete', () => {
+    const files = folder().files()
+    expect(files.mkdir).toBeUndefined()
+    expect(files.rename).toBeUndefined()
+    expect(files.remove).toBeUndefined()
+  })
+
   it('saves to downloads and reads back what was saved', async () => {
     const f = folder()
     f.write('src/a.ts', 'a')

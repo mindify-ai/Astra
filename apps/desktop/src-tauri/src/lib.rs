@@ -947,6 +947,9 @@ pub fn run() {
             files::files_read_bytes,
             files::files_write,
             files::files_write_bytes,
+            files::files_mkdir,
+            files::files_rename,
+            files::files_remove,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             updates::update_check,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1003,6 +1006,12 @@ pub fn run() {
             ssh::remote_files_write_bytes,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::remote_files_base,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_mkdir,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_rename,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ssh::remote_files_remove,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             ssh::ports_listening,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

@@ -51,6 +51,10 @@ export interface FolderTree {
   list(dir: readonly string[]): Promise<{ name: string; kind: 'file' | 'dir' }[]>
   file(path: readonly string[]): Promise<Blob>
   write(path: readonly string[], data: Uint8Array<ArrayBuffer>): Promise<void>
+  /** Makes an empty folder inside an existing one. A copy of a folder leaves this and `remove` out. */
+  mkdir?(path: readonly string[]): Promise<void>
+  /** Deletes a file, or a folder with everything in it. */
+  remove?(path: readonly string[]): Promise<void>
 }
 
 // The parts of the File System Access API that TypeScript's DOM library leaves out (Chromium only).
@@ -160,7 +164,79 @@ export function folderFiles(tree: FolderTree): FilesHost {
       throw explain(e, path)
     }
   }
+  /** The segments of a path that names something: never the folder itself. */
+  const named = (path: string) => {
+    const parts = segments(path)
+    if (parts.length === 0) throw new Error('A path is required.')
+    return parts
+  }
+  /** What is at a path, asked the way the disk answers (so names that differ only in capitals count). */
+  const kindAt = async (parts: readonly string[]): Promise<'file' | 'dir' | null> => {
+    try {
+      await tree.file(parts)
+      return 'file'
+    } catch (e) {
+      if (errorName(e) === 'TypeMismatchError') return 'dir'
+      if (errorName(e) === 'NotFoundError') return null
+      throw e
+    }
+  }
+  const { mkdir, remove } = tree
+  /** Copies a file, or a folder with everything in it (hidden folders too), to a path that is free. */
+  const copy = async (from: readonly string[], to: readonly string[], kind: 'file' | 'dir') => {
+    if (kind === 'file') {
+      await tree.write(to, new Uint8Array(await (await tree.file(from)).arrayBuffer()))
+      return
+    }
+    await mkdir?.(to)
+    for (const e of await tree.list(from)) await copy([...from, e.name], [...to, e.name], e.kind)
+  }
+  const manage: Pick<FilesHost, 'mkdir' | 'rename' | 'remove'> =
+    mkdir && remove
+      ? {
+          async mkdir(_root, path) {
+            const parts = named(path)
+            try {
+              if (await kindAt(parts)) throw new Error(`${path} already exists.`)
+              await mkdir(parts)
+            } catch (e) {
+              throw explain(e, path)
+            }
+          },
+          // A browser can't move a folder on disk, so a move is a copy and then a delete of the original.
+          async rename(_root, from, to) {
+            const a = named(from)
+            const b = named(to)
+            if (a.join('/') === b.join('/')) return
+            if (b.join('/').startsWith(`${a.join('/')}/`)) throw new Error(`${from} can't move into itself.`)
+            try {
+              const kind = await kindAt(a)
+              if (!kind) throw new Error(`${from} isn’t there any more.`)
+              if (await kindAt(b)) throw new Error(`${to} already exists.`)
+              try {
+                await copy(a, b, kind)
+              } catch (e) {
+                // Leave no half of a copy behind; the original is untouched.
+                await remove(b).catch(() => {})
+                throw e
+              }
+              await remove(a)
+            } catch (e) {
+              throw explain(e, from)
+            }
+          },
+          async remove(_root, path) {
+            const parts = named(path)
+            try {
+              await remove(parts)
+            } catch (e) {
+              throw explain(e, path)
+            }
+          },
+        }
+      : {}
   return {
+    ...manage,
     async list(_root, dir) {
       const parts = segments(dir)
       try {
@@ -198,6 +274,13 @@ export function handleTree(root: FileSystemDirectoryHandle): FolderTree {
   }
   const parent = (path: readonly string[]) => walk(path.slice(0, -1))
   const nameOf = (path: readonly string[]) => path.at(-1) ?? ''
+  // Permission can lapse while the page is open; a change is a key press or a click, so it may ask again.
+  const allow = async () => {
+    const access = root as DirectoryHandle
+    if ((await access.queryPermission?.({ mode: 'readwrite' })) === 'prompt') {
+      await access.requestPermission?.({ mode: 'readwrite' })
+    }
+  }
   return {
     async list(dir) {
       const out: { name: string; kind: 'file' | 'dir' }[] = []
@@ -209,12 +292,16 @@ export function handleTree(root: FileSystemDirectoryHandle): FolderTree {
     async file(path) {
       return (await (await parent(path)).getFileHandle(nameOf(path))).getFile()
     },
+    async mkdir(path) {
+      await allow()
+      await (await parent(path)).getDirectoryHandle(nameOf(path), { create: true })
+    },
+    async remove(path) {
+      await allow()
+      await (await parent(path)).removeEntry(nameOf(path), { recursive: true })
+    },
     async write(path, data) {
-      // Permission can lapse while the page is open; saving is a key press or a click, so it may ask again.
-      const access = root as DirectoryHandle
-      if ((await access.queryPermission?.({ mode: 'readwrite' })) === 'prompt') {
-        await access.requestPermission?.({ mode: 'readwrite' })
-      }
+      await allow()
       const file = await (await parent(path)).getFileHandle(nameOf(path), { create: true })
       // The browser writes a copy and swaps it in on close, so a failed save leaves the old file whole.
       const out = await file.createWritable()
