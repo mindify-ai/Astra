@@ -69,7 +69,8 @@ class LiveMissionsTest {
         shot("4-new-mission")
         tap("Start mission")
         see("Wrote hello.txt", LONG)
-        see("Pick a result")
+        // The result, not the mission's line above the thread: the list has scrolled on when the keyboard is up.
+        see("1 file")
         shot("5-result")
         tap("View changes of Result A")
         see("Hello from Astra")
@@ -81,7 +82,6 @@ class LiveMissionsTest {
         app.onNodeWithContentDescription("Message").performTextReplacement("Thank you")
         tap("Send")
         see("You're welcome", LONG)
-        see("Pick a result")
 
         // Merged on the computer, from here.
         tap("Merge Result A")
