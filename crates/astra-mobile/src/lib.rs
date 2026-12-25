@@ -10,6 +10,7 @@
 //!
 //! [`State`]: astra_protocol::State
 
+mod actions;
 mod auth;
 mod views;
 mod workspace;
@@ -18,7 +19,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use auth::{BrowserSignIn, CodeProgress, CodeSignIn, Session};
-pub use views::{Connection, MissionLine, MissionRow, MissionStatus, Role, Tone, WorkspaceView};
+pub use views::{
+    AgentRow, AgentStatus, ApprovalRow, ApprovalState, Checks, ComputerChoice, Connection,
+    DiffFile, DiffKind, DiffLine, MissionLine, MissionRow, MissionStatus, MissionView, Notice,
+    RepositoryChoice, ResultRow, Role, StartOptions, Step, ThreadMessage, Tone, Who, WorkspaceView,
+};
 pub use workspace::{Workspace, WorkspaceListener};
 
 uniffi::setup_scaffolding!();
@@ -47,6 +52,9 @@ pub enum AstraError {
     /// This device could not keep the workspace (no space, no permission, a damaged file).
     #[error("storage: {detail}")]
     Storage { detail: String },
+    /// A mission cannot start: there is nothing to do, or the repository or computer is not in this workspace.
+    #[error("the mission cannot start")]
+    CannotStart,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, AstraError>;

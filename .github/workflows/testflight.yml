@@ -1,0 +1,85 @@
+name: iPhone app (TestFlight)
+
+# Signs the native iPhone app (apps/ios) and sends it to TestFlight, so it installs on your own iPhone from the
+# TestFlight app. Run it by hand: Actions → iPhone app (TestFlight) → Run workflow.
+#
+# It needs an Apple Developer Program membership, an app in App Store Connect with the bundle ID
+# ai.mindify.astra.preview, and these repository secrets:
+#   APPLE_TEAM_ID                 the team's ten-character ID
+#   APP_STORE_CONNECT_KEY_ID      an App Store Connect API key (Users and Access → Integrations), role Admin so
+#   APP_STORE_CONNECT_ISSUER_ID   Xcode may create the certificate and profile itself
+#   APP_STORE_CONNECT_KEY         the key's .p8 file, whole
+# Without a membership, install from Xcode or sign the unsigned .ipa from CI instead (README, Phones).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  testflight:
+    name: Build, sign and upload
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Check the secrets
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          for name in TEAM KEY_ID ISSUER KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::A secret is missing. This workflow's first lines say which ones it needs."
+              exit 1
+            fi
+          done
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "${{ env.RUST_TOOLCHAIN }}"
+          targets: "aarch64-apple-ios,aarch64-apple-ios-sim"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: apps/ios/build-core.sh
+      - name: Archive, sign and upload
+        working-directory: apps/ios
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          # Xcode signs with the team's own certificate and profile, which it makes with the API key when needed.
+          sign=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID"
+            -authenticationKeyIssuerID "$ISSUER")
+          # TestFlight takes each build number once: the run's number only ever goes up.
+          xcodebuild archive -project Astra.xcodeproj -scheme Astra -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Astra.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${sign[@]}" | grep -E "error|\*\*"
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Astra.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${sign[@]}"

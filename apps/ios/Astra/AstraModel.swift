@@ -22,9 +22,14 @@ enum Problem {
 @Observable
 final class AstraModel {
     private(set) var screen = Screen.starting
+    /// The mission that is open over the list, kept as current as the list.
+    private(set) var mission: MissionView?
+    /// Something the person did could not be written on this iPhone.
+    private(set) var unsaved = false
 
     @ObservationIgnored private var core: Astra?
     @ObservationIgnored private var open: Open?
+    @ObservationIgnored private var missionId: String?
     @ObservationIgnored private var signingIn: Task<Void, Never>?
     @ObservationIgnored private let browser = BrowserSession()
     @ObservationIgnored private let network = NWPathMonitor()
@@ -145,19 +150,94 @@ final class AstraModel {
         guard let core else { return }
         let (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let workspace = try await core.open(session: session, listener: Listener(changed: changed))
-        screen = .missions(session, await Self.view(of: workspace))
+        screen = .missions(session, await Self.read(workspace, mission: nil).0)
         let views = Task { [weak self] in
             for await _ in changes {
-                let view = await Self.view(of: workspace)
-                if Task.isCancelled { return }
-                self?.screen = .missions(session, view)
+                let id = self?.missionId
+                let (view, mission) = await Self.read(workspace, mission: id)
+                guard let self, !Task.isCancelled else { return }
+                self.screen = .missions(session, view)
+                // Opened or closed meanwhile: whoever did that reads it.
+                guard self.missionId == id else { continue }
+                self.mission = mission
+                // Deleted on the computer: back to the list.
+                if mission == nil { self.missionId = nil }
             }
         }
         open = Open(session: session, workspace: workspace, views: views)
     }
 
-    nonisolated private static func view(of workspace: Workspace) async -> WorkspaceView {
-        await Task.detached(priority: .userInitiated) { workspace.view() }.value
+    nonisolated private static func read(
+        _ workspace: Workspace, mission id: String?
+    ) async -> (WorkspaceView, MissionView?) {
+        await Task.detached(priority: .userInitiated) {
+            (workspace.view(), id.flatMap { workspace.mission(missionId: $0) })
+        }.value
+    }
+
+    // MARK: One mission
+
+    func openMission(_ id: String) {
+        guard let workspace = open?.workspace else { return }
+        missionId = id
+        unsaved = false
+        Task {
+            let mission = await Self.read(workspace, mission: id).1
+            guard missionId == id else { return }
+            self.mission = mission
+            if mission == nil { missionId = nil }
+        }
+    }
+
+    func closeMission() {
+        missionId = nil
+        mission = nil
+        unsaved = false
+    }
+
+    func send(_ words: String, to mission: String) {
+        act { try $0.sendMessage(missionId: mission, body: words) }
+    }
+
+    func decide(_ approval: String, allow: Bool) {
+        act { try $0.decide(approvalId: approval, allow: allow) }
+    }
+
+    func merge(_ result: String) {
+        act { try $0.merge(resultId: result) }
+    }
+
+    /// Writes what the person did, off the main thread. The computer's answer arrives like every other change.
+    private func act(_ work: @escaping @Sendable (Workspace) throws -> Void) {
+        guard let workspace = open?.workspace else { return }
+        unsaved = false
+        Task {
+            let saved = await Task.detached { (try? work(workspace)) != nil }.value
+            if !saved { unsaved = true }
+        }
+    }
+
+    /// What a result changed, file by file.
+    func changes(of result: String) async -> [DiffFile] {
+        guard let workspace = open?.workspace else { return [] }
+        return await Task.detached(priority: .userInitiated) { workspace.resultDiff(resultId: result) }.value
+    }
+
+    /// Where a new mission can run, or nil when the workspace is closed.
+    func startOptions() async -> StartOptions? {
+        guard let workspace = open?.workspace else { return nil }
+        return await Task.detached(priority: .userInitiated) { workspace.startOptions() }.value
+    }
+
+    /// Starts a mission on a computer and opens it. False when it could not be written.
+    func startMission(goal: String, repository: String, computer: String) async -> Bool {
+        guard let workspace = open?.workspace else { return false }
+        let id = await Task.detached {
+            try? workspace.startMission(goal: goal, repositoryId: repository, computerId: computer)
+        }.value
+        guard let id else { return false }
+        openMission(id)
+        return true
     }
 
     func wentToBackground() {
@@ -175,6 +255,7 @@ final class AstraModel {
         guard let core, let closing = open else { return }
         open = nil
         closing.views.cancel()
+        closeMission()
         sessions.delete()
         screen = .starting
         Task {
@@ -248,7 +329,7 @@ extension Problem {
             case .Expired: .expired
             case .NotOffered: .notOffered
             case .Storage: .storage
-            case .Server, nil: .server
+            case .Server, .CannotStart, nil: .server
             }
     }
 }

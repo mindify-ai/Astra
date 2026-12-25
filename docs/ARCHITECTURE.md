@@ -212,10 +212,10 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `packages/thermal`         | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
 | `apps/web`                 | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
 | `apps/desktop`             | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`.                                    |
-| `apps/ios`                 | Native iOS app (SwiftUI), a preview beside the Tauri one: sign-in, sync, live missions.                       |
+| `apps/ios`                 | Native iOS app (SwiftUI), a preview beside the Tauri one: your computer's missions, from the phone.           |
 | `apps/android`             | Native Android app (Jetpack Compose), the same slice.                                                         |
 | `crates/astra-mobile`      | What the native apps link: sign-in, a workspace open in process, views; bound to Swift and Kotlin (UniFFI).   |
-| `crates/astra-client-core` | What a client shows, from `State`; the React app's rules in Rust (`fixtures/missions-conformance.json`).      |
+| `crates/astra-client-core` | What a client shows; the React app's rules in Rust (`fixtures/{missions,thread}-conformance.json`).           |
 | `crates/astra-protocol`    | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
 | `crates/astra-store`       | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`        | Transport-agnostic sync engine: client state machine and server hub.                                          |

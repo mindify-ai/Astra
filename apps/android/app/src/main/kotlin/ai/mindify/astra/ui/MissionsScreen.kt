@@ -1,11 +1,13 @@
 package ai.mindify.astra.ui
 
+import ai.mindify.astra.AstraModel
 import ai.mindify.astra.Screen
 import ai.mindify.astra.core.Connection
 import ai.mindify.astra.core.MissionRow
 import ai.mindify.astra.core.Tone
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,26 +29,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 enum class MissionTab(val label: String, val empty: String) {
-    Active("Active", "No mission is running. Start one on your computer and it shows here."),
+    Active("Active", "No mission is running. Start one here or on your computer."),
     Done("Done", "Missions show here once they are finished or merged."),
     Archived("Archived", "Missions you archive are kept here."),
 }
 
 @Composable
-fun MissionsScreen(screen: Screen.Missions, onSignOut: () -> Unit) {
+fun MissionsScreen(screen: Screen.Missions, model: AstraModel) {
     val colors = LocalColors.current
     var tab by rememberSaveable { mutableStateOf(MissionTab.Active) }
     var account by rememberSaveable { mutableStateOf(false) }
+    var starting by rememberSaveable { mutableStateOf(false) }
     val view = screen.view
     if (account) {
         BackHandler { account = false }
-        AccountScreen(screen, onBack = { account = false }, onSignOut)
+        AccountScreen(screen, onBack = { account = false }, model::signOut)
+        return
+    }
+    if (starting) {
+        BackHandler { starting = false }
+        NewMissionScreen(model, onClose = { starting = false })
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -70,11 +79,14 @@ fun MissionsScreen(screen: Screen.Missions, onSignOut: () -> Unit) {
             }
             return@Column
         }
-        Capitals(
-            "Missions",
-            AstraTextStyle.DisplaySm,
-            Modifier.padding(start = 16.dp, top = 8.dp, bottom = 16.dp).semantics { heading() },
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            Arrangement.SpaceBetween,
+            Alignment.CenterVertically,
+        ) {
+            Capitals("Missions", AstraTextStyle.DisplaySm, Modifier.semantics { heading() })
+            TextButton("New mission", { starting = true })
+        }
         Tabs(tab) { tab = it }
         val missions = when (tab) {
             MissionTab.Active -> view.active
@@ -82,7 +94,7 @@ fun MissionsScreen(screen: Screen.Missions, onSignOut: () -> Unit) {
             MissionTab.Archived -> view.archived
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
-            items(missions, key = { it.id }) { MissionItem(it, Modifier.animateItem()) }
+            items(missions, key = { it.id }) { MissionItem(it, Modifier.animateItem(), model::openMission) }
             if (missions.isEmpty()) {
                 item {
                     Text(tab.empty, AstraTextStyle.Body, Modifier.padding(vertical = 24.dp), colors.inkMuted)
@@ -129,18 +141,17 @@ private fun Tabs(selected: MissionTab, onSelect: (MissionTab) -> Unit) {
 }
 
 @Composable
-private fun MissionItem(mission: MissionRow, modifier: Modifier) {
+private fun MissionItem(mission: MissionRow, modifier: Modifier, onOpen: (String) -> Unit) {
     val colors = LocalColors.current
-    val tone = when (mission.tone) {
-        Tone.IDLE -> colors.inkMuted
-        Tone.WORKING -> colors.signal
-        Tone.NEEDS_YOU -> colors.warning
-        Tone.SUCCESS -> colors.success
-    }
+    val tone = mission.tone.color()
     val dot = if (mission.tone == Tone.IDLE) colors.lineStrong else tone
     Column(modifier) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .clickable(role = Role.Button) { onOpen(mission.id) }
+                .padding(vertical = 8.dp),
             Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Text(mission.title, AstraTextStyle.Body, maxLines = 1)
@@ -149,6 +160,14 @@ private fun MissionItem(mission: MissionRow, modifier: Modifier) {
         }
         Hairline(color = colors.lineSubtle)
     }
+}
+
+@Composable
+fun Tone.color(): Color = when (this) {
+    Tone.IDLE -> LocalColors.current.inkMuted
+    Tone.WORKING -> LocalColors.current.signal
+    Tone.NEEDS_YOU -> LocalColors.current.warning
+    Tone.SUCCESS -> LocalColors.current.success
 }
 
 @Composable
