@@ -15,30 +15,34 @@ struct MissionScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             BackBar(back: "Missions", action: model.closeMission) { EmptyView() }
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        head
-                        if mission.earlier > 0 {
-                            Text("\(mission.earlier) earlier messages are on your computer.")
-                                .text(.bodySm)
-                                .foregroundStyle(colors.inkMuted)
-                                .padding(.vertical, 12)
+            // A long thread opens at its end; a short one still starts at the top.
+            GeometryReader { area in
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            head
+                            if mission.earlier > 0 {
+                                Text("\(mission.earlier) earlier messages are on your computer.")
+                                    .text(.bodySm)
+                                    .foregroundStyle(colors.inkMuted)
+                                    .padding(.vertical, 12)
+                            }
+                            ForEach(mission.messages, id: \.id) { MessageItem(message: $0) }
+                            ForEach(mission.results, id: \.id) { result in
+                                ResultItem(
+                                    result: result, base: mission.baseBranch, mayMerge: mission.mayMerge,
+                                    show: { showing = result }, merge: { merging = result })
+                            }
+                            Color.clear.frame(height: 1).id(Self.end)
                         }
-                        ForEach(mission.messages, id: \.id) { MessageItem(message: $0) }
-                        ForEach(mission.results, id: \.id) { result in
-                            ResultItem(
-                                result: result, base: mission.baseBranch, mayMerge: mission.mayMerge,
-                                show: { showing = result }, merge: { merging = result })
-                        }
-                        Color.clear.frame(height: 1).id(Self.end)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: area.size.height, alignment: .top)
                     }
-                    .padding(.horizontal, 16)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: mission.messages.last?.id) {
-                    withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) }
+                    .defaultScrollAnchor(.bottom)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: mission.messages.last?.id) {
+                        withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) }
+                    }
                 }
             }
             Hairline()
