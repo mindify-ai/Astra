@@ -257,6 +257,15 @@ pub(crate) fn relative(rel: &str) -> Result<String, RemoteError> {
     })
 }
 
+/// A path that names something inside the root (checked by [`relative`]): never the root itself.
+pub(crate) fn named(rel: &str) -> Result<String, RemoteError> {
+    let path = relative(rel)?;
+    if path == "." {
+        return Err(RemoteError::Invalid("A path is required.".into()));
+    }
+    Ok(path)
+}
+
 /// Shell functions every file script starts with: `$R` is the canonical root; `real` resolves a path the way
 /// the kernel would; `inside` says whether a resolved path is in the root and not in a `.git`.
 fn prelude(root: &str) -> String {
@@ -407,6 +416,68 @@ exit $s
         prelude = prelude(root),
         path = sq(path),
         shown = path.replace(['"', '`', '$', '\\'], ""),
+    )
+}
+
+/// Sets `${var}` to where `path` (checked by [`relative`]) is or would be: its folder must exist inside the
+/// root, and the last name is taken as it is (a link there is never followed).
+fn entry(var: &str, path: &str) -> String {
+    format!(
+        r#"p={path}
+d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P) || {{ echo "The folder of {shown} doesn't exist."; exit 4; }}
+[ "$d" = "$R" ] || inside "$d" || {{ echo "That path leaves the repository."; exit 4; }}
+{var}="${{d%/}}/$(basename -- "$p")"
+"#,
+        path = sq(path),
+        shown = shown(path),
+    )
+}
+
+/// A path as it goes into a message a script prints: without what `sh` would expand inside double quotes.
+fn shown(path: &str) -> String {
+    path.replace(['"', '`', '$', '\\'], "")
+}
+
+/// Makes an empty folder (checked by [`relative`]). Its own folder must exist inside the root, and nothing
+/// may be there already.
+pub(crate) fn mkdir_script(root: &str, path: &str) -> String {
+    format!(
+        r#"{prelude}{entry}if [ -e "$t" ] || [ -L "$t" ]; then echo "{shown} already exists."; exit 4; fi
+mkdir -- "$t" 2>/dev/null || {{ echo "Cannot make {shown}."; exit 5; }}
+"#,
+        prelude = prelude(root),
+        entry = entry("t", path),
+        shown = shown(path),
+    )
+}
+
+/// Moves a file, or a folder with everything in it (both checked by [`relative`]). Nothing may be at the new
+/// path, whose folder must exist inside the root; a folder can't move into itself.
+pub(crate) fn rename_script(root: &str, from: &str, to: &str) -> String {
+    format!(
+        r#"{prelude}{a}{b}[ -e "$a" ] || [ -L "$a" ] || {{ echo "{from} isn't there any more."; exit 4; }}
+case "$b/" in "$a"/*) echo "{from} can't move into itself."; exit 4 ;; esac
+if [ -e "$b" ] || [ -L "$b" ]; then echo "{to} already exists."; exit 4; fi
+mv -- "$a" "$b" 2>/dev/null || {{ echo "Cannot move {from}."; exit 5; }}
+"#,
+        prelude = prelude(root),
+        a = entry("a", from),
+        b = entry("b", to),
+        from = shown(from),
+        to = shown(to),
+    )
+}
+
+/// Deletes a file, or a folder with everything in it (checked by [`relative`]). A link is removed, never
+/// followed.
+pub(crate) fn remove_script(root: &str, path: &str) -> String {
+    format!(
+        r#"{prelude}{entry}[ -e "$t" ] || [ -L "$t" ] || {{ echo "{shown} isn't there any more."; exit 4; }}
+rm -rf -- "$t" 2>/dev/null || {{ echo "Cannot delete {shown}."; exit 5; }}
+"#,
+        prelude = prelude(root),
+        entry = entry("t", path),
+        shown = shown(path),
     )
 }
 
@@ -630,6 +701,102 @@ mod tests {
                 std::fs::read(format!("{root}/empty.txt")).expect("empty"),
                 b""
             );
+        }
+
+        #[tokio::test]
+        async fn makes_moves_and_deletes() {
+            let (dir, root) = root();
+            let mut s = session().await;
+            let on_disk = |p: &str| std::path::Path::new(&root).join(p);
+
+            run(&mut s, &mkdir_script(&root, "docs"))
+                .await
+                .expect("mkdir");
+            assert!(on_disk("docs").is_dir());
+            let err = run(&mut s, &mkdir_script(&root, "docs"))
+                .await
+                .expect_err("twice");
+            assert!(err.to_string().contains("already exists"), "{err}");
+            let err = run(&mut s, &mkdir_script(&root, "nope/deep"))
+                .await
+                .expect_err("no folder");
+            assert!(err.to_string().contains("doesn't exist"), "{err}");
+
+            // A rename, a move into another folder, and a folder with what is in it.
+            run(
+                &mut s,
+                &rename_script(&root, "README.md", "docs/read me.md"),
+            )
+            .await
+            .expect("move");
+            assert!(!on_disk("README.md").exists());
+            assert_eq!(
+                std::fs::read_to_string(on_disk("docs/read me.md")).expect("moved"),
+                "# hi\n"
+            );
+            run(&mut s, &rename_script(&root, "src", "docs/code"))
+                .await
+                .expect("move folder");
+            assert!(on_disk("docs/code/main.rs").is_file());
+            let err = run(&mut s, &rename_script(&root, "docs", "docs/code/docs"))
+                .await
+                .expect_err("into itself");
+            assert!(err.to_string().contains("into itself"), "{err}");
+            let err = run(
+                &mut s,
+                &rename_script(&root, ".env.example", "docs/read me.md"),
+            )
+            .await
+            .expect_err("taken");
+            assert!(err.to_string().contains("already exists"), "{err}");
+            assert_eq!(
+                std::fs::read_to_string(on_disk("docs/read me.md")).expect("kept"),
+                "# hi\n"
+            );
+            let err = run(&mut s, &rename_script(&root, "gone.txt", "here.txt"))
+                .await
+                .expect_err("missing");
+            assert!(err.to_string().contains("isn't there"), "{err}");
+
+            // Deleting a link removes the link, not what it points at, and nothing outside is reachable.
+            let outside = dir
+                .path()
+                .parent()
+                .expect("parent")
+                .join(format!("astra-out-{}", new_nonce()));
+            std::fs::create_dir_all(&outside).expect("outside");
+            std::fs::write(outside.join("keep.txt"), "keep").expect("outside file");
+            std::os::unix::fs::symlink(&outside, on_disk("leak")).expect("link");
+            let err = run(&mut s, &remove_script(&root, "leak/keep.txt"))
+                .await
+                .expect_err("through a link");
+            assert!(err.to_string().contains("leaves"), "{err}");
+            let err = run(&mut s, &mkdir_script(&root, "leak/planted"))
+                .await
+                .expect_err("mkdir through a link");
+            assert!(err.to_string().contains("leaves"), "{err}");
+            let err = run(&mut s, &rename_script(&root, ".env.example", "leak/env"))
+                .await
+                .expect_err("move through a link");
+            assert!(err.to_string().contains("leaves"), "{err}");
+            run(&mut s, &remove_script(&root, "leak"))
+                .await
+                .expect("unlink");
+            assert!(std::fs::symlink_metadata(on_disk("leak")).is_err());
+            assert_eq!(
+                std::fs::read_to_string(outside.join("keep.txt")).expect("kept"),
+                "keep"
+            );
+            let _ = std::fs::remove_dir_all(&outside);
+
+            run(&mut s, &remove_script(&root, "docs"))
+                .await
+                .expect("delete folder");
+            assert!(!on_disk("docs").exists());
+            let err = run(&mut s, &remove_script(&root, "docs"))
+                .await
+                .expect_err("gone");
+            assert!(err.to_string().contains("isn't there"), "{err}");
         }
 
         #[tokio::test]

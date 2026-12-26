@@ -23,38 +23,46 @@ describe('ops conformance (shared with Rust)', () => {
     })
   }
 
-  const permutations = <T>(xs: T[]): T[][] =>
-    xs.length <= 1
-      ? [xs]
-      : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]))
+  const keyOf = (op: Op): string | null =>
+    op.body.type === 'put'
+      ? `${op.body.entity.kind}/${op.body.entity.id}`
+      : op.body.type === 'patch'
+        ? `${op.body.entityKind}/${op.body.id}`
+        : null
 
-  /** Same filter as crates/astra-protocol/tests/fixtures.rs: a patch never precedes the put that created its entity. */
-  const causal = (initial: Entity[], order: Op[]): boolean => {
-    const known = new Set(initial.map((e) => `${e.kind}/${e.id}`))
-    const putSomewhere = (key: string) =>
-      order.some((o) => o.body.type === 'put' && `${o.body.entity.kind}/${o.body.entity.id}` === key)
-    for (const op of order) {
-      if (op.body.type === 'put') known.add(`${op.body.entity.kind}/${op.body.entity.id}`)
-      else if (op.body.type === 'patch') {
-        const key = `${op.body.entityKind}/${op.body.id}`
-        if (putSomewhere(key) && !known.has(key)) return false
+  /**
+   * Every order the ops can arrive in, by the same rule as crates/astra-protocol/tests/fixtures.rs: a patch never
+   * precedes the put that created its entity. An order that breaks it is dropped at that op, not built in full.
+   */
+  function* causalOrders(initial: Entity[], ops: Op[]): Generator<Op[]> {
+    const puts = new Set(ops.filter((o) => o.body.type === 'put').map(keyOf))
+    function* next(order: Op[], left: Op[], known: Set<string | null>): Generator<Op[]> {
+      if (left.length === 0) yield order
+      for (const [i, op] of left.entries()) {
+        const key = keyOf(op)
+        if (op.body.type === 'patch' && puts.has(key) && !known.has(key)) continue
+        const rest = [...left.slice(0, i), ...left.slice(i + 1)]
+        yield* next([...order, op], rest, op.body.type === 'put' ? new Set(known).add(key) : known)
       }
     }
-    return true
+    yield* next([], ops, new Set(initial.map((e) => `${e.kind}/${e.id}`)))
   }
 
   for (const c of conformance.cases) {
     it(`${c.name} (every causal arrival order)`, () => {
-      for (const order of permutations(c.ops as Op[]).filter((o) => causal(c.initial as Entity[], o))) {
+      // Every order is applied; what they end in is nearly always one outcome, so each distinct one is checked once.
+      const outcomes = new Map<string, unknown[]>()
+      for (const order of causalOrders(c.initial as Entity[], c.ops as Op[])) {
         const state = applyOps(insertEntities(emptyState(), c.initial as Entity[]), newClocks(), order)
-        for (const e of c.expect) {
-          const got = lookup(state, e.kind as EntityKind, e.id) as unknown as
-            | Record<string, unknown>
-            | undefined
-          if (e.fields === null) expect(got).toBeUndefined()
-          else expect(got).toMatchObject(e.fields)
-        }
+        const got = c.expect.map((e) => lookup(state, e.kind as EntityKind, e.id))
+        outcomes.set(JSON.stringify(got), got)
       }
+      expect(outcomes.size).toBeGreaterThan(0)
+      for (const got of outcomes.values())
+        c.expect.forEach((e, i) => {
+          if (e.fields === null) expect(got[i]).toBeUndefined()
+          else expect(got[i]).toMatchObject(e.fields)
+        })
     })
   }
 

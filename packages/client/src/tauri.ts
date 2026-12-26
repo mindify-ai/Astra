@@ -225,6 +225,18 @@ export const tauriFiles: FilesHost = {
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke('files_write_bytes', { root, path, data: toBase64(bytes) })
   },
+  async mkdir(root, path) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('files_mkdir', { root, path })
+  },
+  async rename(root, from, to) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('files_rename', { root, from, to })
+  },
+  async remove(root, path) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('files_remove', { root, path })
+  },
 }
 
 /** The desktop app's TeX engines, run by the Rust shell in a build folder outside the repository. */

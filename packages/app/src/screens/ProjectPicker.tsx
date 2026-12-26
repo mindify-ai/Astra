@@ -101,13 +101,18 @@ export function ProjectPicker({
         className={cx('flex flex-col items-start gap-4 border border-line bg-surface-raised p-5', className)}
       >
         <p className="m-0">
-          This app cannot open your folders. Open a project in the desktop app, signed in to this account, and
-          it shows up here.
+          Agents work in a project on your computer. Open one in the desktop app, signed in to this account,
+          and it shows up here.
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <a href={DESKTOP_APP} className={buttonClass('primary', 'md')}>
             Get the desktop app →
           </a>
+          {host.folders ? (
+            <Link to="/code" className={inlineLinkClass}>
+              Edit a folder in this browser →
+            </Link>
+          ) : null}
           {host.remoteAccess ? (
             <Link
               to="/settings"

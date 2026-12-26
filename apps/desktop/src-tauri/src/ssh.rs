@@ -268,3 +268,43 @@ pub async fn remote_files_base(
         .await
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn remote_files_mkdir(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+) -> Result<(), String> {
+    ssh.0
+        .fs_mkdir(&alias, &root, &path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_rename(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    ssh.0
+        .fs_rename(&alias, &root, &from, &to)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remote_files_remove(
+    ssh: State<'_, Ssh>,
+    alias: String,
+    root: String,
+    path: String,
+) -> Result<(), String> {
+    ssh.0
+        .fs_remove(&alias, &root, &path)
+        .await
+        .map_err(|e| e.to_string())
+}

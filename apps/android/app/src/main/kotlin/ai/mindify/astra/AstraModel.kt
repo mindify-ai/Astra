@@ -5,7 +5,10 @@ import ai.mindify.astra.core.AstraException
 import ai.mindify.astra.core.BrowserSignIn
 import ai.mindify.astra.core.CodeProgress
 import ai.mindify.astra.core.CodeSignIn
+import ai.mindify.astra.core.DiffFile
+import ai.mindify.astra.core.MissionView
 import ai.mindify.astra.core.Session
+import ai.mindify.astra.core.StartOptions
 import ai.mindify.astra.core.Workspace
 import ai.mindify.astra.core.WorkspaceListener
 import ai.mindify.astra.core.WorkspaceView
@@ -37,7 +40,14 @@ sealed interface Screen {
     /** Waiting for the person to type this code on GitHub. */
     data class Code(val signIn: CodeSignIn) : Screen
 
-    data class Missions(val personName: String, val server: String, val view: WorkspaceView) : Screen
+    /** The missions, and over them the one that is open. [unsaved]: the last thing done here could not be kept. */
+    data class Missions(
+        val personName: String,
+        val server: String,
+        val view: WorkspaceView,
+        val mission: MissionView? = null,
+        val unsaved: Boolean = false,
+    ) : Screen
 }
 
 enum class Problem { BadServer, Network, Denied, Expired, NotOffered, Server, Storage, NoBrowser }
@@ -58,7 +68,13 @@ class AstraModel(application: Application) {
     private var open: Open? = null
     private var signingIn: Job? = null
 
-    private class Open(val session: Session, val workspace: Workspace, val views: Job)
+    // Read and written on the main thread only.
+    private var missionId: String? = null
+    private var unsaved = false
+
+    private class Open(val session: Session, val workspace: Workspace, val changed: Channel<Unit>) {
+        var views: Job? = null
+    }
 
     init {
         signingIn = scope.launch {
@@ -157,14 +173,91 @@ class AstraModel(application: Application) {
                 }
             },
         )
-        val read = suspend {
-            Screen.Missions(session.personName, session.server, withContext(Dispatchers.Default) { workspace.view() })
+        val opened = Open(session, workspace, changed)
+        open = opened
+        show(opened)
+        opened.views = scope.launch {
+            for (change in changed) show(opened)
         }
-        _screen.value = read()
-        val views = scope.launch {
-            for (change in changed) _screen.value = read()
+    }
+
+    /** Reads the missions and the open one, and shows them. Only ever one at a time: the views loop calls it. */
+    private suspend fun show(opened: Open) {
+        while (open === opened) {
+            val id = missionId
+            val (view, mission) = withContext(Dispatchers.Default) {
+                opened.workspace.view() to id?.let { opened.workspace.mission(it) }
+            }
+            if (open !== opened) return
+            // The person went somewhere else while this was read.
+            if (missionId != id) continue
+            if (mission == null) missionId = null
+            _screen.value = Screen.Missions(opened.session.personName, opened.session.server, view, mission, unsaved)
+            return
         }
-        open = Open(session, workspace, views)
+    }
+
+    // ── One mission ─────────────────────────────────────────────────────────
+
+    fun openMission(id: String) {
+        missionId = id
+        unsaved = false
+        open?.changed?.trySend(Unit)
+    }
+
+    fun closeMission() {
+        missionId = null
+        unsaved = false
+        (_screen.value as? Screen.Missions)?.let { _screen.value = it.copy(mission = null, unsaved = false) }
+    }
+
+    fun send(words: String, mission: String) = act { it.sendMessage(mission, words) }
+
+    fun decide(approval: String, allow: Boolean) = act { it.decide(approval, allow) }
+
+    fun merge(result: String) = act { it.merge(result) }
+
+    /** Writes what the person did to the workspace; their computer acts on it when the write reaches it. */
+    private fun act(work: (Workspace) -> Unit) {
+        val opened = open ?: return
+        unsaved = false
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    work(opened.workspace)
+                    true
+                } catch (_: AstraException) {
+                    false
+                }
+            }
+            unsaved = !saved
+            opened.changed.trySend(Unit)
+        }
+    }
+
+    suspend fun changes(result: String): List<DiffFile> {
+        val opened = open ?: return emptyList()
+        return withContext(Dispatchers.Default) { opened.workspace.resultDiff(result) }
+    }
+
+    /** Where a new mission can run, or null when the workspace is closed. */
+    suspend fun startOptions(): StartOptions? {
+        val opened = open ?: return null
+        return withContext(Dispatchers.Default) { opened.workspace.startOptions() }
+    }
+
+    /** Starts a mission on a computer and opens it. False when it could not be written. */
+    suspend fun startMission(goal: String, repository: String, computer: String): Boolean {
+        val opened = open ?: return false
+        val id = withContext(Dispatchers.IO) {
+            try {
+                opened.workspace.startMission(goal, repository, computer)
+            } catch (_: AstraException) {
+                null
+            }
+        } ?: return false
+        openMission(id)
+        return true
     }
 
     fun cameToFront() {
@@ -179,7 +272,9 @@ class AstraModel(application: Application) {
     fun signOut() {
         val closing = open ?: return
         open = null
-        closing.views.cancel()
+        missionId = null
+        unsaved = false
+        closing.views?.cancel()
         _screen.value = Screen.Starting
         signingIn = scope.launch {
             withContext(Dispatchers.IO) {
@@ -212,6 +307,8 @@ private fun AstraException.problem() = when (this) {
     is AstraException.NotOffered -> Problem.NotOffered
     is AstraException.Server -> Problem.Server
     is AstraException.Storage -> Problem.Storage
+    // Only starting a mission says this, and its screen has its own words for it.
+    is AstraException.CannotStart -> Problem.Server
 }
 
 private fun BrowserSignIn.toJson(): String = JSONObject()

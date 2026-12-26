@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use astra_protocol::{Access, ApprovalPolicy, CommandPolicy, Membership, State};
+use astra_protocol::CommandPolicy;
 
 /// Whether running a command needs a human approval.
 ///
@@ -24,60 +24,12 @@ pub fn within(path: &Path, root: &Path) -> bool {
     canon(path).starts_with(canon(root))
 }
 
-/// The access a person has in a mission.
-pub fn access(state: &State, mission_id: &str, person_id: &str) -> Option<Access> {
-    state
-        .memberships
-        .get(&Membership::id_for(mission_id, person_id))
-        .map(|m| m.access)
-}
-
-/// Whether `actor` may decide approvals (and merge) in a mission: the owner always; members with `steer`
-/// access when the mission's approval policy is `steerers` or the agent's command policy is `askSteerers`.
-pub fn may_decide(
-    state: &State,
-    mission_id: &str,
-    actor: &str,
-    agent_policy: Option<CommandPolicy>,
-) -> bool {
-    let Some(mission) = state.missions.get(mission_id) else {
-        return false;
-    };
-    if mission.owner_id == actor {
-        return true;
-    }
-    let steerers_allowed = mission.approval_policy == ApprovalPolicy::Steerers
-        || agent_policy == Some(CommandPolicy::AskSteerers);
-    steerers_allowed
-        && matches!(
-            access(state, mission_id, actor),
-            Some(Access::Steer | Access::Owner)
-        )
-}
-
-/// Whether `actor` may steer (has owner or steer access).
-/// Whether `actor` may archive or delete a mission: only its owner.
-pub fn may_manage(state: &State, mission_id: &str, actor: &str) -> bool {
-    state
-        .missions
-        .get(mission_id)
-        .is_some_and(|m| m.owner_id == actor)
-}
-
-pub fn may_steer(state: &State, mission_id: &str, actor: &str) -> bool {
-    state
-        .missions
-        .get(mission_id)
-        .is_some_and(|m| m.owner_id == actor)
-        || matches!(
-            access(state, mission_id, actor),
-            Some(Access::Steer | Access::Owner)
-        )
-}
+pub use astra_protocol::policy::{access, may_decide, may_manage, may_steer};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use astra_protocol::State;
 
     #[test]
     fn policy_rules() {

@@ -15,6 +15,7 @@ import {
   type AstraClient,
   billingLevel,
   billingReturn,
+  browserFolders,
   browserRedirect,
   type CreditOffer,
   clearPendingBilling,
@@ -27,6 +28,7 @@ import {
   demoSeed,
   type Entity,
   explainWorkspaceError,
+  type FoldersHost,
   type GpuHost,
   INVITE_PARAM,
   type KnownComputer,
@@ -211,6 +213,7 @@ function Workspace({
   billing,
   credit,
   workspaces,
+  folders,
 }: {
   client: AstraClient
   onSignOut?: () => void
@@ -230,6 +233,8 @@ function Workspace({
   credit?: HostCredit
   /** Shared workspaces on the relay: invite links, joining, switching. */
   workspaces?: WorkspacesHost
+  /** Folders on this computer, for the code editor. */
+  folders?: FoldersHost
 }) {
   ;(window as unknown as { astra?: AstraClient }).astra = client
   const host = useMemo(
@@ -243,12 +248,13 @@ function Workspace({
       billing,
       credit,
       workspaces,
+      folders,
       appVersion: __ASTRA_VERSION__,
       updates,
       // Shared notes open in this web app.
       noteShareOrigin: location.origin,
     }),
-    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces],
+    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces, folders],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -452,6 +458,11 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
     [session, viewing, relay, open],
   )
+  // The code editor's folders, kept per person and workspace (repository ids are only unique within one).
+  const folderScope = session
+    ? `${session.person.id}/${viewing ? `${viewing.nodeId}/${viewing.workspaceId}` : session.workspaceId}`
+    : null
+  const folders = useMemo(() => (folderScope ? browserFolders(folderScope) : undefined), [folderScope])
   const hostMembership = useMemo(
     () => (membership?.signedIn ? { email: membership.email, manage: membership.manage } : undefined),
     [membership?.signedIn, membership?.email, membership?.manage],
@@ -518,11 +529,14 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       billing={billing}
       credit={credit}
       workspaces={workspaces}
+      folders={folders}
       onSignOut={() => {
         client.close()
         void client.forget()
         // This browser's key and pairings go with the account.
         void remoteAccess?.reset()
+        // So does what this browser remembers of the folders on this computer.
+        void folders?.reset()
         // Out of the Astra account first, so its session isn't traded in again on the way out.
         void (membership?.signedIn ? membership.signOut() : Promise.resolve()).finally(signOut)
       }}
@@ -618,6 +632,8 @@ function Demo() {
   const gpu = useMemo(() => new MockGpuHost(['lambda', 'glows']), [])
   // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
+  // The code editor opens real folders here too, beside the demo's files.
+  const folders = useMemo(() => browserFolders('demo'), [])
   // Demo credit: some of the grant spent, so the meter has something to show.
   const credit = useMemo<HostCredit>(() => {
     // Mark is a Pro member: this month's allowance, partly spent, on top of what is left of the grant.
@@ -650,6 +666,7 @@ function Demo() {
       ssh={ssh}
       remoteAccess={remoteAccess}
       credit={credit}
+      folders={folders}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
     />
   )

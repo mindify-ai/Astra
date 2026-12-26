@@ -33,10 +33,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -121,6 +123,8 @@ fun Button(
     modifier: Modifier = Modifier,
     primary: Boolean = true,
     enabled: Boolean = true,
+    // What a screen reader says, when the words on the button need the rest of the screen to make sense.
+    description: String = text,
 ) {
     val colors = LocalColors.current
     val touch = remember { MutableInteractionSource() }
@@ -143,7 +147,7 @@ fun Button(
             .clickable(touch, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         Alignment.Center,
-    ) { Capitals(text, AstraTextStyle.Label, color = label) }
+    ) { Text(text.uppercase(), AstraTextStyle.Label, Modifier.semantics { contentDescription = description }, label) }
 }
 
 /** A quiet button in the capitals voice, 48dp to the touch. */
@@ -184,6 +188,51 @@ fun Field(
         )
     }
 }
+
+/** A box for a few lines of the person's own words. It says its name to a screen reader. */
+@Composable
+fun Editor(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    minLines: Int = 3,
+    maxLines: Int = 8,
+) {
+    val colors = LocalColors.current
+    BasicTextField(
+        value,
+        onChange,
+        modifier
+            .fillMaxWidth()
+            .background(colors.surfaceRaised, RoundedCornerShape(2.dp))
+            .border(1.dp, colors.lineStrong, RoundedCornerShape(2.dp))
+            .semantics { contentDescription = label },
+        textStyle = AstraTextStyle.Body.style(colors.ink),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        minLines = minLines,
+        maxLines = maxLines,
+        cursorBrush = SolidColor(colors.signal),
+        decorationBox = { text -> Box(Modifier.heightIn(min = 48.dp).padding(12.dp), Alignment.CenterStart) { text() } },
+    )
+}
+
+/** Code, paths and branches: one width for every letter. */
+val codeSpan = SpanStyle(fontFamily = geistMono, fontWeight = FontWeight.W500, fontSize = 13.sp)
+
+@Composable
+fun Code(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalColors.current.ink,
+    maxLines: Int = Int.MAX_VALUE,
+) = BasicText(
+    text,
+    modifier,
+    TextStyle(color = color, fontFamily = geistMono, fontWeight = FontWeight.W500, fontSize = 13.sp, lineHeight = 18.sp),
+    overflow = TextOverflow.Ellipsis,
+    maxLines = maxLines,
+)
 
 @Composable
 fun Hairline(modifier: Modifier = Modifier, color: Color = LocalColors.current.line) {

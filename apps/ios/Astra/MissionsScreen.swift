@@ -8,7 +8,7 @@ enum MissionList: String, CaseIterable {
 
     var empty: String {
         switch self {
-        case .active: "No mission is running. Start one on your computer and it shows here."
+        case .active: "No mission is running. Start one here or on your computer."
         case .done: "Missions show here once they are finished or merged."
         case .archived: "Missions you archive are kept here."
         }
@@ -16,12 +16,13 @@ enum MissionList: String, CaseIterable {
 }
 
 struct MissionsScreen: View {
+    let model: AstraModel
     let session: Session
     let view: WorkspaceView
-    let signOut: () -> Void
 
     @State private var list = MissionList.active
     @State private var showsAccount = false
+    @State private var startsMission = false
     @Environment(\.astra) private var colors
 
     private var missions: [MissionRow] {
@@ -43,12 +44,24 @@ struct MissionsScreen: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(colors.inkMuted)
+                if view.hasRepository {
+                    Button { startsMission = true } label: {
+                        Image(systemName: "plus").font(.title3.weight(.medium))
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("New mission")
+                }
             }
             notice
             if view.hasRepository { missionLists } else { waiting }
         }
         .sheet(isPresented: $showsAccount) {
-            AstraTheme { AccountScreen(session: session, signOut: signOut) }
+            AstraTheme { AccountScreen(session: session, signOut: model.signOut) }
+        }
+        .sheet(isPresented: $startsMission) {
+            AstraTheme { NewMissionScreen(model: model) }
         }
     }
 
@@ -83,7 +96,10 @@ struct MissionsScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     Hairline()
-                    ForEach(missions, id: \.id) { MissionItem(mission: $0) }
+                    ForEach(missions, id: \.id) { mission in
+                        Button { model.openMission(mission.id) } label: { MissionItem(mission: mission) }
+                            .buttonStyle(.plain)
+                    }
                     if missions.isEmpty {
                         Text(list.empty).text(.body).foregroundStyle(colors.inkMuted).padding(.vertical, 24)
                     }
@@ -148,6 +164,7 @@ private struct MissionItem: View {
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
             Hairline(color: colors.lineSubtle)
         }

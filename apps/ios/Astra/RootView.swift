@@ -13,7 +13,11 @@ struct RootView: View {
             case .code(let signIn):
                 CodeScreen(model: model, signIn: signIn)
             case .missions(let session, let view):
-                MissionsScreen(session: session, view: view, signOut: model.signOut)
+                if let mission = model.mission {
+                    MissionScreen(model: model, mission: mission)
+                } else {
+                    MissionsScreen(model: model, session: session, view: view)
+                }
             }
         }
     }
@@ -61,5 +65,33 @@ struct Welcome<Actions: View>: View {
             VStack(alignment: .leading, spacing: 12) { actions }
                 .padding(16)
         }
+    }
+}
+
+/// The bar of a screen opened from another: the way back, and what the screen offers on the right.
+struct BackBar<Trailing: View>: View {
+    let back: String
+    let action: () -> Void
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.astra) private var colors
+
+    var body: some View {
+        HStack {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    Text(back).text(.body)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(colors.signal)
+            .accessibilityLabel("Back")
+            Spacer()
+            trailing
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16)
     }
 }

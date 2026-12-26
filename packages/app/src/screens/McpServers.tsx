@@ -31,6 +31,7 @@ import { Button, Eyebrow, Field, Select, Spec, Status, TextInput } from '@astra/
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useAstraState, useClient, useHost } from '../context'
 import { connectedAgents, mcpServers as serversOf } from '../select'
+import { FromPlugin } from '../shared/fromPlugin'
 import { type Desk, NEW } from './toolkit/desk'
 import {
   Cell,
@@ -94,7 +95,13 @@ const same = (a: McpDraft, b: McpDraft) => {
 }
 
 /** What a server runs or where it is, on one line. */
-const target = (t: McpTransport) => (t.type === 'stdio' ? formatCommandLine(t.command, t.args) : t.url)
+export const mcpTarget = (t: McpTransport) =>
+  t.type === 'stdio' ? formatCommandLine(t.command, t.args) : t.url
+/** Forgets the values this machine keeps for a transport's secrets. */
+export async function forgetMcpSecrets(secrets: AgentSecretsHost | undefined, t: McpTransport) {
+  if (!secrets) return
+  for (const name of mcpSecrets(t)) await secrets.set(mcpSecretName(t, name), '')
+}
 const reach = (t: McpTransport) => (t.type === 'stdio' ? 'COMMAND' : 'HTTP')
 
 const names = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -287,12 +294,6 @@ export function McpServersTab({
     select(foundKey(r))
   }
 
-  /** Forgets the values this machine keeps for a transport's secrets. */
-  const forget = async (t: McpTransport) => {
-    if (!secrets) return
-    for (const name of mcpSecrets(t)) await secrets.set(mcpSecretName(t, name), '')
-  }
-
   const save = async (draft: McpDraft) => {
     const transport = toTransport(draft)
     const before = server?.transport
@@ -302,7 +303,8 @@ export function McpServersTab({
           if (v.secret && v.name.trim() && v.value.trim())
             await secrets.set(mcpSecretName(transport, v.name), v.value)
         // A changed command, URL or value gives its secrets new names: the old values are of no use now.
-        if (before && mcpFingerprint(before) !== mcpFingerprint(transport)) await forget(before)
+        if (before && mcpFingerprint(before) !== mcpFingerprint(transport))
+          await forgetMcpSecrets(secrets, before)
       } catch (e) {
         setError(`Could not save the value: ${e instanceof Error ? e.message : String(e)}`)
         return
@@ -318,7 +320,7 @@ export function McpServersTab({
   const remove = async (m: McpServer) => {
     desk.drop(m.id)
     select(null)
-    await forget(m.transport).catch(() => {})
+    await forgetMcpSecrets(secrets, m.transport).catch(() => {})
     await deleteMcpServer(client, m.id)
   }
 
@@ -330,7 +332,7 @@ export function McpServersTab({
     setSavedId(id)
   }
 
-  const mine = list.filter((m) => !words || matches(words, m.name, target(m.transport)))
+  const mine = list.filter((m) => !words || matches(words, m.name, mcpTarget(m.transport)))
   const groups = mcpPresetGroups
     .map((g) => ({
       ...g,
@@ -363,7 +365,7 @@ export function McpServersTab({
     <Gallery label={label}>
       {servers.map((r) => {
         const own =
-          r.transport && list.find((m) => r.transport && target(m.transport) === target(r.transport))
+          r.transport && list.find((m) => r.transport && mcpTarget(m.transport) === mcpTarget(r.transport))
         return (
           <Cell
             key={r.id}
@@ -465,11 +467,16 @@ export function McpServersTab({
               <Row
                 key={m.id}
                 name={m.name}
-                tag={<Spec>{reach(m.transport)}</Spec>}
+                tag={
+                  <>
+                    <Spec>{reach(m.transport)}</Spec>
+                    <FromPlugin id={m.id} />
+                  </>
+                }
                 detail={
                   <>
                     <span className="truncate font-mono text-[13px] leading-5 text-ink-muted">
-                      {target(m.transport)}
+                      {mcpTarget(m.transport)}
                     </span>
                     {secretNames.length > 0 && !secrets ? (
                       <Spec>NEEDS {secretNames.join(', ')} ON EACH RUNNER NODE</Spec>

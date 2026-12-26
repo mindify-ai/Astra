@@ -179,7 +179,7 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb shell settings put global "$s" 0
           done
-      - name: Sign in, follow missions live, sign out
+      - name: Sign in, work on the computer, sign out
         run: |
           ASTRA_DEV_AUTH=1 PORT=8787 nohup target/debug/astra-server > "$RUNNER_TEMP/relay.log" 2>&1 &
           timeout 30 sh -c 'until curl -sf http://127.0.0.1:8787/healthz; do sleep 0.5; done'
@@ -228,11 +228,22 @@ jobs:
           set -o pipefail
           xcodebuild build -project Astra.xcodeproj -scheme Astra -configuration Release -derivedDataPath build \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO | grep -E "error|\*\*"
+          # An .ipa to sign with your own Apple ID and put on your own iPhone (README, Phones).
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R build/Build/Products/Release-iphoneos/Astra.app "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/Astra-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           {
             name: astra-native-ios-simulator,
             path: "${{ runner.temp }}/Astra-simulator.zip",
+            if-no-files-found: error,
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          {
+            name: astra-native-ios-unsigned,
+            path: "${{ runner.temp }}/Astra-unsigned.ipa",
             if-no-files-found: error,
           }
       - run: cargo build -p astra-server && cargo build -p astra-mobile --example demo_computer
@@ -243,7 +254,7 @@ jobs:
           phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')
           xcrun simctl bootstatus "$phone" -b
           echo "PHONE=$phone" >> "$GITHUB_ENV"
-      - name: Sign in, follow missions live, sign out
+      - name: Sign in, work on the computer, sign out
         working-directory: apps/ios
         env:
           TEST_RUNNER_ASTRA_RELAY: http://127.0.0.1:8787

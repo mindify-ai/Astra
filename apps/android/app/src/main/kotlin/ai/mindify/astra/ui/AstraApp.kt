@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun AstraApp(model: AstraModel, browse: (String) -> Boolean) = AstraTheme {
     val screen by model.screen.collectAsStateWithLifecycle()
+    val kept = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize().background(LocalColors.current.surface).safeDrawingPadding()) {
         when (val now = screen) {
             is Screen.Starting -> BrandBar()
@@ -44,7 +46,15 @@ fun AstraApp(model: AstraModel, browse: (String) -> Boolean) = AstraTheme {
                 onCancel = model::cancelSignIn,
             )
             is Screen.Code -> CodeScreen(now.signIn, browse, model::cancelSignIn)
-            is Screen.Missions -> MissionsScreen(now, model::signOut)
+            is Screen.Missions -> {
+                // The list keeps its tab while a mission is open over it.
+                val mission = now.mission
+                if (mission != null) {
+                    MissionScreen(model, mission, now.unsaved)
+                } else {
+                    kept.SaveableStateProvider("missions") { MissionsScreen(now, model) }
+                }
+            }
         }
     }
 }

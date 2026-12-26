@@ -212,10 +212,10 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `packages/thermal`         | Fluid and heat solver as WebAssembly (`@astra/thermal`), loaded only by the Thermal design screen.            |
 | `apps/web`                 | SaaS build: Vite, service-worker app shell, Playwright screenshot script.                                     |
 | `apps/desktop`             | Tauri 2 app for desktop, iOS and Android; `src-tauri` embeds `astra-node`.                                    |
-| `apps/ios`                 | Native iOS app (SwiftUI), a preview beside the Tauri one: sign-in, sync, live missions.                       |
+| `apps/ios`                 | Native iOS app (SwiftUI), a preview beside the Tauri one: your computer's missions, from the phone.           |
 | `apps/android`             | Native Android app (Jetpack Compose), the same slice.                                                         |
 | `crates/astra-mobile`      | What the native apps link: sign-in, a workspace open in process, views; bound to Swift and Kotlin (UniFFI).   |
-| `crates/astra-client-core` | What a client shows, from `State`; the React app's rules in Rust (`fixtures/missions-conformance.json`).      |
+| `crates/astra-client-core` | What a client shows; the React app's rules in Rust (`fixtures/{missions,thread}-conformance.json`).           |
 | `crates/astra-protocol`    | Rust protocol types, reducer and HLC; exports TS types to `packages/client/src/generated`.                    |
 | `crates/astra-store`       | SQLite (WAL) op log and projections.                                                                          |
 | `crates/astra-sync`        | Transport-agnostic sync engine: client state machine and server hub.                                          |
@@ -318,6 +318,9 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   or header) is never synced: each runner node keeps its own value, in the keychain or `ASTRA_SECRET_…`, under a
   name that contains a fingerprint of the whole command or URL, so a value typed for one server is never handed
   to an edited one. See "MCP servers" in [PROTOCOL.md](PROTOCOL.md).
+- **Plugins.** One file that adds skills, agent types and MCP servers together, managed on the Skills & MCP page
+  (`packages/client/src/plugins.ts`, `packages/app/src/screens/Plugins.tsx`). A plugin becomes ordinary entities
+  with ids that name it, so runner nodes need to know nothing about plugins. See [PLUGINS.md](PLUGINS.md).
 - **Simulations.** A mission can run a simulation on the runner node and show it as a chart on Review, with no
   protocol change: a run is a committed `<name>.sim.csv` in the result's diff, and clients chart those files. The
   engine (`crates/astra-biosim`, pure Rust) is reached by Astra local's `simulate` tool and, for every
@@ -378,6 +381,32 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   - Each action is bound to the screenshot it was chosen from and answers with the screen afterwards. It is the
     one tool that reaches outside the worktree, so a person approves the first look and every action unless the
     node says otherwise.
+
+## The code editor in a browser
+
+The editor is the same screen everywhere and reads files through a `FilesHost`. The desktop app's is backed by the
+Rust core. The web app opens a folder on the person's own computer (`FoldersHost`, `packages/client/src/folders.ts`),
+and the files never leave the browser.
+
+- **In place.** Chromium browsers hand the page a folder handle (the File System Access API): files are read and
+  saved on disk, each save swapped in whole. The handle is kept in IndexedDB per person, workspace and repository;
+  after a reload the browser may want a click before it can be used again. Signing out forgets them.
+- **A copy.** Safari and Firefox only hand over a copy of the folder, so saving a file downloads it. The bar above
+  the editor says so.
+- **The explorer changes files where the host can.** A host that has `mkdir`, `rename` and `remove` gets the whole
+  file sidebar: new files and folders, renaming in place, delete, cut, copy and paste, dragging to move, and files
+  brought in from the computer by a button, a drop or a paste (`screens/Explorer.tsx`). The desktop app, a connected
+  SSH host or codespace, a folder opened in place and the demo all have them; a copy of a folder is only browsed.
+  A copy is made file by file through the host, and a browser moves a folder by copying it and deleting the
+  original, so both work wherever the files are. Open tabs follow a move and close on a delete. The desktop
+  window turns Tauri's own drag-and-drop off (`dragDropEnabled`), so drops reach the page.
+- **The same rules as the desktop app.** Paths stay inside the folder, `.git` can't be opened or written, a
+  save never makes a folder, text stops at 2 MB and documents at 32 MB.
+- **The diff** is against the last commit there too: `gitHead.ts` reads `HEAD` from the folder's `.git` (loose
+  objects and packs, SHA-1). A folder below the repository's top, a linked worktree or a submodule has no `.git`
+  folder to read, so there the diff is against the last save.
+- **Not in a browser:** compiling LaTeX, notebook kernels and the terminal, which need programs on the machine.
+  The previews beside the source work.
 
 ## File previews (CAD, EDA and genomics)
 
@@ -589,6 +618,9 @@ The web demo carries a sample paper and notes under `writing/` (`preview/prose/s
 - **Agent sandboxing.** Agent file access is confined to its worktree, and commands follow the approval policy.
 - **Tauri.** The webview's capabilities are limited to window controls, the OS info read, the folder picker,
   clipboard writes, bringing its window to the front, and opening `https://github.com/*` pages in the default browser (for sign-in). Files, processes and the network go through the Rust core, which also opens Stripe's page for Astra Member itself (an `https` address the sync server answered with).
+- **Folders in the web app.** The code editor reads and writes only a folder the person picked in the browser's own
+  dialog, and no file goes to the relay. As with remote access from a browser, the page is trusted: whatever can
+  run script in it can use a folder while it is open.
 - **In-app browser.** The workbench's browser pane and the floating mini browser load pages in a sandboxed
   iframe that can never navigate or read the app. A page from the app's own origin never keeps that origin, so it
   can't reach the app's storage or session. The **isolated sandbox** (the `ISOLATED` toggle, kept per device)

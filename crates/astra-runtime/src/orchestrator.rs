@@ -1027,21 +1027,114 @@ impl Orchestrator {
         );
         let o = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
-                && e != HALTED
-                && e != DISCONNECTED
-            {
-                o.emit(vec![OpBody::patch(
+            match o.run_turn(&ma, &prompt, &worktree, None).await {
+                Ok(_) => o.settle_follow_up(&ma.id).await,
+                Err(e) if e == HALTED || e == DISCONNECTED => {}
+                Err(e) => o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
                     &ma.id,
                     [
                         ("status", json!("idle")),
                         ("statusDetail", json!(format!("error: {e}"))),
                     ],
-                )]);
+                )]),
             }
         });
         Ok(())
+    }
+
+    /// Closes a turn no step of the mission was waiting for: a person wrote to an agent whose part had ended,
+    /// and it has answered. The agent is done again, and what it changed joins the result on its branch, so the
+    /// result shows it and a merge takes it. With no result yet there is nothing to refresh: the step still to
+    /// come commits the worktree, as always.
+    async fn settle_follow_up(&self, ma_id: &str) {
+        let found = read(self.host(), |s| {
+            let ma = s.mission_agents.get(ma_id)?.clone();
+            let mission = s.missions.get(&ma.mission_id)?.clone();
+            let repo = s
+                .repositories
+                .get(&mission.repo_id)
+                .and_then(|r| r.path.clone());
+            let results: Vec<MissionResult> = s
+                .results
+                .values()
+                .filter(|r| r.mission_id == mission.id)
+                .cloned()
+                .collect();
+            Some((ma, mission, repo, results))
+        });
+        let Some((ma, mission, repo, results)) = found else {
+            return;
+        };
+        if ma.status == MissionAgentStatus::Working {
+            self.emit(vec![OpBody::patch(
+                EntityKind::MissionAgent,
+                ma_id,
+                [("status", json!("done"))],
+            )]);
+        }
+        if mission.status == MissionStatus::Merged || mission.archived_at.is_some() {
+            return;
+        }
+        let Some(repo) = repo.map(|p| git::expand_home(&p)) else {
+            return;
+        };
+        // The worktree this agent works in and the branch it is on, as `ensure_worktree` names them.
+        let shape = mission.shape(2);
+        let (name, branch) = if shape.parallel_builders() && ma.role == Role::Builder {
+            let Ok(label) = self.race_label(&ma, &mission) else {
+                return;
+            };
+            let branch = format!("{}-{}", mission.branch, label.to_lowercase());
+            (label, branch)
+        } else if shape == Topology::Race {
+            // A race's reviewer has a plain directory, not a branch.
+            return;
+        } else {
+            ("main".to_string(), mission.branch.clone())
+        };
+        let Some(result) = results.into_iter().find(|r| r.branch == branch) else {
+            return;
+        };
+        let dir = self.worktree_dir(&mission.id, &name);
+        if !dir.join(".git").exists() {
+            return;
+        }
+        let message = format!("astra: {} (follow-up)", mission.title);
+        let (base, on) = (mission.base_branch.clone(), branch.clone());
+        let refreshed = blocking(move || {
+            if git::commit_all(&dir, &message)
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                return Ok(None);
+            }
+            git::diff_branch(&repo, &base, &on)
+                .map(Some)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+        match refreshed {
+            Ok(Some((stats, diff))) => {
+                let mut ops = vec![OpBody::patch(
+                    EntityKind::Result,
+                    &result.id,
+                    [("stats", json!(stats)), ("diff", json!(diff))],
+                )];
+                if branch == mission.branch {
+                    ops.push(OpBody::patch(
+                        EntityKind::Mission,
+                        &mission.id,
+                        [("stats", json!(stats))],
+                    ));
+                }
+                self.emit(ops);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(mission = %mission.id, error = %e, "a follow-up's changes were not added to the result");
+            }
+        }
     }
 
     /// The directory a mission agent works in, made again when it is not on disk: the mission stopped before
@@ -1651,10 +1744,22 @@ impl Orchestrator {
                 AgentEvent::TurnDone => {
                     drop(streams);
                     self.flush(ma_id, true);
+                    // Read before the turn is announced: a step that waits for it stops waiting at once.
+                    let awaited = self
+                        .inner
+                        .in_turn
+                        .lock()
+                        .map(|t| t.contains(ma_id))
+                        .unwrap_or(true);
                     turns.send_modify(|t| {
                         t.seq += 1;
                         t.error = None;
                     });
+                    if !awaited {
+                        // A message delivered to a session that had finished its part: nobody else closes it.
+                        let (o, id) = (self.clone(), ma_id.to_string());
+                        tokio::spawn(async move { o.settle_follow_up(&id).await });
+                    }
                     return;
                 }
                 AgentEvent::Error(_) if self.is_stopping(ma_id) => {
@@ -2366,18 +2471,17 @@ impl Orchestrator {
         let prompt = prompt_for(ma.role, &mission, "");
         let o = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = o.run_turn(&ma, &prompt, &worktree, None).await
-                && e != HALTED
-                && e != DISCONNECTED
-            {
-                o.emit(vec![OpBody::patch(
+            match o.run_turn(&ma, &prompt, &worktree, None).await {
+                Ok(_) => o.settle_follow_up(&ma.id).await,
+                Err(e) if e == HALTED || e == DISCONNECTED => {}
+                Err(e) => o.emit(vec![OpBody::patch(
                     EntityKind::MissionAgent,
                     &ma.id,
                     [
                         ("status", json!("idle")),
                         ("statusDetail", json!(format!("error: {e}"))),
                     ],
-                )]);
+                )]),
             }
         });
         Ok(())

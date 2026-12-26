@@ -1,0 +1,201 @@
+{
+  "note": "One mission as a phone shows it, over fixtures/seed.json: the agents and main-thread messages in order, the approvals that wait and whether this person may answer them, the results that can be merged, and whether the person may write and merge. `patch` is laid over the mission and `put` adds entities first. Run by crates/astra-client-core and packages/app.",
+  "cases": [
+    {
+      "name": "the owner writes, answers and merges",
+      "mission": "m-014",
+      "me": "p-mark",
+      "patch": {},
+      "put": [],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": true
+        }
+      ],
+      "results": [],
+      "maySend": true,
+      "mayMerge": true
+    },
+    {
+      "name": "someone who steers writes but does not answer the owner's approvals",
+      "mission": "m-014",
+      "me": "p-lin",
+      "patch": {},
+      "put": [],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": false
+        }
+      ],
+      "results": [],
+      "maySend": true,
+      "mayMerge": false
+    },
+    {
+      "name": "someone who watches only reads",
+      "mission": "m-014",
+      "me": "p-jo",
+      "patch": {},
+      "put": [],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": false
+        }
+      ],
+      "results": [],
+      "maySend": false,
+      "mayMerge": false
+    },
+    {
+      "name": "steerers answer and merge when the mission lets them",
+      "mission": "m-014",
+      "me": "p-lin",
+      "patch": {
+        "approvalPolicy": "steerers"
+      },
+      "put": [],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": true
+        }
+      ],
+      "results": [],
+      "maySend": true,
+      "mayMerge": true
+    },
+    {
+      "name": "a watcher still cannot, whatever the mission lets steerers do",
+      "mission": "m-014",
+      "me": "p-jo",
+      "patch": {
+        "approvalPolicy": "steerers"
+      },
+      "put": [],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": false
+        }
+      ],
+      "results": [],
+      "maySend": false,
+      "mayMerge": false
+    },
+    {
+      "name": "side threads stay out, and messages of one moment go by id",
+      "mission": "m-014",
+      "me": "p-mark",
+      "patch": {},
+      "put": [
+        {
+          "kind": "message",
+          "id": "msg-014-0",
+          "missionId": "m-014",
+          "author": {
+            "type": "person",
+            "personId": "p-lin"
+          },
+          "steering": null,
+          "to": null,
+          "body": "A word.",
+          "plan": [],
+          "log": [],
+          "approvalId": null,
+          "side": null,
+          "at": "2026-11-21T09:13:00Z"
+        },
+        {
+          "kind": "message",
+          "id": "msg-014-9",
+          "missionId": "m-014",
+          "author": {
+            "type": "person",
+            "personId": "p-lin"
+          },
+          "steering": null,
+          "to": null,
+          "body": "A word.",
+          "plan": [],
+          "log": [],
+          "approvalId": null,
+          "side": "side-1",
+          "at": "2026-11-21T09:30:00Z"
+        }
+      ],
+      "agents": ["ma-014-planner", "ma-014-builder", "ma-014-tester", "ma-014-reviewer"],
+      "messages": ["msg-014-1", "msg-014-0", "msg-014-2", "msg-014-3", "msg-014-4", "msg-014-5"],
+      "waiting": [
+        {
+          "id": "ap-0042",
+          "role": "tester",
+          "mayDecide": true
+        }
+      ],
+      "results": [],
+      "maySend": true,
+      "mayMerge": true
+    },
+    {
+      "name": "raced results are listed by label",
+      "mission": "m-015",
+      "me": "p-mark",
+      "patch": {},
+      "put": [],
+      "agents": ["ma-015-builder-a", "ma-015-builder-b", "ma-015-reviewer"],
+      "messages": ["msg-015-1", "msg-015-2"],
+      "waiting": [],
+      "results": ["res-015-a", "res-015-b"],
+      "maySend": true,
+      "mayMerge": true
+    },
+    {
+      "name": "a merged mission has nothing left to merge",
+      "mission": "m-015",
+      "me": "p-mark",
+      "patch": {
+        "status": "merged"
+      },
+      "put": [],
+      "agents": ["ma-015-builder-a", "ma-015-builder-b", "ma-015-reviewer"],
+      "messages": ["msg-015-1", "msg-015-2"],
+      "waiting": [],
+      "results": [],
+      "maySend": true,
+      "mayMerge": false
+    },
+    {
+      "name": "an archived mission is read only",
+      "mission": "m-015",
+      "me": "p-mark",
+      "patch": {
+        "archivedAt": "2026-11-22T08:00:00Z"
+      },
+      "put": [],
+      "agents": ["ma-015-builder-a", "ma-015-builder-b", "ma-015-reviewer"],
+      "messages": ["msg-015-1", "msg-015-2"],
+      "waiting": [],
+      "results": [],
+      "maySend": false,
+      "mayMerge": false
+    }
+  ]
+}

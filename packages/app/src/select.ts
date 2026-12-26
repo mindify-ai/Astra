@@ -13,7 +13,7 @@ import type {
   State,
   TaskColumn,
 } from '@astra/client'
-import { astraHostedEndpoint, mayDecide, maySteer, starterSeed } from '@astra/client'
+import { astraHostedEndpoint, isPluginRecord, mayDecide, maySteer, starterSeed } from '@astra/client'
 import type { Tone } from '@astra/ui'
 
 export const roleName: Record<Role, string> = {
@@ -40,9 +40,11 @@ export function agentTypes(s: State): AgentType[] {
   return Object.values(s.agentTypes).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** The workspace's skills, by name. */
+/** The workspace's skills, by name. The records of installed plugins are not skills to show. */
 export function skills(s: State): Skill[] {
-  return Object.values(s.skills).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return Object.values(s.skills)
+    .filter((k) => !isPluginRecord(k))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
 /** The workspace's MCP servers, by name. */

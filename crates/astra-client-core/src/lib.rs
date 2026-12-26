@@ -4,10 +4,22 @@
 //! `packages/app/src/shell/Sidebar.tsx`); `fixtures/missions-conformance.json` holds the cases both must pass.
 //! Results are values and enums, never sentences: each app owns its words.
 
+mod mission;
+mod start;
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use astra_protocol::{Mission, MissionAgentStatus, MissionStatus, Role, State};
+
+pub use mission::{
+    AgentRow, ApprovalRow, MissionThread, ResultRow, THREAD_LIMIT, ThreadMessage, Who,
+    mission_thread, reply_target,
+};
+pub use start::{
+    ComputerChoice, RepositoryChoice, StartOptions, next_number, slugify, start_options,
+    title_from_goal, unique_branch,
+};
 
 /// The colour a status is drawn in. It always goes with words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,4 +159,28 @@ pub fn mission_lists(state: &State) -> MissionLists {
     active.sort_by_key(|(m, line)| (line.tone() != Tone::NeedsYou, status_rank(m.status)));
     lists.active = active.into_iter().map(row).collect();
     lists
+}
+
+/// One mission's line, for a screen that shows a single mission. A list uses [`mission_lists`], which reads the
+/// agents and results once for all of them.
+pub fn mission_line(state: &State, mission: &Mission) -> MissionLine {
+    let asking = state
+        .mission_agents
+        .values()
+        .filter(|a| {
+            a.mission_id == mission.id && a.enabled && a.status == MissionAgentStatus::NeedsYou
+        })
+        .map(|a| a.role)
+        .min_by_key(|role| role_rank(*role));
+    if mission.status != MissionStatus::Merged
+        && let Some(role) = asking
+    {
+        return MissionLine::AgentNeedsYou(role);
+    }
+    if mission.status == MissionStatus::NeedsYou
+        && state.results.values().any(|r| r.mission_id == mission.id)
+    {
+        return MissionLine::PickResult;
+    }
+    MissionLine::Status(mission.status)
 }

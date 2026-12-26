@@ -671,6 +671,42 @@ impl Remotes {
         Ok(())
     }
 
+    /// Makes an empty folder on a connected host.
+    pub async fn fs_mkdir(&self, alias: &str, root: &str, path: &str) -> Result<()> {
+        files::check_root(root)?;
+        let rel = files::named(path)?;
+        files::ok(
+            self.file_request(alias, &files::mkdir_script(root, &rel))
+                .await?,
+        )?;
+        Ok(())
+    }
+
+    /// Moves a file, or a folder with everything in it, on a connected host.
+    pub async fn fs_rename(&self, alias: &str, root: &str, from: &str, to: &str) -> Result<()> {
+        files::check_root(root)?;
+        let (from, to) = (files::named(from)?, files::named(to)?);
+        if from == to {
+            return Ok(());
+        }
+        files::ok(
+            self.file_request(alias, &files::rename_script(root, &from, &to))
+                .await?,
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a file, or a folder with everything in it, on a connected host.
+    pub async fn fs_remove(&self, alias: &str, root: &str, path: &str) -> Result<()> {
+        files::check_root(root)?;
+        let rel = files::named(path)?;
+        files::ok(
+            self.file_request(alias, &files::remove_script(root, &rel))
+                .await?,
+        )?;
+        Ok(())
+    }
+
     /// The file as last committed on a connected host (git `HEAD` there), for the editor's diff. `None` when
     /// there is none, or it isn't UTF-8 text under 2 MB.
     pub async fn fs_base(&self, alias: &str, root: &str, path: &str) -> Result<Option<String>> {

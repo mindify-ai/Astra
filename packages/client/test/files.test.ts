@@ -42,6 +42,64 @@ describe('memory files', () => {
   })
 })
 
+describe('memory files: folders, moves and deletes', () => {
+  const host = () =>
+    memoryFiles({ 'README.md': '# Hi', 'src/main.ts': 'main', 'src/lib/util.ts': 'util' }) as Required<
+      ReturnType<typeof memoryFiles>
+    >
+  const names = async (h: ReturnType<typeof host>, dir: string) =>
+    (await h.list('/r', dir)).map((e) => e.name)
+
+  it('makes empty folders that list and take files', async () => {
+    const h = host()
+    await h.mkdir('/r', 'docs')
+    expect(await names(h, '')).toEqual(['docs', 'src', 'README.md'])
+    expect(await h.list('/r', 'docs')).toEqual([])
+    await h.mkdir('/r', 'docs/deep')
+    await h.write('/r', 'docs/deep/a.md', 'a')
+    expect(await names(h, 'docs/deep')).toEqual(['a.md'])
+    await expect(h.mkdir('/r', 'docs')).rejects.toThrow('already exists')
+    await expect(h.mkdir('/r', 'README.md')).rejects.toThrow('already exists')
+    await expect(h.mkdir('/r', 'nope/deep')).rejects.toThrow("doesn't exist")
+    await expect(h.mkdir('/r', '')).rejects.toThrow('A path is required')
+    await expect(h.mkdir('/r', '../out')).rejects.toThrow('leaves the repository')
+    await expect(h.write('/r', 'docs', 'x')).rejects.toThrow('Not a file')
+  })
+
+  it('renames files and moves folders with what is in them', async () => {
+    const h = host()
+    await h.rename('/r', 'README.md', 'NOTES.md')
+    expect(await h.read('/r', 'NOTES.md')).toBe('# Hi')
+    await expect(h.read('/r', 'README.md')).rejects.toThrow('No such file')
+    await h.mkdir('/r', 'src/empty')
+    await h.rename('/r', 'src', 'code')
+    expect(await names(h, '')).toEqual(['code', 'NOTES.md'])
+    expect(await names(h, 'code')).toEqual(['empty', 'lib', 'main.ts'])
+    expect(await h.read('/r', 'code/lib/util.ts')).toBe('util')
+    // Moving the last file out of a folder leaves the folder.
+    await h.rename('/r', 'code/lib/util.ts', 'util.ts')
+    expect(await h.list('/r', 'code/lib')).toEqual([])
+    await expect(h.rename('/r', 'code', 'code/lib/code')).rejects.toThrow('into itself')
+    await expect(h.rename('/r', 'util.ts', 'NOTES.md')).rejects.toThrow('already exists')
+    await expect(h.rename('/r', 'util.ts', 'code')).rejects.toThrow('already exists')
+    await expect(h.rename('/r', 'util.ts', 'nope/util.ts')).rejects.toThrow("doesn't exist")
+    await expect(h.rename('/r', 'gone.ts', 'here.ts')).rejects.toThrow('No such file or folder')
+    await expect(h.rename('/r', 'util.ts', '../util.ts')).rejects.toThrow('leaves the repository')
+  })
+
+  it('deletes files and whole folders, and keeps the folder they were in', async () => {
+    const h = host()
+    await h.remove('/r', 'src/lib/util.ts')
+    expect(await h.list('/r', 'src/lib')).toEqual([])
+    await h.remove('/r', 'src/lib')
+    expect(await names(h, 'src')).toEqual(['main.ts'])
+    await h.remove('/r', 'src')
+    expect(await names(h, '')).toEqual(['README.md'])
+    await expect(h.remove('/r', 'src')).rejects.toThrow('No such file or folder')
+    await expect(h.remove('/r', '')).rejects.toThrow('A path is required')
+  })
+})
+
 describe('memoryFiles base', () => {
   it('serves committed copies when given, and has no base otherwise', async () => {
     const withBase = memoryFiles({ 'a.ts': 'new' }, { 'a.ts': 'old' })
@@ -61,7 +119,10 @@ describe('memory files: documents', () => {
     // The caller can't change the stored file through what it was handed.
     read?.fill(0)
     expect(await h.readBytes?.('/r', 'spec.pdf')).toEqual(bytes)
-    await expect(h.read('/r', 'spec.pdf')).rejects.toThrow('not UTF-8 text')
+    // Bytes that are text read as text, as they do from disk; bytes that aren't are refused.
+    expect(await h.read('/r', 'spec.pdf')).toBe('%PDF')
+    await h.writeBytes?.('/r', 'mesh.stl', new Uint8Array([0xff, 0xfe, 0x00]))
+    await expect(h.read('/r', 'mesh.stl')).rejects.toThrow('not UTF-8 text')
     await expect(h.readBytes?.('/r', 'missing.pdf')).rejects.toThrow('No such file')
   })
 

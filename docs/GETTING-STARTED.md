@@ -111,6 +111,12 @@ the words you type and nothing else. Publishers Astra knows come first. Anyone c
 fills in the form: check the command or URL before you save it. Astra sends a server the headers and variables you
 give it; one that only takes a sign-in through the browser will not work.
 
+### Plugins
+
+A plugin adds skills, agent types and MCP servers in one step, and removes them in one step. In
+**Skills & MCP → Plugins**, open one that comes with Astra or press **Open plugin file** for one you were given, read
+what it adds, and press **Install plugin**. To write your own, see [PLUGINS.md](PLUGINS.md).
+
 ## 3. Start your first mission
 
 A mission is one goal you give your agents. Astra decides how to organise them, gives each a role (planner,

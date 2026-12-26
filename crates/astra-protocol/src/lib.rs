@@ -8,6 +8,7 @@ pub mod entities;
 pub mod frames;
 pub mod hlc;
 pub mod ops;
+pub mod policy;
 pub mod reducer;
 pub mod state;
 pub mod ts;

@@ -248,7 +248,7 @@ describe('refreshing the editor', () => {
     )
     expect(list.mock.calls.map((c) => c[1]).sort()).toEqual(['', 'src'])
     await waitFor(async () => expect(await editorText('README.md')).toBe('# two'))
-    expect(screen.getByRole('button', { name: 'Refresh files' }).textContent).toBe('REFRESH')
+    expect(screen.getByRole('button', { name: 'Refresh files' }).getAttribute('aria-busy')).toBeNull()
   })
 
   it('keeps unsaved edits when refreshing', async () => {
@@ -265,7 +265,7 @@ describe('refreshing the editor', () => {
     await files.write('/work/gateway', 'README.md', '# from disk')
     await user.click(screen.getByRole('button', { name: 'Refresh files' }))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Refresh files' }).textContent).toBe('REFRESH'),
+      expect(screen.getByRole('button', { name: 'Refresh files' }).getAttribute('aria-busy')).toBeNull(),
     )
     expect(await editorText('README.md')).toBe('# one edited')
   })

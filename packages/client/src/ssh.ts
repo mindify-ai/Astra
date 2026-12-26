@@ -307,6 +307,9 @@ export function tauriSsh(single: boolean): SshHost {
       writeBytes: (root, path, bytes) =>
         invoke<void>('remote_files_write_bytes', { alias, root, path, data: toBase64(bytes) }),
       base: (root, path) => invoke<string | null>('remote_files_base', { alias, root, path }),
+      mkdir: (root, path) => invoke<void>('remote_files_mkdir', { alias, root, path }),
+      rename: (root, from, to) => invoke<void>('remote_files_rename', { alias, root, from, to }),
+      remove: (root, path) => invoke<void>('remote_files_remove', { alias, root, path }),
     }),
     ports: {
       listening: (alias) => invoke<ListeningPort[]>('ports_listening', { alias }),
@@ -490,6 +493,9 @@ export class MockSshHost implements SshHost {
       ...(t.readBytes ? { readBytes: guard(t.readBytes) } : {}),
       ...(t.writeBytes ? { writeBytes: guard(t.writeBytes) } : {}),
       ...(t.base ? { base: guard(t.base) } : {}),
+      ...(t.mkdir ? { mkdir: guard(t.mkdir) } : {}),
+      ...(t.rename ? { rename: guard(t.rename) } : {}),
+      ...(t.remove ? { remove: guard(t.remove) } : {}),
     }
   }
 
