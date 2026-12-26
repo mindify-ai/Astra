@@ -245,6 +245,11 @@ is other people's: it reaches a goal only through `goalFromIssue`.
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface
 that has a mock.
 
+**Cloud sandbox (the composer's Runs on).** The relay starts an `astrad` as one Cloud Run job execution per person
+(`crates/astra-server/src/sandbox.rs`, `infra/gcp/sandbox.tf`, `crates/astrad/Dockerfile`); the client side is
+`packages/client/src/sandbox.ts` and `packages/app/src/shared/runsOn.tsx`. It is an ordinary runner node: add no
+entity, op or command for it, and give it no key of anyone's. PROTOCOL.md, "Cloud sandbox".
+
 **Infra change.** Edit `infra/gcp/*.tf`. Add or adjust an assertion in `tests/plan.tftest.hcl`, and run the
 Terraform checks.
 

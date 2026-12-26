@@ -218,11 +218,12 @@ export function repositoryOfIssue(state: Pick<State, 'repositories'>, issue: Iss
   const name = issue.id.slice(0, issue.id.indexOf('#')).toLowerCase()
   const remote = (r: Repository) =>
     /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(r.remoteUrl ?? '')?.[1]?.toLowerCase()
-  return (
-    Object.values(state.repositories).find(
-      (r) => remote(r) === name || (r.source === 'github' && r.name.toLowerCase() === name),
-    ) ?? null
+  const matches = Object.values(state.repositories).filter(
+    (r) => remote(r) === name || (r.source === 'github' && r.name.toLowerCase() === name),
   )
+  // The cloud sandbox adds its own clone, with the same address. A mission on a computer cannot run in that one,
+  // and one in the sandbox finds it from the person's copy.
+  return matches.find((r) => !r.id.startsWith('r-sandbox-')) ?? matches[0] ?? null
 }
 
 /** Longest issue text put in a goal; the address has the rest. */

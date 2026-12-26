@@ -244,7 +244,7 @@ export function sshNodeId(alias: string, workspaceId: string): string {
 }
 
 /** FNV-1a, 64 bit, as 12 hex digits: short and stable, not a security boundary. */
-function shortHash(text: string): string {
+export function shortHash(text: string): string {
   let h = 0xcbf29ce484222325n
   for (const byte of new TextEncoder().encode(text)) {
     h ^= BigInt(byte)

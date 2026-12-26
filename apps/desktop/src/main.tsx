@@ -24,6 +24,7 @@ import {
   tauriLatex,
   tauriLoopback,
   tauriRemoteAccess,
+  tauriSandbox,
   tauriSsh,
   tauriTerminal,
   tauriUpdates,
@@ -174,6 +175,9 @@ function startNode() {
                 // The plans and the no-card trial, said on Welcome and the sign-in page (phones sign in too).
                 members: () => memberOfferOf(serverBaseUrl(account.server) ?? account.server),
               },
+              // The cloud sandbox (Astra Member): asked of the sync server through the shell, with this app's
+              // session. Not while this phone shows one of your computers' workspaces.
+              sandbox: signedIn && !client.info?.viewing ? tauriSandbox() : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).

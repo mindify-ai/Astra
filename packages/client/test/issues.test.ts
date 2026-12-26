@@ -12,6 +12,7 @@ import {
   parseMissionSpec,
   repositoryOfIssue,
   sameIssue,
+  sandboxRepository,
   titleFromGoal,
 } from '../src'
 
@@ -118,6 +119,18 @@ describe('missions and their issues', () => {
     const ref = at('https://github.com/Mindify-AI/gateway/issues/1')
     expect(repositoryOfIssue(s, ref)?.id).toBe('r-gateway')
     expect(repositoryOfIssue(s, at('https://github.com/acme/other/issues/1'))).toBeNull()
+  })
+
+  it('picks the person’s copy over the cloud sandbox’s clone of the same repository', () => {
+    const own = {
+      ...s.repositories['r-gateway']!,
+      remoteUrl: 'https://github.com/mindify/api-gateway',
+    }
+    const clone = sandboxRepository(own, 'n-sandbox')!
+    const ref = at('https://github.com/mindify/api-gateway/issues/7')
+    const both = { repositories: { [clone.id]: clone, [own.id]: own } }
+    expect(repositoryOfIssue(both, ref)?.id).toBe('r-gateway')
+    expect(repositoryOfIssue({ repositories: { [clone.id]: clone } }, ref)?.id).toBe(clone.id)
   })
 
   it('drafts an update from how the mission stands', () => {

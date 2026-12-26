@@ -4,9 +4,12 @@
 import {
   type AgentConnection,
   createMission,
+  explainSandboxError,
   type MissionDraft,
+  prepareSandboxMission,
   type Repository,
   rosterOf,
+  SandboxError,
   specSummary,
   type WorkMode,
   withSection,
@@ -28,7 +31,8 @@ import { useAstraState, useClient, useHost, useUi } from '../context'
 import { useClaudeCodeTeam } from './claudeCode'
 import { Composer, type ComposerHandle } from './composer'
 import { agentHandle, type DraftCommand, type Mention, mentionedAgents, onOneNode, rank } from './harness'
-import { type MissionPlace, placeMission, RunsOnHost, useMissionHost } from './missionHost'
+import { type MissionPlace, placeMission, useMissionHost } from './missionHost'
+import { RunsOnBar, useRunsOn } from './runsOn'
 import {
   aTopology,
   type PromptPreview,
@@ -74,17 +78,53 @@ export function useMissionDraft(seed: DraftSeed = {}) {
   const preview = usePromptPreview(s, goal, shape, only)
   // While the editor works on a connected host, the mission runs there too.
   const onHost = useMissionHost()
+  // Or in the cloud sandbox, where the sync server has one and the person chose it.
+  const runsOn = useRunsOn()
+  const inSandbox = runsOn.choice === 'sandbox'
   const [placeError, setPlaceError] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(false)
 
   /** Creates the mission and opens its thread. `more` is what only New mission sets. */
   const start = async (more: Partial<MissionDraft> = {}) => {
-    if (!goal.trim() || !repo) return
+    if (!goal.trim() || !repo || preparing) return
     let place: MissionPlace
-    try {
-      place = await placeMission(client, onHost, repo)
-    } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
-      return
+    // In the sandbox its own agent takes every seat: agents connected on a computer do not run there.
+    let sandboxAgentId: string | null = null
+    if (inSandbox && runsOn.sandbox.host) {
+      setPreparing(true)
+      setPlaceError(null)
+      try {
+        const there = await prepareSandboxMission(client, runsOn.sandbox.host, repo, {
+          onStatus: runsOn.sandbox.seen,
+        })
+        place = { repoId: there.repoId, nodeId: there.nodeId }
+        sandboxAgentId = there.agentId
+      } catch (e) {
+        setPlaceError(
+          e instanceof SandboxError
+            ? explainSandboxError(e)
+            : e instanceof Error
+              ? e.message
+              : explainSandboxError(e),
+        )
+        runsOn.sandbox.refresh()
+        return
+      } finally {
+        setPreparing(false)
+      }
+    } else {
+      if (repo.id.startsWith('r-sandbox-')) {
+        setPlaceError(
+          `${repo.name} is the sandbox’s own clone. Pick your copy of the repository to run on your computer.`,
+        )
+        return
+      }
+      try {
+        place = await placeMission(client, onHost, repo)
+      } catch (e) {
+        setPlaceError(e instanceof Error ? e.message : 'Astra could not reach the host.')
+        return
+      }
     }
     setPlaceError(null)
     const id = await createMission(client, {
@@ -97,6 +137,7 @@ export function useMissionDraft(seed: DraftSeed = {}) {
       baseBranch: base,
       nodeId: place.nodeId,
       ...more,
+      ...(sandboxAgentId ? { onlyAgentIds: [sandboxAgentId], agents: undefined } : {}),
     })
     if (place.repoId !== repo.id) ui.setRepoId(place.repoId)
     ui.setLastMissionId(id)
@@ -120,6 +161,11 @@ export function useMissionDraft(seed: DraftSeed = {}) {
     decider,
     preview,
     onHost,
+    runsOn,
+    /** The cloud sandbox is being made ready for the mission that was just started. */
+    preparing,
+    /** A mission can start: an agent is connected, or it runs in the sandbox, which brings its own. */
+    canStart: roster.length > 0 || inSandbox,
     placeError,
     start,
   }
@@ -434,14 +480,22 @@ export function MissionPrompt({
             type="submit"
             size={touch ? 'touchSm' : 'md'}
             className={touch ? 'shrink-0' : 'px-6'}
-            disabled={d.roster.length === 0}
-            title={d.roster.length === 0 ? 'Connect an agent first' : undefined}
+            disabled={!d.canStart || d.preparing}
+            title={d.canStart ? undefined : 'Connect an agent first'}
           >
-            {touch ? 'Start →' : 'Start mission →'}
+            {d.preparing ? 'Starting sandbox…' : touch ? 'Start →' : 'Start mission →'}
           </Button>
         )}
       </div>
-      {!full && d.onHost ? <RunsOnHost host={d.onHost} error={d.placeError} /> : null}
+      {full ? null : (
+        <RunsOnBar
+          runsOn={d.runsOn}
+          host={d.onHost}
+          error={d.placeError}
+          preparing={d.preparing}
+          touch={touch}
+        />
+      )}
       {children}
     </form>
   )

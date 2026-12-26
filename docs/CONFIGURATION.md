@@ -138,6 +138,28 @@ A key saved in the keychain comes first, then `ASTRA_SECRET_…`, then the vendo
 `OPENAI_API_KEY` if the node's environment has one. Keys never leave the runner node. Which provider Astra Agent
 uses, and its model, is chosen on its setup on the Agents screen ("Astra Agent" in [PROTOCOL.md](PROTOCOL.md)).
 
+## Cloud sandbox
+
+A mission can run on a cloud sandbox instead of the person's own computer: the relay starts `astrad` as one
+execution of a Cloud Run job, which is billed only while it runs. Optional and off by default. The endpoints and
+the rules are in [PROTOCOL.md](PROTOCOL.md), "Cloud sandbox". With Terraform, `sandbox_enabled = true` sets all of
+this.
+
+| Variable (relay)                 | Effect                                                                                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_SANDBOX_JOB`              | The Cloud Run job, `projects/<p>/locations/<r>/jobs/<name>`. Unset: no cloud sandbox here. The relay's service account needs `roles/run.developer` on the job. |
+| `ASTRA_SANDBOX_RELAY_URL`        | The relay's own public address (`https://…`), which the sandbox syncs with. Required with the job.                                                             |
+| `ASTRA_SANDBOX_MIN_LEVEL`        | The lowest Astra Member level that gets the sandbox: `sync` (default), `pro` or `max`. Terraform: `sandbox_min_level`.                                         |
+| `ASTRA_SANDBOX_DAILY_MINS`       | Minutes a person may use in a UTC day, as `sync,pro,max`. Default `60,180,720`. Terraform: `sandbox_daily_mins`.                                               |
+| `ASTRA_SANDBOX_TRIAL_DAILY_MINS` | The same for someone on the free trial. Default 30; 0 keeps the trial out. Terraform: `sandbox_trial_daily_mins`.                                              |
+| `ASTRA_SANDBOX_IDLE_MINS`        | The sandbox exits after this long with nothing to do. Default 15. Terraform: `sandbox_idle_mins`.                                                              |
+| `ASTRA_SANDBOX_SESSION_MINS`     | The longest one sandbox may run. Default 240. Terraform: `sandbox_session_mins`.                                                                               |
+
+| Setting (`astrad`)                                    | Effect                                                                                             |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `--exit-when-idle-mins` (`ASTRA_EXIT_WHEN_IDLE_MINS`) | Exit after this many minutes with no mission working, queued or waiting on someone. Unset: run on. |
+| `--clone-root` (`ASTRA_CLONE_ROOT`)                   | Clone a repository whose path is under this folder from its `remoteUrl` when it is not there yet.  |
+
 ## Computer use
 
 A runner node can be linked to one desktop that Astra Agent may see and operate, through an NVIDIA NOCA computer

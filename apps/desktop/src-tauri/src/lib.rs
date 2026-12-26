@@ -200,6 +200,45 @@ async fn credit_get(state: State<'_, AppState>) -> Result<serde_json::Value, Str
     workspaces::call(&server, &token, reqwest::Method::GET, "/v1/credit", None).await
 }
 
+/// The cloud sandbox (docs/PROTOCOL.md "Cloud sandbox"), asked of the sync server with the session this shell
+/// keeps: `status` reads it, `start` starts it in this app's workspace, `stop` stops it. Errors are the
+/// relay's codes (`proRequired`, `dailyLimit`, `unavailable`, …), `unauthorized`, `network` or `server`.
+#[tauri::command]
+async fn sandbox_call(
+    state: State<'_, AppState>,
+    action: String,
+    workspace_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (server, token) = relay_session(&state)?;
+    match action.as_str() {
+        "status" => {
+            workspaces::call(&server, &token, reqwest::Method::GET, "/v1/sandbox", None).await
+        }
+        "start" => {
+            let body = serde_json::json!({"workspaceId": workspace_id.ok_or("server")?});
+            workspaces::call(
+                &server,
+                &token,
+                reqwest::Method::POST,
+                "/v1/sandbox/start",
+                Some(body),
+            )
+            .await
+        }
+        "stop" => {
+            workspaces::call(
+                &server,
+                &token,
+                reqwest::Method::POST,
+                "/v1/sandbox/stop",
+                Some(serde_json::json!({})),
+            )
+            .await
+        }
+        _ => Err("server".into()),
+    }
+}
+
 /// The workspaces you belong to on the sync server: `{workspaces: [{id, name, role}], current}`.
 #[tauri::command]
 async fn workspaces_list(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -742,6 +781,7 @@ async fn start_node(root: PathBuf) -> Result<(Node, NodeInfo), String> {
         seed_if_empty: Some(starter_path),
         name: None,
         llm_session,
+        clone_root: None,
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -931,6 +971,7 @@ pub fn run() {
             sign_out,
             billing_open,
             credit_get,
+            sandbox_call,
             workspaces_list,
             workspaces_invite,
             workspaces_revoke_invites,
