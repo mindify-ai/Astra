@@ -31,6 +31,7 @@ import {
   type FoldersHost,
   type GpuHost,
   INVITE_PARAM,
+  type IssuesHost,
   type KnownComputer,
   loadSession,
   loadViewing,
@@ -41,6 +42,7 @@ import {
   MockCredit,
   MockGithub,
   MockGpuHost,
+  MockIssuesHost,
   MockRemoteAccess,
   MockSandbox,
   MockSharedNotes,
@@ -210,6 +212,7 @@ function Workspace({
   onSignOut,
   ssh,
   gpu,
+  issues,
   remoteAccess,
   syncServer,
   membership,
@@ -225,6 +228,7 @@ function Workspace({
   ssh?: SshHost
   /** The demo's mock GPU providers; the hosted web app rents nothing. */
   gpu?: GpuHost
+  issues?: IssuesHost
   /** Your computers, to open from this browser (the demo's are mocks). */
   remoteAccess?: RemoteAccessHost
   /** The relay this workspace syncs through (shown in Settings). */
@@ -248,6 +252,7 @@ function Workspace({
       signOut: onSignOut,
       ssh,
       gpu,
+      issues,
       remoteAccess,
       syncServer,
       membership,
@@ -265,6 +270,7 @@ function Workspace({
       onSignOut,
       ssh,
       gpu,
+      issues,
       remoteAccess,
       syncServer,
       membership,
@@ -655,6 +661,8 @@ function Demo() {
   // Demo GPU providers, so the GPU compute screen shows offers, a rental and an attach without a real account.
   // Glows.AI is set up too, so the image picker and the detailed configuration can be tried.
   const gpu = useMemo(() => new MockGpuHost(['lambda', 'glows']), [])
+  // Demo trackers, so Mission Control's issues can be tried without an account; nothing leaves the page.
+  const issues = useMemo(() => new MockIssuesHost(['github', 'linear']), [])
   // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
   // The code editor opens real folders here too, beside the demo's files.
@@ -710,6 +718,7 @@ function Demo() {
   return (
     <Workspace
       gpu={gpu}
+      issues={issues}
       client={client}
       ssh={ssh}
       remoteAccess={remoteAccess}

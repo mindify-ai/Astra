@@ -1,7 +1,7 @@
 // Mission Control: a conversation with the commander (the built-in Astra Agent) on one side, and three views of every
-// mission in a column beside it. Choosing a mission in a view shows what it needs and makes the next question about it.
+// mission in a column beside it, or the open issues of your team's trackers where this computer has them. Choosing a mission in a view shows what it needs and makes the next question about it.
 
-import type { Id, State } from '@astra/client'
+import { type Id, missionIssue, type State } from '@astra/client'
 import {
   ArrowUpIcon,
   Button,
@@ -18,6 +18,7 @@ import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useAstraState, usePlatform } from '../context'
 import { type Commander, Conversation, useCommander } from '../control/conversation'
+import { Issues, type IssuesApi, MissionIssue, useIssues } from '../control/issues'
 import { radarOf } from '../control/model'
 import { Activity, type Pointed, Radar, Tickets, VIEWS, type ViewId, type ViewProps } from '../control/views'
 import { BackBar, MobileFrame } from '../mobile/MobileShell'
@@ -95,10 +96,12 @@ function Opening({ mobile }: { mobile?: boolean }) {
 /** The chosen mission: how it stands, what waits on you in it with its answer, and the way in. */
 function MissionFocus({
   missionId,
+  issues,
   onClear,
   mobile,
 }: {
   missionId: Id
+  issues: IssuesApi | null
   onClear?: () => void
   mobile?: boolean
 }) {
@@ -110,6 +113,10 @@ function MissionFocus({
   const pick = needsYouOf(s).some((n) => n.missionId === missionId && n.kind === 'review')
   const link = buttonClass('outline', mobile ? 'touch' : 'sm', mobile ? 'w-full' : undefined)
   const team = missionAgents(s, missionId)
+  const ref = missionIssue(m)
+  const issue = ref ? (
+    <MissionIssue key={missionId} api={issues} issue={ref} missionId={missionId} touch={mobile} />
+  ) : null
   // An agent that waits says so beside its own name.
   const status = team.some((ma) => ma.status === 'needsYou') ? null : (
     <Status tone={line.tone}>{line.words}</Status>
@@ -138,6 +145,7 @@ function MissionFocus({
         {status}
         {agents.length > 0 ? <div className="flex flex-col gap-2">{agents}</div> : null}
         <ApprovalDock missionId={missionId} variant={mobileVariant} />
+        {issue}
         <div className="flex flex-col gap-2">{ways}</div>
       </>
     )
@@ -166,6 +174,7 @@ function MissionFocus({
           <CloseIcon size={14} />
         </button>
       </div>
+      {issue}
       <ApprovalDock missionId={missionId} className="border-x-0 border-b-0 px-6 py-3" />
     </section>
   )
@@ -241,8 +250,16 @@ function About({
 
 const placeholder = 'Ask the commander'
 
+type Side = 'missions' | 'issues'
+const SIDES: readonly { value: Side; label: string }[] = [
+  { value: 'missions', label: 'Missions' },
+  { value: 'issues', label: 'Issues' },
+]
+
 export function MissionControl() {
   const commander = useCommander()
+  const issues = useIssues()
+  const [side, setSide] = useState<Side>('missions')
   const { selected, select, pointed, setPointed } = useFocus()
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
@@ -285,7 +302,9 @@ export function MissionControl() {
         <section aria-label="Commander" className="flex min-w-0 grow flex-col">
           {/* A window too short for all of it scrolls this part; the prompt stays. */}
           <div className="flex min-h-0 grow flex-col overflow-y-auto">
-            {selected ? <MissionFocus missionId={selected} onClear={() => select(null)} /> : null}
+            {selected ? (
+              <MissionFocus missionId={selected} issues={issues} onClear={() => select(null)} />
+            ) : null}
             <div className="min-h-40 flex-[1_1_0] overflow-y-auto px-6">
               <div className="mx-auto max-w-[760px]">
                 {commander.messages.length === 0 ? <Opening /> : null}
@@ -327,11 +346,40 @@ export function MissionControl() {
             </div>
           </div>
         </section>
-        {/* The three views share the column's height, and it scrolls when they would get too small to read. */}
-        <div className="flex w-[clamp(320px,38%,520px)] shrink-0 flex-col divide-y divide-line overflow-y-auto border-l border-line">
-          <Radar {...views} className="min-h-60 flex-[1_1_0]" />
-          <Activity {...views} className="min-h-60 flex-[1_1_0]" />
-          <Tickets {...views} className="min-h-60 flex-[1_1_0]" />
+        <div className="flex w-[clamp(320px,38%,520px)] shrink-0 flex-col border-l border-line">
+          {issues ? (
+            <fieldset
+              aria-label="Beside the conversation"
+              className="m-0 flex shrink-0 gap-6 border-0 border-b border-line p-0 px-4"
+            >
+              {SIDES.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={o.value === side}
+                  onClick={() => setSide(o.value)}
+                  className={cx(
+                    '-mb-px h-10 cursor-pointer border-0 border-b-2 bg-transparent p-0 text-label uppercase',
+                    o.value === side
+                      ? 'border-signal text-ink'
+                      : 'border-transparent text-ink-muted hover:text-ink',
+                  )}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </fieldset>
+          ) : null}
+          {issues && side === 'issues' ? (
+            <Issues api={issues} onSelect={select} className="min-h-0 grow" />
+          ) : (
+            // The three views share the column's height, and it scrolls when they would get too small to read.
+            <div className="flex min-h-0 grow flex-col divide-y divide-line overflow-y-auto">
+              <Radar {...views} className="min-h-60 flex-[1_1_0]" />
+              <Activity {...views} className="min-h-60 flex-[1_1_0]" />
+              <Tickets {...views} className="min-h-60 flex-[1_1_0]" />
+            </div>
+          )}
         </div>
       </div>
     </Page>
@@ -343,8 +391,9 @@ export function MobileMissionControl() {
   const s = useAstraState()
   const { mobileVariant } = usePlatform()
   const commander = useCommander()
+  const issues = useIssues()
   const { selected, select, pointed, setPointed } = useFocus()
-  const [view, setView] = useState<ViewId>('radar')
+  const [view, setView] = useState<ViewId | 'issues'>('radar')
   const [sheet, setSheet] = useState(false)
   const [draft, setDraft] = useState('')
   const end = useRef<HTMLDivElement>(null)
@@ -364,12 +413,16 @@ export function MobileMissionControl() {
     onPoint: setPointed,
     touch: true,
   }
-  const picture: Record<ViewId, ReactNode> = {
+  const picture: Record<ViewId | 'issues', ReactNode> = {
     radar: <Radar {...views} className="h-[320px] shrink-0" />,
     activity: <Activity {...views} className="h-[320px] shrink-0" />,
     tickets: <Tickets {...views} className="h-[320px] shrink-0" />,
+    issues: issues ? <Issues api={issues} onSelect={views.onSelect} touch /> : null,
   }
-  const options = [...VIEWS]
+  const options: { value: ViewId | 'issues'; label: string }[] = [
+    ...VIEWS,
+    ...(issues ? [{ value: 'issues' as const, label: 'Issues' }] : []),
+  ]
   const m = selected ? s.missions[selected] : undefined
   return (
     <MobileFrame
@@ -443,7 +496,7 @@ export function MobileMissionControl() {
         open={sheet && m !== undefined}
         onClose={() => setSheet(false)}
       >
-        {selected ? <MissionFocus missionId={selected} mobile /> : null}
+        {selected ? <MissionFocus missionId={selected} issues={issues} mobile /> : null}
         <Button variant="text" size="touch" onClick={() => setSheet(false)}>
           Ask about this mission
         </Button>

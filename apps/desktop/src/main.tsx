@@ -19,6 +19,7 @@ import {
   tauriGit,
   tauriGithub,
   tauriGpu,
+  tauriIssues,
   tauriKernel,
   tauriLatex,
   tauriLoopback,
@@ -193,6 +194,8 @@ function startNode() {
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
               // Cloud GPUs to rent and attach over SSH; the provider keys stay in this machine's keychain.
               gpu: desktop ? tauriGpu : undefined,
+              // Issue trackers in Mission Control; their keys stay in this machine's keychain too.
+              issues: desktop ? tauriIssues : undefined,
               // Remote access (Astra Pro): a computer offers its workspace; a phone opens one of your computers.
               remoteAccess: tauriRemoteAccess(
                 client.info?.viewing

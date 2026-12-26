@@ -33,6 +33,7 @@ Read before non-trivial work: `docs/ARCHITECTURE.md` (system), `docs/PROTOCOL.md
 | `crates/astra-store` · `astra-sync`             | SQLite op log; sync client/hub                                                                                |                                                                   |
 | `crates/astra-runtime` · `astra-llm`            | Agent adapters, worktrees, orchestration, policies; model providers                                           |                                                                   |
 | `crates/astra-remote` · `astra-gpu`             | SSH hosts and GitHub Codespaces (`gh`) as runner nodes; cloud GPUs to rent (Lambda, Glows.AI)                 | Desktop only; a rented GPU or a codespace becomes an SSH host     |
+| `crates/astra-issues`                           | GitHub, Linear, Jira and Asana issues for Mission Control (`host.issues`)                                     | Desktop only; keys in the keychain, writes only on a press        |
 | `crates/astra-biosim`                           | Reaction-network simulator: the `simulate` tool, `astrad simulate`                                            | Writes `*.sim.csv`, which clients chart: `docs/SIMULATION.md`     |
 | `crates/astra-latex`                            | TeX engine discovery and compile for the code editor (`host.latex`)                                           | Desktop only; shell escape off, builds outside the repository     |
 | `crates/astra-kernel`                           | Jupyter kernels for notebooks in the code editor (`host.kernel`): discovery, one session each                 | Desktop only; listing runs nothing from the repository            |
@@ -128,7 +129,8 @@ A change is live only once that run is green, so check it before telling anyone 
    and sends it to one fixed address). The relay never stores provider OAuth tokens: it uses them once to read the profile, and the
    browser only ever holds Astra's JWT.
    The one stored provider token is the desktop app's own GitHub sign-in (`apps/desktop/src-tauri/src/github.rs`),
-   kept in the OS keychain only, to list and clone repositories. Never ship an OAuth client secret in an app.
+   kept in the OS keychain only, to list and clone repositories and for GitHub Issues. Issue trackers' keys
+   (`src/issues.rs`) are kept there too. Never ship an OAuth client secret in an app.
    Agent entities are ops any workspace member can write, so a runner never sends a secret to an address taken
    from one without an allowlist (see `check_endpoint` in `adapters/viorant.rs`), and never follows redirects
    with it. An MCP server's secret is bound to its command or URL instead: it is stored under a name that
@@ -232,6 +234,12 @@ Cells run through `host.kernel` (`crates/astra-kernel`, whose `driver.py` starts
 the kernel's messages into the outputs nbformat stores, written the way Jupyter writes them. Listing kernels
 must never run anything from the repository, and a kernel starts only from that list. Tests with a fake host
 are in `packages/app/test/notebookKernel.test.tsx`; the crate's own run a real kernel when the machine has one.
+
+**New issue tracker.** Add it to `Tracker` in `crates/astra-issues` with a module like `linear.rs`: a fixed HTTPS
+address, ids checked by `valid_id` before they reach one, and tests against a mock server in the shapes the live API
+answers. Then add its keychain entry in `apps/desktop/src-tauri/src/issues.rs`, its addresses to
+`capabilities/default.json`, and in `packages/client/src/issues.ts` its `trackerInfo` and `issueRef`. An issue's text
+is other people's: it reaches a goal only through `goalFromIssue`.
 
 **New relay endpoint.** Document it in `docs/PROTOCOL.md`. Implement it in `crates/astra-server` with a test
 against the in-memory backend. If the web app calls it, add the client in `packages/client` behind an interface

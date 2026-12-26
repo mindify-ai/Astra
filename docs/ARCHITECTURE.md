@@ -176,6 +176,25 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   each machine; Astra never reads it, and instead asks for port 22 with your SSH public key on it (keys on your
   Glows.AI account work too).
 
+**Issue trackers.** In the desktop app, Mission Control's _Issues_ lists the open issues of GitHub, Linear, Jira Cloud
+and Asana, starts a mission from one, and tells the issue how the mission went.
+
+- **The link** between a mission and an issue is the issue's address in the mission's goal
+  ([PROTOCOL.md](PROTOCOL.md), "Issues"). There is no entity for it, so every client shows it, phones included.
+- **Writing.** Astra never writes to a tracker by itself. Posting an update (drafted from the mission, edited by the
+  person), marking an issue started and finishing it are each a button. GitHub and Asana have no started state. A
+  Jira workflow with several ways to finish and none of the usual names is left to the person.
+- **Other people's text.** An issue is written by whoever could file it. Its text goes into a goal as a quotation
+  the person reads first, so nothing in it is taken as the mission's checks or constraints, or seats an agent
+  (`goalFromIssue`). The agents still read it, as they would anything else in the goal.
+- **Keys.** A Linear key, a Jira token or an Asana token is checked with its tracker and kept in this machine's keychain
+  (`apps/desktop/src-tauri/src/issues.rs`); GitHub uses the app's own GitHub sign-in. No command returns a key. Each goes only to
+  its tracker's fixed HTTPS address (for Jira, the person's own `*.atlassian.net` site, or Atlassian's gateway for
+  a token with scopes), with redirects off (`crates/astra-issues`). Issues are not synced: the relay and teammates
+  see only what is in a mission's goal.
+- Lists hold the 100 most recently updated issues of each tracker, and are asked for when the screen opens or is
+  refreshed. Asana lists only the tasks assigned to you.
+
 **Robotics.** The _Robotics_ screen (`/robotics`) is a workbench for robot code in the selected repository.
 
 - It finds robot descriptions (URDF and xacro, MuJoCo MJCF, SDF, USD) and reads URDF and MJCF into a kinematic
@@ -197,7 +216,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
   flow itself, with its built-in OAuth client id (public; no client secret is used or shipped, which rules out
   GitHub's redirect flow here). It opens GitHub with the code copied and brings the window back to the front once
   you approve. You take your GitHub name in the local workspace, and GitHub's token goes to the OS keychain so the
-  Repo screen can list your repositories and clone one into `~/Astra` in one click. The token is passed to `git`
+  Repo screen can list your repositories and clone one into `~/Astra` in one click, and Mission Control your issues. The token is passed to `git`
   through environment config only, never written to the clone or synced.
 - **Sync** (_Sign in to sync_, `/signin`): an Astra account (Clerk) on a sync server, by default
   `https://goastra.cloud.run` (`DEFAULT_SYNC_SERVER` in `@astra/client`; a build's `VITE_ASTRA_RELAY_URL`, or the
@@ -235,6 +254,7 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 | `crates/astrad`            | Headless runner and LAN host.                                                                                 |
 | `crates/astra-remote`      | SSH hosts and GitHub Codespaces as runner nodes: starts `astrad` over `ssh` (or `gh codespace ssh`); ports.   |
 | `crates/astra-gpu`         | Cloud GPU machines to rent as runner nodes: Lambda and Glows.AI (desktop app).                                |
+| `crates/astra-issues`      | Issues from GitHub, Linear, Jira and Asana for Mission Control (desktop app).                                 |
 | `crates/astra-server`      | Axum SaaS backend: sync relay, auth, presence, node routing, Astra credit and its Claude gateway.             |
 | `crates/astra-thermal`     | Fluid and heat solver with lightening: `astra-thermal` command, MCP server; `-wasm` wraps it.                 |
 | `fixtures/`                | Seed workspace, and the reducer and solver conformance cases shared by Rust and TS.                           |
@@ -355,7 +375,8 @@ turns it into a runner node, with no change to the protocol: a rented machine is
 - **Mission Control.** `/control` shows every mission in three views (`packages/app/src/control/model.ts` works out
   what they draw) beside a conversation with the commander: one tool-less Astra Agent call on the person's own node,
   over a briefing of the workspace (`crates/astra-runtime/src/commander.rs`). It only reads. The contract is in
-  [PROTOCOL.md](PROTOCOL.md), "Mission Control".
+  [PROTOCOL.md](PROTOCOL.md), "Mission Control". Beside the views it lists your trackers' open issues
+  ("Issue trackers", above).
 - **The map.** The Map screen draws a mission round its decision: the core shows who decided and the odds of all
   five shapes, agents sit in the layout of their topology, and edges are the real hand-offs between stages, lit
   while work flows along them. Layouts and hand-offs are pure functions (`packages/app/src/screens/mapLayout.ts`).

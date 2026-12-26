@@ -357,6 +357,13 @@ clients turn into links. A node from before Mission Control rejects the command 
 `unknown or archived mission mission-control`, which clients show as a request to update that computer. Messages
 sync like any other, so members of a shared workspace can read them.
 
+## Issues
+
+A mission that works on an issue of GitHub, Linear, Jira or Asana has the issue's address in its `goal`: on a line
+that starts with `Issue: `, else the first such address in the text (`missionIssue` in `@astra/client`). There is no
+entity or field for it, so older clients and nodes are unaffected. Issues themselves, and trackers' keys, are never
+ops.
+
 ## MCP servers
 
 An `mcpServer` is handed to agent sessions that take MCP servers: those spoken to over ACP (the `acp`
