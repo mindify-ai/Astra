@@ -108,6 +108,14 @@ hosted Astra Agent with it for Astra Members and their free trial. The agent's a
 Pass the key as `TF_VAR_viorant_run_key`, never in a file; it goes to Secret Manager. `agent_daily_runs` caps the
 runs all people together start in a UTC day.
 
+## Cloud sandbox
+
+Optional, and off by default. `sandbox_enabled = true` adds a Cloud Run job (`sandbox.tf`) that the relay runs once
+per person who picks the cloud sandbox for a mission, with its own service account that holds no roles. It is
+billed only while an execution runs. `sandbox_min_level` says which Astra Member levels get it, and
+`sandbox_daily_mins`, `sandbox_idle_mins` and `sandbox_session_mins` bound what one person can use. Set the
+`GCP_SANDBOX_JOB` output as a GitHub repository variable so deploys build the sandbox image.
+
 ## Topology decisions on Astra Cloud
 
 Optional, and off by default. With `typesafe_api_key` set, the relay holds Astra's own TypeSafe key and asks the

@@ -13,6 +13,8 @@
 //! `ASTRA_CREDIT_MEMBER_MONTHLY_USD`, `ASTRA_CREDIT_DAILY_BUDGET_USD`, `ASTRA_ANTHROPIC_API_BASE` (Astra credit);
 //! `ASTRA_VIORANT_RUN_KEY`, `ASTRA_AGENT_DAILY_RUNS` (Astra Agent on Astra Cloud);
 //! `ASTRA_TYPESAFE_API_KEY`, `ASTRA_DECISIONS_MODEL`, `ASTRA_DECISIONS_DAILY` (topology decisions);
+//! `ASTRA_SANDBOX_JOB`, `ASTRA_SANDBOX_RELAY_URL`, `ASTRA_SANDBOX_MIN_LEVEL`, `ASTRA_SANDBOX_IDLE_MINS`,
+//! `ASTRA_SANDBOX_SESSION_MINS`, `ASTRA_SANDBOX_DAILY_MINS`, `ASTRA_SANDBOX_TRIAL_DAILY_MINS` (the cloud sandbox);
 //! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
@@ -26,6 +28,7 @@ pub mod notes;
 pub mod pg;
 pub mod ratelimit;
 pub mod remote;
+pub mod sandbox;
 pub mod web;
 pub mod workspaces;
 pub mod ws;
@@ -74,6 +77,8 @@ pub struct ServerConfig {
     pub agent: agent::AgentConfig,
     /// Topology decisions by a decision model (`/v1/decisions`).
     pub decide: decide::DecideConfig,
+    /// The cloud sandbox (`/v1/sandbox/*`).
+    pub sandbox: sandbox::SandboxConfig,
     /// `None` = no CORS origins (or `*` in dev auth mode); `Some(list)` = exactly these.
     pub allowed_origins: Option<Vec<String>>,
     pub rate_limit_per_min: u32,
@@ -106,6 +111,7 @@ impl Default for ServerConfig {
             llm: llm::LlmConfig::default(),
             agent: agent::AgentConfig::default(),
             decide: decide::DecideConfig::default(),
+            sandbox: sandbox::SandboxConfig::default(),
             allowed_origins: None,
             rate_limit_per_min: 600,
             proxy_hops: 1,
@@ -215,6 +221,8 @@ pub struct AppState {
     pub agent: Arc<agent::AgentRuns>,
     /// The decision model's client, and the limits on asking it.
     pub decisions: Arc<decide::Decisions>,
+    /// Cloud sandboxes that are going, and what each person has used today.
+    pub sandboxes: Arc<sandbox::Sandboxes>,
     /// Notes shared with people outside their workspace, as reduced from the op log.
     pub shared_notes: Arc<notes::SharedNotes>,
 }
@@ -302,6 +310,15 @@ pub async fn build_state(
             "topology decisions by a decision model are on"
         );
     }
+    let sandboxes = sandbox::Sandboxes::new().map_err(StartupError::Http)?;
+    if config.sandbox.ready() {
+        tracing::info!(
+            min_level = ?config.sandbox.min_level,
+            idle_mins = config.sandbox.idle_mins,
+            daily_mins = ?config.sandbox.daily_mins,
+            "the cloud sandbox is on"
+        );
+    }
     Ok(AppState {
         config: Arc::new(config),
         hub,
@@ -322,6 +339,7 @@ pub async fn build_state(
         llm: Arc::new(gateway),
         agent: Arc::new(agent_runs),
         decisions: Arc::new(decisions),
+        sandboxes: Arc::new(sandboxes),
         shared_notes: Arc::new(notes::SharedNotes::default()),
     })
 }
@@ -429,6 +447,9 @@ pub fn router(state: AppState) -> Router {
                 .post(decide::decide)
                 .layer(DefaultBodyLimit::max(decide::MAX_GOAL_BYTES + 32 * 1024)),
         )
+        .route("/v1/sandbox", get(sandbox::status))
+        .route("/v1/sandbox/start", post(sandbox::start))
+        .route("/v1/sandbox/stop", post(sandbox::stop))
         .route("/v1/remote/hosts", get(remote::hosts))
         .route("/v1/remote/listen", get(remote::listen))
         .route("/v1/remote/dial", get(remote::dial))

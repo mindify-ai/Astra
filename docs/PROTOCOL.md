@@ -870,6 +870,43 @@ Stripe lets everyone signed in use it.
   people together start in a UTC day. The counters live in the relay process, one more reason it runs as one
   instance. Tasks and replies pass through and are never logged or stored.
 
+## Cloud sandbox (relay HTTP API)
+
+A mission runs on its `nodeId`. The composer's **Runs on** choice is either one of the person's own runner nodes or
+the cloud sandbox: an `astrad` the relay starts for that person as one execution of a Cloud Run job
+(`ASTRA_SANDBOX_JOB`). The relay still never runs an agent. The sandbox is an ordinary runner node,
+`n-sandbox-<personId>`, that signs in with a session the relay issues for that person and that workspace, syncs
+like any other node and exits by itself. No entity, op or command is added for it.
+
+It comes with Astra Member from `ASTRA_SANDBOX_MIN_LEVEL` up (default `sync`, the first paid level). Where the relay
+does not sell the membership (no Stripe) everyone signed in may use it. Without `ASTRA_SANDBOX_JOB` the feature is
+off and clients do not show the choice.
+
+| Request                                                    | Response                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/sandbox` (bearer session)                         | `200 {enabled: false}` where the feature is off, else `200 {enabled: true, allowed, minLevel, state: "off" \| "starting" \| "running", nodeId, workspaceId, startedAt, idleMinutes, dailyMinutes, usedMinutes, error}`. `allowed: false` means the person's plan is below `minLevel`. `error` is why the last start failed, once. Starts nothing. `401 {error: "unauthorized"}`    |
+| `POST /v1/sandbox/start` (bearer session, `{workspaceId}`) | The same status, `starting` or `running`. Starting one that is already there for this workspace changes nothing. `403 {error: "proRequired" \| "notAMember"}`; `409 {error: "elsewhere"}` (this person's sandbox is running for another workspace); `429 {error: "rateLimited" \| "dailyLimit"}`; `502 {error: "unavailable"}` (Cloud Run refused); `503 {error: "notConfigured"}` |
+| `POST /v1/sandbox/stop` (bearer session)                   | `200` with the status, `off`. Cancels the execution. Stopping nothing is not an error.                                                                                                                                                                                                                                                                                             |
+
+- **State.** `starting` from the start call until the sandbox's node connects to the relay, then `running` until
+  it disconnects. A sandbox that has not connected after 4 minutes is cancelled and reported in `error`.
+- **What the client writes** (`prepareSandboxMission` in `packages/client/src/sandbox.ts`), before the mission:
+  a `repository` whose `nodeId` is the sandbox, whose `path` is under `/workspace` and whose `remoteUrl` is the
+  one to clone (id `r-sandbox-<hash>`), and an Astra Agent `agent` attached to the sandbox node
+  (`a-sandbox-<hash>`, `provider: auto`). The mission then names that repository, that node and that agent.
+- **What the sandbox does.** A node started with a clone root (`astrad --clone-root`, `ASTRA_CLONE_ROOT`) clones
+  a repository whose path is under that root and is not there yet, before the mission's first worktree. Only
+  `https://` URLs without credentials are cloned, with no prompt, so v1 reaches public repositories only. The
+  disk goes with the sandbox: work comes back as the mission's results and diffs, not as a push.
+- **Keys.** The sandbox holds no provider key of anyone's. Its Astra Agent runs on Astra Cloud or on the person's
+  Astra credit through the relay, with the sandbox's session, like any node without a key.
+- **Limits.** One sandbox per person. It exits after `ASTRA_SANDBOX_IDLE_MINS` (default 15) with no mission
+  working, queued or waiting on someone (`astrad --exit-when-idle-mins`), and the job's timeout ends it after
+  `ASTRA_SANDBOX_SESSION_MINS` (default 240). `ASTRA_SANDBOX_DAILY_MINS` (`sync,pro,max`, default `60,180,720`)
+  and `ASTRA_SANDBOX_TRIAL_DAILY_MINS` (default 30; 0 keeps the trial out) cap a person's minutes in a UTC day; a
+  running sandbox is cancelled when they run out. Counters live in the relay process and start again with it,
+  one more reason it runs as one instance.
+
 ## Remote access and monitoring (Astra Member, relay)
 
 Remote access lets you open a computer's workspace from your phone, or from the web app in a browser on
