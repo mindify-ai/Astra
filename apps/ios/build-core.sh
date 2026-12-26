@@ -4,6 +4,16 @@
 #   rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 set -euo pipefail
 
+# Use rustup's cargo, which honours rust-toolchain.toml and has the iOS targets. A Homebrew Rust has no iOS standard library.
+if [ -x "$HOME/.cargo/bin/cargo" ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+fi
+
+# The iPhone SDK ships with Xcode, not the command line tools. If the tools are selected, use Xcode.app for this run.
+if [ -z "${DEVELOPER_DIR:-}" ] && ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1 && [ -d /Applications/Xcode.app ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 targets=(aarch64-apple-ios aarch64-apple-ios-sim)

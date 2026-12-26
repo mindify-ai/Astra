@@ -4,5 +4,6 @@
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 # The Thermal design screen runs crates/astra-thermal as WebAssembly (`pnpm thermal:wasm`).
-targets = ["wasm32-unknown-unknown"]
+# The iOS app builds crates/astra-mobile for iPhones and the simulator (`apps/ios/build-core.sh`).
+targets = ["wasm32-unknown-unknown", "aarch64-apple-ios", "aarch64-apple-ios-sim"]
 profile = "minimal"
