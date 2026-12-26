@@ -69,6 +69,26 @@ impl Jwt {
         Ok((token, claims))
     }
 
+    /// Issue a session for `person` in `workspace` that lasts `ttl_secs`: for a cloud sandbox, whose session
+    /// should not outlive it.
+    pub fn issue_for(
+        &self,
+        person: &str,
+        workspace: &str,
+        ttl_secs: i64,
+    ) -> Result<(String, Claims), jsonwebtoken::errors::Error> {
+        let now = chrono::Utc::now().timestamp();
+        let claims = Claims {
+            sub: person.into(),
+            ws: workspace.into(),
+            iat: now,
+            exp: now + ttl_secs.clamp(60, SESSION_DAYS * 86_400),
+            aud: None,
+        };
+        let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.enc)?;
+        Ok((token, claims))
+    }
+
     /// Issue a token for `person` that only the part of the relay named by `audience` accepts, for `ttl_secs`.
     /// It is not a session: [`Jwt::verify`] refuses it, so it can't sync, read the account or mint anything.
     pub fn issue_scoped(

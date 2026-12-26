@@ -36,3 +36,8 @@ domain = "goastra.cloud.run"
 # credit_grant_usd          = 5     # once, for each new account
 # credit_member_monthly_usd = 5     # each month, for Astra Members
 # credit_daily_budget_usd   = 200   # most free credit all accounts may spend in one UTC day; leave out for no cap
+
+# Cloud sandbox: missions can run on a Cloud Run job instead of the person's computer. Billed only while one runs.
+# sandbox_enabled    = true
+# sandbox_min_level  = "sync"       # the lowest Astra Member level that gets it: sync, pro or max
+# sandbox_daily_mins = [60, 180, 720] # minutes a person may use in a day, for sync, pro and max

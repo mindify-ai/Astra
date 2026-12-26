@@ -8,6 +8,7 @@ import {
   explainUpdateError,
   explainWorkspaceError,
   formatCredit,
+  formatMinutes,
   isMember,
   memberCreditLeft,
   memberLevel,
@@ -16,6 +17,7 @@ import {
   planLevel,
   planName,
   planPrice,
+  sandboxMinutesLeft,
   trialDaysLeft,
   type WorkspaceSummary,
 } from '@astra/client'
@@ -63,6 +65,7 @@ import {
 import { Check } from '../shared/check'
 import { useClaudeCodeTeam } from '../shared/claudeCode'
 import { PlanCards } from '../shared/plans'
+import { useSandbox } from '../shared/runsOn'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { PageIntro } from '../shell/PageIntro'
 import { usageTone } from '../shell/UsageMeter'
@@ -420,6 +423,9 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
   const current = level ? memberLevel(level) : null
   const givesCredit = credit.offer?.enabled === true
   const trialEnded = !member && plan?.trialEndsAt ? plan.trialEndsAt : null
+  // The cloud sandbox, where this sync server has one: what is left of today, and a way to stop it.
+  const sandbox = useSandbox()
+  const box = sandbox.status
 
   return (
     <Section id="membership" title={ASTRA_MEMBER.name}>
@@ -483,6 +489,37 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
             : credit.error && credit.error.code !== 'notConfigured'
               ? [{ k: 'Astra credit', v: <Status tone="idle">{explainCreditError(credit.error)}</Status> }]
               : []),
+          ...(box.enabled
+            ? [
+                {
+                  k: 'Cloud sandbox',
+                  v: box.allowed ? (
+                    <div className="flex flex-col items-end gap-1">
+                      <Status
+                        tone={
+                          box.state === 'running' ? 'success' : box.state === 'starting' ? 'working' : 'idle'
+                        }
+                      >
+                        {box.state === 'running' ? 'Running' : box.state === 'starting' ? 'Starting' : 'Off'}
+                        {' · '}
+                        {formatMinutes(sandboxMinutesLeft(box))} of {formatMinutes(box.dailyMinutes)} left
+                        today
+                      </Status>
+                      {box.state !== 'off' ? (
+                        <Button size="sm" variant="text" onClick={sandbox.stop} disabled={sandbox.stopping}>
+                          {sandbox.stopping ? 'Stopping…' : 'Stop sandbox'}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <Status tone="idle">
+                      With {planName(box.minLevel)}
+                      {box.minLevel === 'max' ? '' : ' and up'}
+                    </Status>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       <PlanCards
@@ -491,6 +528,7 @@ function MembershipSection({ mobile }: { mobile?: boolean }) {
         offer={credit.offer}
         offered={credit.members?.enabled ? credit.members.levels : undefined}
         credit={givesCredit}
+        sandboxFrom={sandbox.status.enabled ? sandbox.status.minLevel : null}
         onChoose={billing ? choose : undefined}
         busy={busy}
         mobile={mobile}

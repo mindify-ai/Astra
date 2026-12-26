@@ -28,8 +28,8 @@ import { useAstraState, useUi } from '../context'
 import { missionAgentName, orderedMissions, roleName } from '../select'
 import { type AgentChoice, firstChoice, HarnessSelect, TypeSelect } from '../shared/agentPicker'
 import { Check } from '../shared/check'
-import { RunsOnHost } from '../shared/missionHost'
 import { agentNames, type DraftSeed, MissionPrompt, useMissionDraft } from '../shared/missionPrompt'
+import { RunsOnBar } from '../shared/runsOn'
 import { DeciderLine, type Shape, shapeInfo, TopologyHint, TopologyPicker } from '../shared/topology'
 import { workModes } from '../shared/workMode'
 import { AppHeader, Page } from '../shell/AppHeader'
@@ -143,7 +143,12 @@ export function Launch({ seed }: { seed?: DraftSeed }) {
     .filter(Boolean)
     .join(' ')
 
-  const ready = !!goal.trim() && (custom ? team.some((t) => t.enabled) : roster.length > 0)
+  // In the cloud sandbox its own agent takes every seat, so a team picked here does not apply.
+  const inSandbox = draft.runsOn.choice === 'sandbox'
+  const ready =
+    !!goal.trim() &&
+    !draft.preparing &&
+    (inSandbox || (custom ? team.some((t) => t.enabled) : roster.length > 0))
 
   const start = () => {
     if (!ready) return
@@ -426,10 +431,15 @@ export function Launch({ seed }: { seed?: DraftSeed }) {
           ) : null}
         </section>
 
-        {draft.onHost ? <RunsOnHost host={draft.onHost} error={draft.placeError} /> : null}
+        <RunsOnBar
+          runsOn={draft.runsOn}
+          host={draft.onHost}
+          error={draft.placeError}
+          preparing={draft.preparing}
+        />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line pt-6">
           <Button className="px-6" onClick={start} disabled={!ready}>
-            Start mission →
+            {draft.preparing ? 'Starting sandbox…' : 'Start mission →'}
           </Button>
           <span className="flex-[1_1_280px] text-ink-muted">
             {workMode === 'build'

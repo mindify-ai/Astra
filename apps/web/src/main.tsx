@@ -42,6 +42,7 @@ import {
   MockGithub,
   MockGpuHost,
   MockRemoteAccess,
+  MockSandbox,
   MockSharedNotes,
   MockSshHost,
   MockUpdates,
@@ -55,10 +56,12 @@ import {
   RelayAuth,
   RelayBilling,
   RelayCredit,
+  RelaySandbox,
   RelaySharedNotes,
   RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
+  type Sandbox,
   type SeedFile,
   type Session,
   SharedNoteClient,
@@ -212,6 +215,7 @@ function Workspace({
   membership,
   billing,
   credit,
+  sandbox,
   workspaces,
   folders,
 }: {
@@ -231,6 +235,8 @@ function Workspace({
   billing?: HostBilling
   /** Astra credit kept by the relay: the balance, shown in Settings (the demo's is a mock). */
   credit?: HostCredit
+  /** The cloud sandbox the relay starts for an Astra Member (the demo's is a mock). */
+  sandbox?: Sandbox
   /** Shared workspaces on the relay: invite links, joining, switching. */
   workspaces?: WorkspacesHost
   /** Folders on this computer, for the code editor. */
@@ -247,6 +253,7 @@ function Workspace({
       membership,
       billing,
       credit,
+      sandbox,
       workspaces,
       folders,
       appVersion: __ASTRA_VERSION__,
@@ -254,7 +261,19 @@ function Workspace({
       // Shared notes open in this web app.
       noteShareOrigin: location.origin,
     }),
-    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces, folders],
+    [
+      onSignOut,
+      ssh,
+      gpu,
+      remoteAccess,
+      syncServer,
+      membership,
+      billing,
+      credit,
+      sandbox,
+      workspaces,
+      folders,
+    ],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -454,6 +473,11 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       members: () => memberOfferOf(relay),
     }
   }, [session, relay])
+  // The cloud sandbox runs in the workspace you are signed in to, not in one of your computers' workspaces.
+  const sandbox = useMemo<Sandbox | undefined>(
+    () => (session && !viewing ? new RelaySandbox(relay, session.token) : undefined),
+    [session, viewing, relay],
+  )
   const workspaces = useMemo<WorkspacesHost | undefined>(
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
     [session, viewing, relay, open],
@@ -528,6 +552,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       membership={hostMembership}
       billing={billing}
       credit={credit}
+      sandbox={sandbox}
       workspaces={workspaces}
       folders={folders}
       onSignOut={() => {
@@ -649,6 +674,29 @@ function Demo() {
     })
     return { balance: () => mock.balance(), offer: async () => DEMO_OFFER }
   }, [])
+  // Demo cloud sandbox: it comes up after a moment and joins the workspace as a runner node.
+  const sandbox = useMemo(
+    () =>
+      new MockSandbox({
+        usedMinutes: 42,
+        startupReads: params.has('instant') ? 1 : 2,
+        onRunning: (nodeId) =>
+          void client.submit([
+            {
+              type: 'put',
+              entity: {
+                kind: 'node',
+                id: nodeId,
+                name: 'Astra Cloud sandbox',
+                ownerId: client.getState().me,
+                platform: 'linux',
+                startedAt: new Date().toISOString(),
+              },
+            },
+          ]),
+      }),
+    [client],
+  )
   if (!signedIn)
     return (
       <SignIn
@@ -666,6 +714,7 @@ function Demo() {
       ssh={ssh}
       remoteAccess={remoteAccess}
       credit={credit}
+      sandbox={sandbox}
       folders={folders}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
     />

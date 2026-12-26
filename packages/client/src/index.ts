@@ -60,6 +60,7 @@ export {
   type SyncWireEvents,
 } from './remote'
 export * from './remoteAccess'
+export * from './sandbox'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export * from './skillCatalog'
