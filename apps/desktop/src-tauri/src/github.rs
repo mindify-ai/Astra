@@ -2,7 +2,8 @@
 //! app's public client id built in. The device flow needs no client secret, and none is shipped: anything in
 //! the bundle can be read by whoever downloads it.
 //!
-//! GitHub's access token reads the profile (name and login), lists your repositories and clones them. On the
+//! GitHub's access token reads the profile (name and login), lists your repositories and clones them, and lists,
+//! comments on and closes issues in Mission Control when you ask (`issues.rs`). On the
 //! desktop it is kept in the OS keychain only: never in settings, never synced, never handed to the webview.
 
 use serde::Serialize;
@@ -17,7 +18,7 @@ pub const CLIENT_ID: &str = match option_env!("ASTRA_GITHUB_CLIENT_ID") {
 const OAUTH_BASE: &str = "https://github.com";
 const API_BASE: &str = "https://api.github.com";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
-/// The profile (your name in Astra) and your repositories, private ones included, to list and clone them.
+/// The profile (your name in Astra) and your repositories, private ones included, with their issues.
 const SCOPE: &str = "repo read:user";
 
 /// `@astra/client` `DeviceCode`.

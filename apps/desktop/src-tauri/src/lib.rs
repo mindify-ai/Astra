@@ -21,6 +21,8 @@ mod github;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod gpu;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod issues;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod kernel;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod latex;
@@ -1044,6 +1046,20 @@ pub fn run() {
             gpu::gpu_ssh_key,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             gpu::gpu_ssh_key_create,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_trackers,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_connect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_disconnect,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_list,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_get,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_comment,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            issues::issues_advance,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             kernel::kernel_list,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

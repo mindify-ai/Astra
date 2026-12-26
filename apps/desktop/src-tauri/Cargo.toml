@@ -41,6 +41,8 @@ astra-node = { path = "../../../crates/astra-node", features = ["runtime", "keyr
 astra-remote = { path = "../../../crates/astra-remote" }
 # Cloud GPU machines rented as runner nodes (desktop only).
 astra-gpu = { path = "../../../crates/astra-gpu" }
+# Issues from GitHub, Linear, Jira and Asana for Mission Control (desktop only).
+astra-issues = { path = "../../../crates/astra-issues" }
 # Compiling LaTeX for the code editor with the TeX engine on this machine (desktop only).
 astra-latex = { path = "../../../crates/astra-latex" }
 # Running notebooks in the code editor on the Jupyter kernels of this machine and the project (desktop only).

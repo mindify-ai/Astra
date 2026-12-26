@@ -11,6 +11,7 @@ import {
   type GitHost,
   type GithubHost,
   type GpuHost,
+  type IssuesHost,
   instrumentClient,
   type KernelHost,
   type LatexHost,
@@ -182,6 +183,8 @@ export interface HostCapabilities {
   ssh?: SshHost
   /** Cloud GPUs to rent and attach as runner nodes: Lambda and Glows.AI (desktop app). */
   gpu?: GpuHost
+  /** Issues from GitHub, Linear, Jira and Asana in Mission Control; their keys stay in the keychain (desktop app). */
+  issues?: IssuesHost
   /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
   syncServer?: string
   /** Where the web app that opens shared notes is (`https://app.example`); the sync server's address when unset. */

@@ -16,6 +16,7 @@ members = [
   "crates/astra-server",
   "crates/astra-remote",
   "crates/astra-gpu",
+  "crates/astra-issues",
   "crates/astra-thermal",
   "crates/astra-thermal-wasm",
 ]
@@ -57,6 +58,7 @@ astra-client-core = { path = "crates/astra-client-core" }
 astra-server = { path = "crates/astra-server" }
 astra-remote = { path = "crates/astra-remote" }
 astra-gpu = { path = "crates/astra-gpu" }
+astra-issues = { path = "crates/astra-issues" }
 astra-thermal = { path = "crates/astra-thermal" }
 
 serde = { version = "1", features = ["derive"] }

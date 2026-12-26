@@ -154,6 +154,7 @@ name = "astra-desktop"
 version = "0.8.6"
 dependencies = [
  "astra-gpu",
+ "astra-issues",
  "astra-kernel",
  "astra-latex",
  "astra-node",
@@ -186,6 +187,17 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "astra-issues"
+version = "0.8.6"
+dependencies = [
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
