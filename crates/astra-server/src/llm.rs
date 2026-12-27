@@ -764,6 +764,8 @@ pub struct Gateway {
     pub inflight: Arc<InFlight>,
     /// Requests per person per minute.
     pub limiter: Limiter,
+    /// PostHog AI Observability (`POSTHOG_PROJECT_TOKEN`): `None` when no token is configured.
+    pub ai: Option<crate::aiobs::AiObservability>,
     user_key: [u8; 32],
 }
 
@@ -785,6 +787,7 @@ impl Gateway {
             http,
             inflight: Arc::new(InFlight::default()),
             limiter: Limiter::new(REQUESTS_PER_MIN),
+            ai: crate::aiobs::AiObservability::from_env(),
             user_key: h.finalize().into(),
         })
     }
@@ -1167,11 +1170,34 @@ struct Charge {
     period: Option<String>,
     model: &'static Model,
     reservation: Reservation,
+    /// For AI Observability: this request's trace, when it began, and whether its reply streams.
+    trace_id: String,
+    started: std::time::Instant,
+    streaming: bool,
 }
 
 impl Charge {
+    /// Sends the request's `$ai_generation` to PostHog (in the background; nothing when it is not configured).
+    /// The prompt and the reply are never part of it.
+    fn report(&self, usage: Option<Usage>, http_status: Option<u16>, is_error: bool) {
+        if let Some(ai) = &self.state.llm.ai {
+            ai.generation(&crate::aiobs::Generation {
+                person: &self.person,
+                trace_id: &self.trace_id,
+                model: self.model.id,
+                stream: self.streaming,
+                latency_secs: self.started.elapsed().as_secs_f64(),
+                http_status,
+                usage,
+                is_error,
+            });
+        }
+    }
+
     /// Charges `usage` (nothing, for `None`) and gives the reserved money back.
     async fn settle(self, usage: Option<Usage>, estimated: bool) {
+        // A usage that is only an estimate is a reply that was cut off.
+        self.report(usage, Some(200), usage.is_none() || estimated);
         if let Some(usage) = usage {
             let record = UsageRecord {
                 id: ulid::Ulid::generate().to_string(),
@@ -1311,6 +1337,9 @@ pub async fn messages(
         period,
         model,
         reservation,
+        trace_id: ulid::Ulid::generate().to_string(),
+        started: std::time::Instant::now(),
+        streaming: body["stream"].as_bool().unwrap_or(false),
     };
 
     body["max_tokens"] = json!(max_tokens);
@@ -1345,6 +1374,7 @@ pub async fn messages(
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(error = %e.without_url(), "gateway: upstream request failed");
+            charge.report(None, None, true);
             return unavailable();
         }
     };
@@ -1353,6 +1383,7 @@ pub async fn messages(
     passed_headers(upstream.headers(), &mut out);
 
     if !status.is_success() {
+        charge.report(None, Some(status.as_u16()), true);
         // The relay's own key was refused: that is Astra's problem to fix, not something to show the caller.
         if matches!(status.as_u16(), 401 | 403) {
             tracing::error!(%status, "gateway: the provider refused the relay's key");
@@ -1373,6 +1404,7 @@ pub async fn messages(
             Ok(b) => b,
             Err(e) => {
                 tracing::warn!(error = %e.without_url(), "gateway: upstream reply was cut off");
+                charge.report(None, Some(status.as_u16()), true);
                 return unavailable();
             }
         };
