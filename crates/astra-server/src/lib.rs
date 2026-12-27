@@ -19,6 +19,7 @@
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
 pub mod agent;
+pub mod aiobs;
 pub mod auth;
 pub mod billing;
 pub mod clerk;

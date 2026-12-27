@@ -103,6 +103,8 @@ Claude gateway".
 | `ASTRA_CREDIT_MAX_MONTHLY_USD`    | The same for Max members. Default `90`. Terraform: `credit_max_monthly_usd`.                                                                                                                                                                                          |
 | `ASTRA_CREDIT_DAILY_BUDGET_USD`   | The most all one-time grants together may spend in one UTC day. Past it, requests that would draw on a grant are refused until the next day; members' allowances are not capped by it. Unset: no cap. `0` stops grant spending. Terraform: `credit_daily_budget_usd`. |
 | `ASTRA_ANTHROPIC_API_BASE`        | Where the gateway sends requests. Default `https://api.anthropic.com`. For tests only.                                                                                                                                                                                |
+| `POSTHOG_PROJECT_TOKEN`           | PostHog's public project token. Set: each gateway request sends one `$ai_generation` event (model, token counts, latency, status; never the prompt or the reply) to PostHog AI Observability, tied to the person's id. Unset: nothing is sent.                         |
+| `POSTHOG_HOST`                    | Where those events go. Default `https://us.i.posthog.com`.                                                                                                                                                                                                            |
 
 - An account's grant is set when its credit is first read. Changing `ASTRA_CREDIT_GRANT_USD` later changes what
   new accounts get, not what existing ones have.

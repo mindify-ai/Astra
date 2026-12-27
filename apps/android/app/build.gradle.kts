@@ -6,6 +6,15 @@ plugins {
 val tokens = rootDir.resolve("../../packages/tokens")
 val core = layout.buildDirectory.dir("generated/astra-core").get().asFile
 
+// PostHog keys come from apps/android/.env (gitignored) or the build environment; see .env.example.
+val dotenv = java.util.Properties().apply {
+    rootDir.resolve(".env").takeIf { it.isFile }?.reader()?.use { load(it) }
+}
+fun postHogSetting(name: String): String? =
+    (System.getenv(name) ?: dotenv.getProperty(name))?.trim()?.takeIf { it.isNotEmpty() }
+val postHogToken = postHogSetting("POSTHOG_PROJECT_TOKEN")
+val postHogHost = postHogSetting("POSTHOG_HOST") ?: "https://us.i.posthog.com"
+
 android {
     namespace = "ai.mindify.astra"
     compileSdk {
@@ -22,6 +31,9 @@ android {
         versionName = "0.8.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // null when unset, so an unconfigured build never hands PostHog an empty token.
+        buildConfigField("String", "POSTHOG_PROJECT_TOKEN", postHogToken?.let { "\"$it\"" } ?: "null")
+        buildConfigField("String", "POSTHOG_HOST", "\"$postHogHost\"")
     }
 
     sourceSets {
@@ -70,6 +82,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // What the generated bindings call the Rust library through.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("com.posthog:posthog-android:4.+")
 
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))

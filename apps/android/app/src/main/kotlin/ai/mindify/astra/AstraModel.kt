@@ -16,6 +16,7 @@ import ai.mindify.astra.core.decodeSession
 import ai.mindify.astra.core.defaultServer
 import ai.mindify.astra.core.encodeSession
 import android.app.Application
+import com.posthog.PostHog
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +91,7 @@ class AstraModel(application: Application) {
     // ── Signing in ──────────────────────────────────────────────────────────
 
     /** Opens the browser's sign-in page through [browse]; it comes back to [finishSignIn]. */
-    fun signIn(server: String, browse: (String) -> Boolean) = start {
+    fun signIn(server: String, browse: (String) -> Boolean) = start("browser") {
         val signIn = core.await().beginSignIn(server)
         // On disk, because Android may end this process while the browser is in front.
         withContext(Dispatchers.IO) { secrets.write(PENDING, signIn.toJson()) }
@@ -107,11 +108,11 @@ class AstraModel(application: Application) {
             }
             if (pending == null || open != null) return@launch
             _screen.value = Screen.SignIn(working = true)
-            attempt { keepAndOpen(core.await().finishSignIn(pending, callback)) }
+            attempt("browser") { keepAndOpen(core.await().finishSignIn(pending, callback), "browser") }
         }
     }
 
-    fun signInWithCode(server: String) = start {
+    fun signInWithCode(server: String) = start("code") {
         var signIn = core.await().beginCodeSignIn(server)
         _screen.value = Screen.Code(signIn)
         while (true) {
@@ -126,15 +127,15 @@ class AstraModel(application: Application) {
                 is CodeProgress.Waiting -> {}
                 is CodeProgress.SlowDown -> signIn = signIn.copy(intervalSeconds = progress.intervalSeconds)
                 is CodeProgress.SignedIn -> {
-                    keepAndOpen(progress.session)
+                    keepAndOpen(progress.session, "code")
                     return@start
                 }
             }
         }
     }
 
-    fun developerSignIn(server: String, name: String) = start {
-        keepAndOpen(core.await().developerSignIn(server, name))
+    fun developerSignIn(server: String, name: String) = start("developer") {
+        keepAndOpen(core.await().developerSignIn(server, name), "developer")
     }
 
     fun cancelSignIn() {
@@ -142,22 +143,38 @@ class AstraModel(application: Application) {
         _screen.value = Screen.SignIn()
     }
 
-    private fun start(work: suspend CoroutineScope.() -> Unit) {
+    private fun start(method: String, work: suspend CoroutineScope.() -> Unit) {
         signingIn?.cancel()
         _screen.value = Screen.SignIn(working = true)
-        signingIn = scope.launch { attempt { work() } }
+        PostHog.capture("sign_in_started", properties = mapOf("method" to method))
+        signingIn = scope.launch { attempt(method) { work() } }
     }
 
-    private suspend fun attempt(work: suspend () -> Unit) {
+    /** [method] is set while signing in, so a failure is recorded; a restore of a stored session leaves it null. */
+    private suspend fun attempt(method: String? = null, work: suspend () -> Unit) {
         try {
             work()
         } catch (e: AstraException) {
+            if (method != null) {
+                PostHog.capture(
+                    "sign_in_failed",
+                    properties = mapOf("method" to method, "problem" to e.problem().name),
+                )
+                PostHog.logger.warn(
+                    "sign-in failed",
+                    mapOf("method" to method, "problem" to e.problem().name),
+                )
+            }
             _screen.value = Screen.SignIn(problem = e.problem())
         }
     }
 
-    private suspend fun keepAndOpen(session: Session) {
+    private suspend fun keepAndOpen(session: Session, method: String) {
         withContext(Dispatchers.IO) { secrets.write(SESSION, encodeSession(session)) }
+        // Signed in: attribute everything from here on to the person's stable id; the name is a person property.
+        PostHog.identify(session.personId, userProperties = mapOf("name" to session.personName))
+        PostHog.capture("signed_in", properties = mapOf("method" to method))
+        PostHog.logger.info("sign-in succeeded", mapOf("method" to method))
         open(session)
     }
 
@@ -211,14 +228,16 @@ class AstraModel(application: Application) {
         (_screen.value as? Screen.Missions)?.let { _screen.value = it.copy(mission = null, unsaved = false) }
     }
 
-    fun send(words: String, mission: String) = act { it.sendMessage(mission, words) }
+    fun send(words: String, mission: String) =
+        act("mission_message_sent", mapOf("message_length" to words.length)) { it.sendMessage(mission, words) }
 
-    fun decide(approval: String, allow: Boolean) = act { it.decide(approval, allow) }
+    fun decide(approval: String, allow: Boolean) =
+        act("approval_decided", mapOf("allowed" to allow)) { it.decide(approval, allow) }
 
-    fun merge(result: String) = act { it.merge(result) }
+    fun merge(result: String) = act("mission_result_merged") { it.merge(result) }
 
     /** Writes what the person did to the workspace; their computer acts on it when the write reaches it. */
-    private fun act(work: (Workspace) -> Unit) {
+    private fun act(event: String, properties: Map<String, Any> = emptyMap(), work: (Workspace) -> Unit) {
         val opened = open ?: return
         unsaved = false
         scope.launch {
@@ -231,6 +250,7 @@ class AstraModel(application: Application) {
                 }
             }
             unsaved = !saved
+            if (saved) PostHog.capture(event, properties = properties)
             opened.changed.trySend(Unit)
         }
     }
@@ -256,6 +276,7 @@ class AstraModel(application: Application) {
                 null
             }
         } ?: return false
+        PostHog.capture("mission_started", properties = mapOf("goal_length" to goal.length))
         openMission(id)
         return true
     }
@@ -275,6 +296,8 @@ class AstraModel(application: Application) {
         missionId = null
         unsaved = false
         closing.views?.cancel()
+        PostHog.capture("signed_out")
+        PostHog.reset()
         _screen.value = Screen.Starting
         signingIn = scope.launch {
             withContext(Dispatchers.IO) {
