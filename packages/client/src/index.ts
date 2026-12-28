@@ -37,6 +37,7 @@ export {
 } from './github'
 export * from './gpu'
 export * from './hlc'
+export * from './issues'
 export type { KernelEvent, KernelHost, KernelSession, KernelSpec, KernelStartOptions } from './kernel'
 export type { LatexBuild, LatexDiagnostic, LatexEngine, LatexHost } from './latex'
 export * from './mcp'
@@ -60,6 +61,7 @@ export {
   type SyncWireEvents,
 } from './remote'
 export * from './remoteAccess'
+export * from './sandbox'
 export { demoSeed, starterSeed } from './seed'
 export * from './simulation'
 export * from './skillCatalog'

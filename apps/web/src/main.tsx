@@ -31,6 +31,7 @@ import {
   type FoldersHost,
   type GpuHost,
   INVITE_PARAM,
+  type IssuesHost,
   type KnownComputer,
   loadSession,
   loadViewing,
@@ -41,7 +42,9 @@ import {
   MockCredit,
   MockGithub,
   MockGpuHost,
+  MockIssuesHost,
   MockRemoteAccess,
+  MockSandbox,
   MockSharedNotes,
   MockSshHost,
   MockUpdates,
@@ -55,10 +58,12 @@ import {
   RelayAuth,
   RelayBilling,
   RelayCredit,
+  RelaySandbox,
   RelaySharedNotes,
   RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
+  type Sandbox,
   type SeedFile,
   type Session,
   SharedNoteClient,
@@ -207,11 +212,13 @@ function Workspace({
   onSignOut,
   ssh,
   gpu,
+  issues,
   remoteAccess,
   syncServer,
   membership,
   billing,
   credit,
+  sandbox,
   workspaces,
   folders,
 }: {
@@ -221,6 +228,7 @@ function Workspace({
   ssh?: SshHost
   /** The demo's mock GPU providers; the hosted web app rents nothing. */
   gpu?: GpuHost
+  issues?: IssuesHost
   /** Your computers, to open from this browser (the demo's are mocks). */
   remoteAccess?: RemoteAccessHost
   /** The relay this workspace syncs through (shown in Settings). */
@@ -231,6 +239,8 @@ function Workspace({
   billing?: HostBilling
   /** Astra credit kept by the relay: the balance, shown in Settings (the demo's is a mock). */
   credit?: HostCredit
+  /** The cloud sandbox the relay starts for an Astra Member (the demo's is a mock). */
+  sandbox?: Sandbox
   /** Shared workspaces on the relay: invite links, joining, switching. */
   workspaces?: WorkspacesHost
   /** Folders on this computer, for the code editor. */
@@ -242,11 +252,13 @@ function Workspace({
       signOut: onSignOut,
       ssh,
       gpu,
+      issues,
       remoteAccess,
       syncServer,
       membership,
       billing,
       credit,
+      sandbox,
       workspaces,
       folders,
       appVersion: __ASTRA_VERSION__,
@@ -254,7 +266,20 @@ function Workspace({
       // Shared notes open in this web app.
       noteShareOrigin: location.origin,
     }),
-    [onSignOut, ssh, gpu, remoteAccess, syncServer, membership, billing, credit, workspaces, folders],
+    [
+      onSignOut,
+      ssh,
+      gpu,
+      issues,
+      remoteAccess,
+      syncServer,
+      membership,
+      billing,
+      credit,
+      sandbox,
+      workspaces,
+      folders,
+    ],
   )
   return <AstraApp client={client} platform={platformFromUrl()} host={host} telemetry={telemetry} />
 }
@@ -454,6 +479,11 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       members: () => memberOfferOf(relay),
     }
   }, [session, relay])
+  // The cloud sandbox runs in the workspace you are signed in to, not in one of your computers' workspaces.
+  const sandbox = useMemo<Sandbox | undefined>(
+    () => (session && !viewing ? new RelaySandbox(relay, session.token) : undefined),
+    [session, viewing, relay],
+  )
   const workspaces = useMemo<WorkspacesHost | undefined>(
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
     [session, viewing, relay, open],
@@ -528,6 +558,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       membership={hostMembership}
       billing={billing}
       credit={credit}
+      sandbox={sandbox}
       workspaces={workspaces}
       folders={folders}
       onSignOut={() => {
@@ -630,6 +661,8 @@ function Demo() {
   // Demo GPU providers, so the GPU compute screen shows offers, a rental and an attach without a real account.
   // Glows.AI is set up too, so the image picker and the detailed configuration can be tried.
   const gpu = useMemo(() => new MockGpuHost(['lambda', 'glows']), [])
+  // Demo trackers, so Mission Control's issues can be tried without an account; nothing leaves the page.
+  const issues = useMemo(() => new MockIssuesHost(['github', 'linear']), [])
   // Demo remote access: a laptop to open from the phone layouts, and this computer's offer on the desktop.
   const remoteAccess = useMemo(() => new MockRemoteAccess(), [])
   // The code editor opens real folders here too, beside the demo's files.
@@ -649,6 +682,29 @@ function Demo() {
     })
     return { balance: () => mock.balance(), offer: async () => DEMO_OFFER }
   }, [])
+  // Demo cloud sandbox: it comes up after a moment and joins the workspace as a runner node.
+  const sandbox = useMemo(
+    () =>
+      new MockSandbox({
+        usedMinutes: 42,
+        startupReads: params.has('instant') ? 1 : 2,
+        onRunning: (nodeId) =>
+          void client.submit([
+            {
+              type: 'put',
+              entity: {
+                kind: 'node',
+                id: nodeId,
+                name: 'Astra Cloud sandbox',
+                ownerId: client.getState().me,
+                platform: 'linux',
+                startedAt: new Date().toISOString(),
+              },
+            },
+          ]),
+      }),
+    [client],
+  )
   if (!signedIn)
     return (
       <SignIn
@@ -662,10 +718,12 @@ function Demo() {
   return (
     <Workspace
       gpu={gpu}
+      issues={issues}
       client={client}
       ssh={ssh}
       remoteAccess={remoteAccess}
       credit={credit}
+      sandbox={sandbox}
       folders={folders}
       onSignOut={params.has('signin') ? () => setSignedIn(false) : undefined}
     />

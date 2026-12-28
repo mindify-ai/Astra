@@ -1,0 +1,21 @@
+[package]
+name = "astra-issues"
+description = "Issues from GitHub, Linear, Jira and Asana for Mission Control: list, comment, move on."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

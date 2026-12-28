@@ -57,6 +57,8 @@ output "github_actions_variables" {
     GCP_BUILD_SA     = google_service_account.builder.email
     GCP_BUILD_BUCKET = google_storage_bucket.build.name
     ASTRA_RELAY_URL  = local.relay_url
+    # Empty without sandbox_enabled: the deploy then builds no sandbox image.
+    GCP_SANDBOX_JOB = var.sandbox_enabled ? google_cloud_run_v2_job.sandbox[0].name : ""
   }
 }
 

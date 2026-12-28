@@ -103,6 +103,8 @@ Claude gateway".
 | `ASTRA_CREDIT_MAX_MONTHLY_USD`    | The same for Max members. Default `90`. Terraform: `credit_max_monthly_usd`.                                                                                                                                                                                          |
 | `ASTRA_CREDIT_DAILY_BUDGET_USD`   | The most all one-time grants together may spend in one UTC day. Past it, requests that would draw on a grant are refused until the next day; members' allowances are not capped by it. Unset: no cap. `0` stops grant spending. Terraform: `credit_daily_budget_usd`. |
 | `ASTRA_ANTHROPIC_API_BASE`        | Where the gateway sends requests. Default `https://api.anthropic.com`. For tests only.                                                                                                                                                                                |
+| `POSTHOG_PROJECT_TOKEN`           | PostHog's public project token. Set: each gateway request sends one `$ai_generation` event (model, token counts, latency, status; never the prompt or the reply) to PostHog AI Observability, tied to the person's id. Unset: nothing is sent.                         |
+| `POSTHOG_HOST`                    | Where those events go. Default `https://us.i.posthog.com`.                                                                                                                                                                                                            |
 
 - An account's grant is set when its credit is first read. Changing `ASTRA_CREDIT_GRANT_USD` later changes what
   new accounts get, not what existing ones have.
@@ -137,6 +139,28 @@ the Anthropic one); with neither, Astra Agent runs on the signed-in person's Ast
 A key saved in the keychain comes first, then `ASTRA_SECRET_…`, then the vendor's own `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY` if the node's environment has one. Keys never leave the runner node. Which provider Astra Agent
 uses, and its model, is chosen on its setup on the Agents screen ("Astra Agent" in [PROTOCOL.md](PROTOCOL.md)).
+
+## Cloud sandbox
+
+A mission can run on a cloud sandbox instead of the person's own computer: the relay starts `astrad` as one
+execution of a Cloud Run job, which is billed only while it runs. Optional and off by default. The endpoints and
+the rules are in [PROTOCOL.md](PROTOCOL.md), "Cloud sandbox". With Terraform, `sandbox_enabled = true` sets all of
+this.
+
+| Variable (relay)                 | Effect                                                                                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_SANDBOX_JOB`              | The Cloud Run job, `projects/<p>/locations/<r>/jobs/<name>`. Unset: no cloud sandbox here. The relay's service account needs `roles/run.developer` on the job. |
+| `ASTRA_SANDBOX_RELAY_URL`        | The relay's own public address (`https://…`), which the sandbox syncs with. Required with the job.                                                             |
+| `ASTRA_SANDBOX_MIN_LEVEL`        | The lowest Astra Member level that gets the sandbox: `sync` (default), `pro` or `max`. Terraform: `sandbox_min_level`.                                         |
+| `ASTRA_SANDBOX_DAILY_MINS`       | Minutes a person may use in a UTC day, as `sync,pro,max`. Default `60,180,720`. Terraform: `sandbox_daily_mins`.                                               |
+| `ASTRA_SANDBOX_TRIAL_DAILY_MINS` | The same for someone on the free trial. Default 30; 0 keeps the trial out. Terraform: `sandbox_trial_daily_mins`.                                              |
+| `ASTRA_SANDBOX_IDLE_MINS`        | The sandbox exits after this long with nothing to do. Default 15. Terraform: `sandbox_idle_mins`.                                                              |
+| `ASTRA_SANDBOX_SESSION_MINS`     | The longest one sandbox may run. Default 240. Terraform: `sandbox_session_mins`.                                                                               |
+
+| Setting (`astrad`)                                    | Effect                                                                                             |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `--exit-when-idle-mins` (`ASTRA_EXIT_WHEN_IDLE_MINS`) | Exit after this many minutes with no mission working, queued or waiting on someone. Unset: run on. |
+| `--clone-root` (`ASTRA_CLONE_ROOT`)                   | Clone a repository whose path is under this folder from its `remoteUrl` when it is not there yet.  |
 
 ## Computer use
 

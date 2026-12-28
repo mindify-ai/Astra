@@ -255,6 +255,13 @@ resource "google_cloud_run_v2_service" "relay" {
           ASTRA_AGENT_DAILY_RUNS          = var.agent_daily_runs == null ? "" : tostring(var.agent_daily_runs)
           ASTRA_DECISIONS_DAILY           = var.decisions_daily == null ? "" : tostring(var.decisions_daily)
           ASTRA_DECISIONS_MODEL           = var.decisions_model == null ? "" : var.decisions_model
+          # The cloud sandbox: which job to run, and how much of it each plan gets. Nothing without sandbox_enabled.
+          ASTRA_SANDBOX_JOB              = var.sandbox_enabled ? "projects/${var.project_id}/locations/${var.region}/jobs/${local.sandbox_job}" : ""
+          ASTRA_SANDBOX_MIN_LEVEL        = var.sandbox_enabled ? var.sandbox_min_level : ""
+          ASTRA_SANDBOX_DAILY_MINS       = var.sandbox_enabled ? join(",", [for m in var.sandbox_daily_mins : tostring(m)]) : ""
+          ASTRA_SANDBOX_TRIAL_DAILY_MINS = var.sandbox_enabled ? tostring(var.sandbox_trial_daily_mins) : ""
+          ASTRA_SANDBOX_IDLE_MINS        = var.sandbox_enabled ? tostring(var.sandbox_idle_mins) : ""
+          ASTRA_SANDBOX_SESSION_MINS     = var.sandbox_enabled ? tostring(var.sandbox_session_mins) : ""
           # The load balancer adds its own X-Forwarded-For entry after the client's (the rate limiter's key).
           ASTRA_PROXY_HOPS = local.use_lb ? "2" : ""
         } : k => v if v != "" }

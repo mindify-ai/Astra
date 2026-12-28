@@ -233,6 +233,7 @@ pub async fn open_viewer(root: &Path, node_id: &str, viewing: &Viewing) -> Resul
         seed_if_empty: None,
         name: None,
         llm_session: None,
+        clone_root: None,
     })
     .await
     .map_err(|e| e.to_string())?;

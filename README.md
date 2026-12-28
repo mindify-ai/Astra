@@ -21,7 +21,8 @@ and merge the result.
 - **You stay in control.** Agents ask before they run commands; you or a teammate approve or deny, from the
   desktop or your phone.
 - **Mission Control.** Every mission in three live views, and a commander (the built-in Astra Agent) you can ask how
-  the work is going.
+  the work is going. Start missions from your open issues in GitHub, Linear, Jira and Asana, and tell the issue how
+  it went.
 - **Your keys stay on your machine.** Agents run on _runner nodes_ (the desktop app, or `astrad` on your server).
   The sync relay passes ops between devices; it never sees your API keys and never runs agents. The one provider
   key it holds is Astra's own, which pays for Astra credit.

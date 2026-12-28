@@ -91,6 +91,10 @@ run "secure_defaults" {
     error_message = "No Viorant run key or Astra Agent settings unless they are given (no Astra Agent on Astra Cloud)."
   }
   assert {
+    condition     = length(google_cloud_run_v2_job.sandbox) == 0 && length(google_service_account.sandbox) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_SANDBOX_")]) == 0 && output.github_actions_variables.GCP_SANDBOX_JOB == ""
+    error_message = "No sandbox job, account or settings unless sandbox_enabled (no cloud sandbox)."
+  }
+  assert {
     condition     = length(google_secret_manager_secret.typesafe_api_key) == 0 && length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if startswith(e.name, "ASTRA_TYPESAFE_") || startswith(e.name, "ASTRA_DECISIONS_")]) == 0
     error_message = "No TypeSafe key or decision settings unless they are given (runner nodes decide by their rules)."
   }
@@ -309,6 +313,48 @@ run "astra_credit" {
   assert {
     condition     = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_CREDIT_") } == { ASTRA_CREDIT_GRANT_USD = "5", ASTRA_CREDIT_MEMBER_MONTHLY_USD = "7.5", ASTRA_CREDIT_DAILY_BUDGET_USD = "200" }
     error_message = "The relay gets the credit amounts as plain values, in US dollars."
+  }
+}
+
+run "cloud_sandbox" {
+  command = plan
+
+  variables {
+    sandbox_enabled    = true
+    sandbox_min_level  = "pro"
+    sandbox_daily_mins = [0, 120, 600]
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_job.sandbox[0].name == "astra-sandbox" && google_cloud_run_v2_job.sandbox[0].template[0].template[0].max_retries == 0
+    error_message = "The sandbox is one Cloud Run job, and an execution that stops is not started again."
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_job.sandbox[0].template[0].template[0].vpc_access) == 0 && length(google_cloud_run_v2_job.sandbox[0].template[0].template[0].containers[0].env) == 0
+    error_message = "A sandbox is not on the VPC (no database, nothing private) and is given no secret or setting by Terraform."
+  }
+  assert {
+    condition     = google_service_account.sandbox[0].account_id == "astra-sandbox" && google_service_account.sandbox[0].account_id != google_service_account.relay.account_id
+    error_message = "A sandbox runs as its own account, never as the relay."
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.relay_runs_sandbox[0].role == "roles/run.developer" && google_cloud_run_v2_job_iam_member.relay_runs_sandbox[0].name == "astra-sandbox"
+    error_message = "The relay may run and cancel executions of the sandbox job only."
+  }
+  assert {
+    condition = { for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.name => e.value if startswith(e.name, "ASTRA_SANDBOX_") } == {
+      ASTRA_SANDBOX_JOB              = "projects/astra-test/locations/asia-east1/jobs/astra-sandbox"
+      ASTRA_SANDBOX_MIN_LEVEL        = "pro"
+      ASTRA_SANDBOX_DAILY_MINS       = "0,120,600"
+      ASTRA_SANDBOX_TRIAL_DAILY_MINS = "30"
+      ASTRA_SANDBOX_IDLE_MINS        = "15"
+      ASTRA_SANDBOX_SESSION_MINS     = "240"
+    }
+    error_message = "The relay is told which job to run and each plan's daily minutes."
+  }
+  assert {
+    condition     = output.github_actions_variables.GCP_SANDBOX_JOB == "astra-sandbox"
+    error_message = "CI learns the job's name, to put new sandbox images on it."
   }
 }
 

@@ -359,6 +359,85 @@ variable "db_tier" {
   default     = "db-custom-1-3840"
 }
 
+variable "sandbox_enabled" {
+  description = "The cloud sandbox: a Cloud Run job the relay runs for one Astra Member at a time, so missions run off their computer. Nothing is billed while no sandbox runs."
+  type        = bool
+  default     = false
+}
+
+variable "sandbox_image" {
+  description = "Initial sandbox image (crates/astrad/Dockerfile). CI pushes new ones afterwards; Terraform ignores later image changes."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/job"
+}
+
+variable "sandbox_cpu" {
+  description = "vCPU per sandbox."
+  type        = string
+  default     = "1"
+}
+
+variable "sandbox_memory" {
+  description = "Memory per sandbox. Its disk is memory too: a cloned repository and its build count against this."
+  type        = string
+  default     = "2Gi"
+}
+
+variable "sandbox_min_level" {
+  description = "The lowest Astra Member plan that includes the sandbox: sync (US$10), pro or max."
+  type        = string
+  default     = "sync"
+
+  validation {
+    condition     = contains(["sync", "pro", "max"], var.sandbox_min_level)
+    error_message = "sandbox_min_level must be sync, pro or max."
+  }
+}
+
+variable "sandbox_daily_mins" {
+  description = "Sandbox minutes a UTC day for Sync, Pro and Max. This is what bounds the cost of a member."
+  type        = list(number)
+  default     = [60, 180, 720]
+
+  validation {
+    condition     = length(var.sandbox_daily_mins) == 3 && alltrue([for m in var.sandbox_daily_mins : m >= 0 && floor(m) == m]) && var.sandbox_daily_mins[0] <= var.sandbox_daily_mins[1] && var.sandbox_daily_mins[1] <= var.sandbox_daily_mins[2]
+    error_message = "sandbox_daily_mins must be three whole numbers that never go down: Sync, Pro, Max."
+  }
+}
+
+variable "sandbox_trial_daily_mins" {
+  description = "Sandbox minutes a day on the no-card trial; 0 leaves the trial out."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.sandbox_trial_daily_mins >= 0 && floor(var.sandbox_trial_daily_mins) == var.sandbox_trial_daily_mins
+    error_message = "sandbox_trial_daily_mins must be a whole number of minutes, 0 or more."
+  }
+}
+
+variable "sandbox_idle_mins" {
+  description = "A sandbox stops itself after this many minutes with nothing working."
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.sandbox_idle_mins >= 1 && floor(var.sandbox_idle_mins) == var.sandbox_idle_mins
+    error_message = "sandbox_idle_mins must be a whole number of minutes, 1 or more."
+  }
+}
+
+variable "sandbox_session_mins" {
+  description = "The longest one sandbox run lasts, in minutes (at most 1440: a Cloud Run job task's limit is 24 hours)."
+  type        = number
+  default     = 240
+
+  validation {
+    condition     = var.sandbox_session_mins >= 5 && var.sandbox_session_mins <= 1440 && floor(var.sandbox_session_mins) == var.sandbox_session_mins
+    error_message = "sandbox_session_mins must be a whole number of minutes from 5 to 1440."
+  }
+}
+
 variable "db_high_availability" {
   description = "Regional (failover) Cloud SQL instance. Recommended for production; doubles database cost."
   type        = bool

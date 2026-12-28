@@ -203,6 +203,29 @@ terraform apply
 
 The key goes to Secret Manager and only the relay reads it. A plan with `agent_daily_runs` but no key fails.
 
+## Optional: cloud sandbox
+
+People on Astra Member can run a mission on a cloud sandbox instead of their own computer: the composer's **Runs
+on** choice. The relay starts `astrad` as one execution of a Cloud Run job for that person; it clones the
+repository, runs Astra Agent and exits after 15 minutes with nothing to do. The rules are in
+[`docs/PROTOCOL.md`](PROTOCOL.md), "Cloud sandbox".
+
+1. In `terraform.tfvars` set `sandbox_enabled = true`, then plan and apply. This adds the job, a service account
+   with no roles for it, and lets the relay and the deploy workflow run and update the job.
+2. Copy the `GCP_SANDBOX_JOB` output into the GitHub repository variable of the same name. The next deploy builds
+   `crates/astrad/Dockerfile` and points the job at it. Until then the job holds a placeholder image and a
+   sandbox does not start.
+
+What it costs: a job execution is billed per second while it runs and nothing while it does not, so the bill
+follows use. The defaults (1 vCPU and 2 GiB: `sandbox_cpu`, `sandbox_memory`) come to roughly ten cents an hour or less
+at Cloud Run's list prices when this was written; check the current ones for your region. What bounds it per person is
+`sandbox_daily_mins` (`sync,pro,max` minutes a day, default `60,180,720`), `sandbox_trial_daily_mins` (default
+30; 0 keeps the trial out), `sandbox_idle_mins` and `sandbox_session_mins`. `sandbox_min_level` (`sync`, `pro`
+or `max`) says which plans get it; the default is every paid level.
+
+A first version: the sandbox clones public `https://` repositories only, its disk goes when it stops, and usage
+counters start again when the relay restarts.
+
 ## Optional: topology decisions (the decision model)
 
 When a mission starts on **Auto**, Astra decides how to organise its agents. With this on, the relay asks a

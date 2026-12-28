@@ -40,6 +40,100 @@ pub fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// How long a clone may take.
+const CLONE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Where a clone of a repository whose path is `path` goes: `path` itself, when it is a folder directly inside
+/// `root` with a plain name. Anything else is refused, since the path comes from an entity any workspace member
+/// can write.
+pub fn clone_destination(root: &Path, path: &Path) -> std::result::Result<PathBuf, String> {
+    let name = path
+        .strip_prefix(root)
+        .ok()
+        .and_then(|rest| {
+            let mut parts = rest.components();
+            match (parts.next(), parts.next()) {
+                (Some(std::path::Component::Normal(n)), None) => n.to_str(),
+                _ => None,
+            }
+        })
+        .filter(|n| {
+            !n.starts_with('.')
+                && n.len() <= 128
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} is not a folder this machine clones into ({})",
+                path.display(),
+                root.display()
+            )
+        })?;
+    Ok(root.join(name))
+}
+
+/// True for an address a sandbox may clone: `https://host/path`, with no user, password, query or fragment.
+/// The address comes from an entity any workspace member can write, so nothing else is passed to git.
+pub fn clone_url_ok(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    !host.is_empty()
+        && !path.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':'))
+        && !host.starts_with('-')
+        && path.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b'~' | b'+')
+        })
+}
+
+/// Clones `url` into `dest` with the system `git`, on `branch`. Git never asks for a name or password: a
+/// repository that needs one fails with a sentence that says so.
+pub async fn clone_remote(url: &str, dest: &Path, branch: &str) -> std::result::Result<(), String> {
+    if !clone_url_ok(url) {
+        return Err(format!(
+            "{url} is not an address this machine clones: it must be https://, with no sign-in in it"
+        ));
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.arg("clone").arg("--no-tags");
+    if !branch.is_empty() && !branch.starts_with('-') {
+        cmd.arg("--branch").arg(branch);
+    }
+    cmd.arg("--")
+        .arg(url)
+        .arg(dest)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = match tokio::time::timeout(CLONE_TIMEOUT, cmd.output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => return Err(format!("could not run git to clone {url}: {e}")),
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(dest);
+            return Err(format!("cloning {url} took too long"));
+        }
+    };
+    if out.status.success() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_dir_all(dest);
+    let detail = String::from_utf8_lossy(&out.stderr);
+    let last = detail.lines().rev().find(|l| !l.trim().is_empty());
+    Err(format!(
+        "could not clone {url}: {}. A cloud sandbox clones public repositories only.",
+        last.unwrap_or("git failed").trim().trim_end_matches('.')
+    ))
+}
+
 fn worktree_name(branch: &str) -> String {
     let mut s: String = branch
         .chars()
@@ -450,6 +544,45 @@ pub fn init_repo(path: &Path, branch: &str, files: &[(&str, &str)]) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sandbox_clones_only_into_its_own_folder() {
+        let root = Path::new("/workspace");
+        assert_eq!(
+            clone_destination(root, Path::new("/workspace/astra-1a2b")).ok(),
+            Some(PathBuf::from("/workspace/astra-1a2b"))
+        );
+        for bad in [
+            "/workspace",
+            "/workspace/a/b",
+            "/workspace/../etc",
+            "/workspace/.git",
+            "/etc/passwd",
+            "/workspace/a b",
+        ] {
+            assert!(clone_destination(root, Path::new(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_sandbox_clones_only_plain_https_addresses() {
+        assert!(clone_url_ok("https://github.com/mindify-ai/astra.git"));
+        assert!(clone_url_ok("https://gitlab.com/group/sub/repo"));
+        for bad in [
+            "http://github.com/a/b",
+            "git@github.com:a/b.git",
+            "ssh://git@github.com/a/b",
+            "file:///etc",
+            "https://user:pass@github.com/a/b",
+            "https://github.com",
+            "https://github.com/a/b?x=1",
+            "https://-oProxyCommand=x/a",
+            "--upload-pack=x",
+            "https://github.com/a/b --upload-pack=x",
+        ] {
+            assert!(!clone_url_ok(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn worktree_commit_diff_merge() {

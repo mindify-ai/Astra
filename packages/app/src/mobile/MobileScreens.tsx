@@ -141,7 +141,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
   const newHere = Object.keys(s.missions).length === 0
 
   const start = () => {
-    if (draft.roster.length === 0) return
+    if (!draft.canStart) return
     if (!draft.goal.trim() || !draft.repo) prompt.current?.focus()
     else void draft.start()
   }
@@ -185,7 +185,7 @@ export function MobileHome({ initialGoal = '' }: { initialGoal?: string } = {}) 
               <PromptSummary draft={draft} preview={draft.preview} />
             </div>
           ) : null}
-          {draft.roster.length === 0 ? <NoAgent mobile /> : null}
+          {draft.canStart ? null : <NoAgent mobile />}
         </MissionPrompt>
       </section>
       {ui.tools.missionControl && Object.keys(s.missions).length > 0 ? (

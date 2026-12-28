@@ -181,6 +181,16 @@ them. Beside the conversation, three views show all of them at once: **Radar** (
 **Activity** (what happened last) and **Tickets** (where every task stands). Click a mission in any view to ask
 about that one, and to answer what it is waiting for.
 
+In the desktop app, **Issues** beside those views lists what your team has open in GitHub, Linear, Jira and Asana:
+
+1. Open **Issues** and connect a tracker. GitHub uses the app's GitHub sign-in; the others take an API key, which
+   stays in this computer's keychain.
+2. Open an issue and choose **Start a mission**. Read the goal before you start it: the issue's text is quoted in it.
+3. Click the mission in Mission Control to post an update on the issue, or to finish it. Astra writes nothing to a
+   tracker until you press the button.
+
+Pasting an issue's address into any mission's goal links the two as well.
+
 ## 5. Approve or deny a command
 
 Agents ask before they run anything you have not allowed. Requests wait under **Needs you** until someone who may

@@ -90,6 +90,10 @@ pub struct OrchestratorConfig {
     pub llm_gateway: Option<Arc<dyn LlmGateway>>,
     /// Where Astra Agent's connection check reaches each vendor (a mock server in tests).
     pub astra_agent: adapters::astra_agent::AstraAgentConfig,
+    /// A folder this node may clone repositories into (a cloud sandbox, which starts with an empty disk). A
+    /// mission on a repository whose `path` is under it and not there yet clones its `remoteUrl` first.
+    /// `None`: a repository must already be on this machine.
+    pub clone_root: Option<PathBuf>,
 }
 
 impl OrchestratorConfig {
@@ -104,6 +108,7 @@ impl OrchestratorConfig {
             viorant_hosts: adapters::viorant::ViorantHosts::Viorant,
             llm_gateway: None,
             astra_agent: adapters::astra_agent::AstraAgentConfig::from_env(),
+            clone_root: None,
         }
     }
 }
@@ -2601,6 +2606,7 @@ impl Orchestrator {
         ) {
             return Err(format!("mission {mission_id} is {:?}", mission.status));
         }
+        self.fetch_repository(&mission).await?;
         match mission.decision.as_ref().map(|d| (d.state, d.source)) {
             Some((DecisionState::Review, _)) => {
                 return Err("choose how to run this mission first".into());
@@ -2794,6 +2800,31 @@ impl Orchestrator {
             ],
         )]);
         self.launch(mission_id)
+    }
+
+    /// On a node with a clone root (a cloud sandbox): clones the mission's repository when its folder under
+    /// that root is not there yet. Everywhere else, and for a repository that is already there, nothing.
+    async fn fetch_repository(&self, mission: &Mission) -> CmdResult {
+        let Some(root) = self.inner.config.clone_root.clone() else {
+            return Ok(());
+        };
+        let Some(repo) = read(self.host(), |s| {
+            s.repositories.get(&mission.repo_id).cloned()
+        }) else {
+            return Ok(());
+        };
+        let Some(path) = repo.path.as_deref().map(git::expand_home) else {
+            return Ok(());
+        };
+        if path.exists() {
+            return Ok(());
+        }
+        let dest = git::clone_destination(&root, &path)?;
+        let url = repo
+            .remote_url
+            .as_deref()
+            .ok_or_else(|| format!("repository {} has no address to clone it from", repo.name))?;
+        git::clone_remote(url, &dest, &repo.default_branch).await
     }
 
     /// Runs a mission whose team is in place, in the engine of its shape.

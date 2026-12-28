@@ -89,7 +89,7 @@ export function Home() {
   }, [])
 
   const start = () => {
-    if (draft.roster.length === 0) return
+    if (!draft.canStart) return
     if (!draft.goal.trim() || !draft.repo) goalBox.current?.focus()
     else void draft.start()
   }
@@ -119,7 +119,7 @@ export function Home() {
         {/* The prompt comes first. What to do goes in it; how is a command or a mention away. */}
         <div className="mt-8">
           <MissionPrompt handle={goalBox} draft={draft} onStart={start}>
-            {draft.roster.length === 0 ? <NoAgent /> : null}
+            {draft.canStart ? null : <NoAgent />}
           </MissionPrompt>
         </div>
         {/* One line under it: the keys, until there is a prompt to say what it comes to. */}

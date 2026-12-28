@@ -39,6 +39,8 @@ export interface PlanCardsProps {
   compact?: boolean
   /** The sync server gives Astra credit; without it, the cards say nothing about credit. */
   credit?: boolean
+  /** The lowest plan that includes the cloud sandbox, where the sync server has one; the cards then say so. */
+  sandboxFrom?: PlanLevel | null
   className?: string
 }
 
@@ -53,8 +55,10 @@ export function PlanCards({
   mobile = false,
   compact = false,
   credit = true,
+  sandboxFrom = null,
   className,
 }: PlanCardsProps) {
+  const sandboxAt = MEMBER_LEVELS.findIndex((l) => l.level === sandboxFrom)
   return (
     <ul
       aria-label="Astra Member plans"
@@ -105,6 +109,13 @@ export function PlanCards({
                     .map((line) => (
                       <li key={line}>{line}</li>
                     ))}
+                  {sandboxAt >= 0 && i >= sandboxAt ? (
+                    <li>
+                      {i === sandboxAt
+                        ? 'Cloud sandbox: run missions on Astra Cloud, off your computer'
+                        : 'More cloud sandbox time each day'}
+                    </li>
+                  ) : null}
                 </ul>
               )}
               {onChoose && !(mine && !trial) ? (

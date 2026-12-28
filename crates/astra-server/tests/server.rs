@@ -4701,3 +4701,362 @@ async fn notes_are_shared_by_link_with_roles_the_relay_enforces() {
     assert_eq!(status, 404);
     s.shutdown.send(true).ok();
 }
+
+fn sandbox_config(cloud: &str) -> ServerConfig {
+    ServerConfig {
+        sandbox: astra_server::sandbox::SandboxConfig {
+            job: Some("projects/astra-test/locations/us-central1/jobs/astra-sandbox".into()),
+            relay_url: Some("https://sync.example.test".into()),
+            api_base: cloud.into(),
+            metadata_base: cloud.into(),
+            ..Default::default()
+        },
+        ..dev_config()
+    }
+}
+
+async fn sandbox_get(s: &Server, token: Option<&str>) -> (u16, Value) {
+    let mut req = reqwest::Client::new().get(format!("{}/v1/sandbox", s.http));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req.send().await.expect("send");
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// Google's side of a sandbox: the metadata server's token, and Cloud Run's run and cancel.
+async fn sandbox_cloud() -> wiremock::MockServer {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let cloud = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/computeMetadata/v1/instance/service-accounts/default/token",
+        ))
+        .and(header("Metadata-Flavor", "Google"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"access_token": "ya29.relay", "expires_in": 3600})),
+        )
+        .mount(&cloud)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/v2/projects/astra-test/locations/us-central1/jobs/astra-sandbox:run",
+        ))
+        .and(header("authorization", "Bearer ya29.relay"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "projects/astra-test/locations/us-central1/operations/op-1",
+            "metadata": {
+                "name": "projects/astra-test/locations/us-central1/jobs/astra-sandbox/executions/astra-sandbox-x1"
+            }
+        })))
+        .mount(&cloud)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/v2/projects/astra-test/locations/us-central1/jobs/astra-sandbox/executions/astra-sandbox-x1:cancel",
+        ))
+        .and(header("authorization", "Bearer ya29.relay"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&cloud)
+        .await;
+    cloud
+}
+
+/// The relay starts one sandbox a person as a Cloud Run job execution that signs in as them, sees it running
+/// once its node syncs, and stops it by cancelling the execution.
+#[tokio::test]
+async fn a_cloud_sandbox_starts_syncs_and_stops() {
+    let cloud = sandbox_cloud().await;
+    let s = start(sandbox_config(&cloud.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let token = mark["token"].as_str().expect("token");
+
+    assert_eq!(
+        sandbox_get(&s, None).await,
+        (401, json!({"error": "unauthorized"}))
+    );
+    let (code, off) = sandbox_get(&s, Some(token)).await;
+    assert_eq!(code, 200);
+    assert_eq!(
+        off,
+        json!({
+            "enabled": true, "allowed": true, "minLevel": "sync", "state": "off",
+            "nodeId": "n-sandbox-p-dev-mark", "workspaceId": null, "startedAt": null,
+            "idleMinutes": 15, "dailyMinutes": 720, "usedMinutes": 0, "error": null,
+        })
+    );
+
+    // Only in a workspace the person belongs to.
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            Some(token),
+            json!({"workspaceId": "ws-other"})
+        )
+        .await,
+        (403, json!({"error": "notAMember"}))
+    );
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            None,
+            json!({"workspaceId": "ws-dev"})
+        )
+        .await
+        .0,
+        401
+    );
+
+    let (code, starting) = post(
+        &s,
+        "/v1/sandbox/start",
+        Some(token),
+        json!({"workspaceId": "ws-dev"}),
+    )
+    .await;
+    assert_eq!(code, 200, "{starting}");
+    assert_eq!(starting["state"], "starting");
+    assert_eq!(starting["workspaceId"], "ws-dev");
+
+    // What Cloud Run was asked: one task, a timeout, and astrad's settings; the session is the person's own,
+    // good for this workspace and no longer than the run.
+    let runs: Vec<Value> = cloud
+        .received_requests()
+        .await
+        .expect("requests")
+        .iter()
+        .filter(|r| r.url.path().ends_with(":run"))
+        .map(|r| serde_json::from_slice(&r.body).expect("json"))
+        .collect();
+    assert_eq!(runs.len(), 1);
+    let overrides = &runs[0]["overrides"];
+    assert_eq!(overrides["taskCount"], 1);
+    assert_eq!(overrides["timeout"], "14400s");
+    let env: std::collections::HashMap<String, String> = overrides["containerOverrides"][0]["env"]
+        .as_array()
+        .expect("env")
+        .iter()
+        .map(|e| {
+            (
+                e["name"].as_str().expect("name").to_string(),
+                e["value"].as_str().expect("value").to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(env["ASTRA_RELAY_URL"], "wss://sync.example.test/v1/sync");
+    assert_eq!(env["ASTRA_WORKSPACE"], "ws-dev");
+    assert_eq!(env["ASTRA_NODE_ID"], "n-sandbox-p-dev-mark");
+    assert_eq!(env["ASTRA_ME"], "p-dev-mark");
+    assert_eq!(env["ASTRA_EXIT_WHEN_IDLE_MINS"], "15");
+    assert_eq!(env["ASTRA_CLONE_ROOT"], "/workspace");
+    let claims = s.state.jwt.verify(&env["ASTRA_TOKEN"]).expect("a session");
+    assert_eq!(
+        (claims.sub.as_str(), claims.ws.as_str()),
+        ("p-dev-mark", "ws-dev")
+    );
+    assert!(claims.exp - claims.iat <= 14_400 + 300);
+
+    // A second start while it comes up answers with the same sandbox, and asks Cloud Run for nothing.
+    let (_, again) = post(
+        &s,
+        "/v1/sandbox/start",
+        Some(token),
+        json!({"workspaceId": "ws-dev"}),
+    )
+    .await;
+    assert_eq!(again["state"], "starting");
+
+    // The sandbox's astrad syncs with the session it was given: now it is running.
+    let node = connect(
+        &s,
+        new_store(),
+        "n-sandbox-p-dev-mark",
+        &env["ASTRA_TOKEN"],
+        "ws-dev",
+    );
+    let mut running = false;
+    for _ in 0..200 {
+        if sandbox_get(&s, Some(token)).await.1["state"] == "running" {
+            running = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    assert!(running, "the sandbox's node syncing makes it running");
+
+    // Someone else's sandbox is their own.
+    let lin = dev_session(&s, "Lin").await;
+    let (_, lins) = sandbox_get(&s, lin["token"].as_str()).await;
+    assert_eq!(
+        (lins["state"].as_str(), lins["nodeId"].as_str()),
+        (Some("off"), Some("n-sandbox-p-dev-lin"))
+    );
+
+    let (code, stopped) = post(&s, "/v1/sandbox/stop", Some(token), json!({})).await;
+    assert_eq!(code, 200);
+    assert_eq!(stopped["state"], "off");
+    let requests = cloud.received_requests().await.expect("requests");
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.url.path().ends_with(":cancel"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.url.path().ends_with(":run"))
+            .count(),
+        1
+    );
+    node.handle.shutdown();
+    let _ = s.shutdown.send(true);
+}
+
+/// The sandbox comes with the membership: not on the free tier, and for as long a day as the plan allows.
+#[tokio::test]
+async fn the_cloud_sandbox_is_for_members_within_their_day() {
+    use wiremock::MockServer;
+    let cloud = sandbox_cloud().await;
+    let stripe = MockServer::start().await;
+    let _none = stripe_lists(&stripe, None, vec![]).await;
+    let base = sandbox_config(&cloud.uri());
+    let s = start(ServerConfig {
+        stripe: astra_server::billing::StripeConfig {
+            secret_key: Some("sk_test_relay".into()),
+            webhook_secret: Some("whsec_test".into()),
+            pro_price_id: Some("price_pro".into()),
+            trial_days: 0,
+            api_base: stripe.uri(),
+            ..Default::default()
+        },
+        sandbox: astra_server::sandbox::SandboxConfig {
+            // Sync's day is shorter than the shortest run worth starting.
+            daily_mins: [4, 180, 720],
+            ..base.sandbox.clone()
+        },
+        ..base
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let session = dev_session(&s, "Mark").await;
+    let token = session["token"].as_str().expect("token").to_string();
+
+    let (_, free) = sandbox_get(&s, Some(&token)).await;
+    assert_eq!(
+        (free["enabled"].as_bool(), free["allowed"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(free["minLevel"], "sync");
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            Some(&token),
+            json!({"workspaceId": "ws-dev"})
+        )
+        .await,
+        (403, json!({"error": "proRequired"}))
+    );
+
+    // They subscribe to Sync.
+    let created = chrono::Utc::now().timestamp();
+    let event = json!({
+        "id": format!("evt_{created}"), "type": "customer.subscription.updated", "created": created,
+        "data": {"object": priced_subscription("sub_1", "p-dev-mark", "price_pro", 1_798_761_600)}
+    });
+    let body = event.to_string();
+    let sig = astra_server::billing::sign("whsec_test", body.as_bytes(), created);
+    let r = http
+        .post(format!("{}/v1/billing/webhook", s.http))
+        .header("stripe-signature", sig)
+        .header("content-type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .expect("webhook");
+    assert!(r.status().is_success(), "{}", r.status());
+
+    let (_, member) = sandbox_get(&s, Some(&token)).await;
+    assert_eq!(
+        (member["allowed"].as_bool(), member["dailyMinutes"].as_u64()),
+        (Some(true), Some(4))
+    );
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            Some(&token),
+            json!({"workspaceId": "ws-dev"})
+        )
+        .await,
+        (429, json!({"error": "dailyLimit"}))
+    );
+    let requests = cloud.received_requests().await.expect("requests");
+    assert!(requests.iter().all(|r| !r.url.path().ends_with(":run")));
+    let _ = s.shutdown.send(true);
+}
+
+/// A relay without the job offers no sandbox, and one whose Cloud Run refuses says it is unavailable.
+#[tokio::test]
+async fn a_cloud_sandbox_needs_the_job_and_cloud_run() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let s = start(dev_config()).await;
+    let mark = dev_session(&s, "Mark").await;
+    let token = mark["token"].as_str().expect("token");
+    assert_eq!(
+        sandbox_get(&s, Some(token)).await,
+        (200, json!({"enabled": false}))
+    );
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            Some(token),
+            json!({"workspaceId": "ws-dev"})
+        )
+        .await,
+        (503, json!({"error": "notConfigured"}))
+    );
+    let _ = s.shutdown.send(true);
+
+    let cloud = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"access_token": "ya29.relay", "expires_in": 3600})),
+        )
+        .mount(&cloud)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(
+            json!({"error": {"message": "Permission 'run.jobs.runWithOverrides' denied"}}),
+        ))
+        .mount(&cloud)
+        .await;
+    let s = start(sandbox_config(&cloud.uri())).await;
+    let mark = dev_session(&s, "Mark").await;
+    let token = mark["token"].as_str().expect("token");
+    assert_eq!(
+        post(
+            &s,
+            "/v1/sandbox/start",
+            Some(token),
+            json!({"workspaceId": "ws-dev"})
+        )
+        .await,
+        (502, json!({"error": "unavailable"}))
+    );
+    let (_, after) = sandbox_get(&s, Some(token)).await;
+    assert_eq!(
+        (after["state"].as_str(), after["error"].as_str()),
+        (Some("off"), Some("startFailed"))
+    );
+    let _ = s.shutdown.send(true);
+}

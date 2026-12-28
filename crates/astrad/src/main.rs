@@ -84,6 +84,15 @@ struct RunArgs {
     /// Do not advertise over mDNS.
     #[arg(long)]
     no_mdns: bool,
+    /// Stop after this many minutes with no agent working and nothing new in the workspace (a cloud sandbox,
+    /// which costs money while it runs). Unset: run until stopped.
+    #[arg(long, env = "ASTRA_EXIT_WHEN_IDLE_MINS", value_name = "MINUTES")]
+    exit_when_idle_mins: Option<u64>,
+    /// A folder this node may clone repositories into (a cloud sandbox, which starts with an empty disk): a
+    /// mission on a repository whose path is a folder directly inside it clones the repository's https
+    /// address there first. Unset: a repository must already be on this machine.
+    #[arg(long, env = "ASTRA_CLONE_ROOT", value_name = "DIR")]
+    clone_root: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -219,6 +228,7 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
     config.relay = relay;
     config.seed_if_empty = args.seed.clone();
     config.name = args.name.clone();
+    config.clone_root = args.clone_root.clone();
     let node = Node::open(config).await.context("open node")?;
     tracing::info!(node = %args.node_id, workspace = %args.workspace, data_dir = %args.data_dir.display(), "astrad running");
 
@@ -284,7 +294,18 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         _ => None,
     };
 
-    shutdown_signal().await;
+    match args.exit_when_idle_mins.filter(|m| *m > 0) {
+        Some(mins) => {
+            let idle = std::time::Duration::from_secs(mins * 60);
+            tokio::select! {
+                () = shutdown_signal() => {}
+                () = astrad::idle::wait_until_idle(&node, idle, astrad::idle::POLL) => {
+                    tracing::info!(minutes = mins, "idle: nothing is working, stopping");
+                }
+            }
+        }
+        None => shutdown_signal().await,
+    }
     tracing::info!("shutting down");
     node.shutdown();
     if let Some(d) = _mdns {

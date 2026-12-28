@@ -6,7 +6,7 @@ use serde_json::Value;
 
 /// Error codes the relay answers with that the app explains (shared workspaces, then Astra Member, whose calls
 /// go through here too); anything else is `server`.
-const KNOWN: [&str; 10] = [
+const KNOWN: [&str; 15] = [
     "unauthorized",
     "notMember",
     "ownerRequired",
@@ -17,6 +17,12 @@ const KNOWN: [&str; 10] = [
     "badRedirect",
     "alreadyPro",
     "noSubscription",
+    // The cloud sandbox.
+    "proRequired",
+    "dailyLimit",
+    "unavailable",
+    "elsewhere",
+    "rateLimited",
 ];
 
 fn client() -> Result<reqwest::Client, String> {

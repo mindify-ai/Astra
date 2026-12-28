@@ -11,6 +11,7 @@ use astra_server::billing::StripeConfig;
 use astra_server::clerk::{ClerkConfig, issuer_from_publishable_key};
 use astra_server::decide::{self, DecideConfig};
 use astra_server::llm::{self, LlmConfig};
+use astra_server::sandbox::{self, SandboxConfig};
 use clap::{ArgAction, Parser};
 use tracing_subscriber::EnvFilter;
 
@@ -152,6 +153,28 @@ struct Cli {
     /// The most topology decisions all people together may ask for in a day (UTC). Unset: no cap.
     #[arg(long, env = "ASTRA_DECISIONS_DAILY")]
     decisions_daily: Option<u32>,
+    /// The cloud sandbox: the Cloud Run job that runs `astrad` for one person
+    /// (`projects/<project>/locations/<region>/jobs/<job>`). Unset: no cloud sandbox here.
+    #[arg(long, env = "ASTRA_SANDBOX_JOB")]
+    sandbox_job: Option<String>,
+    /// The relay's address as a sandbox reaches it (`https://sync.example.com`). Unset: `ASTRA_PUBLIC_URL`.
+    #[arg(long, env = "ASTRA_SANDBOX_RELAY_URL")]
+    sandbox_relay_url: Option<String>,
+    /// The lowest Astra Member plan that includes the sandbox: `sync`, `pro` or `max`.
+    #[arg(long, env = "ASTRA_SANDBOX_MIN_LEVEL", default_value = "sync")]
+    sandbox_min_level: String,
+    /// A sandbox stops itself after this many minutes with nothing working.
+    #[arg(long, env = "ASTRA_SANDBOX_IDLE_MINS", default_value_t = 15)]
+    sandbox_idle_mins: u32,
+    /// The longest one sandbox run lasts, in minutes.
+    #[arg(long, env = "ASTRA_SANDBOX_SESSION_MINS", default_value_t = 240)]
+    sandbox_session_mins: u32,
+    /// Sandbox minutes a day (UTC) for Sync, Pro and Max.
+    #[arg(long, env = "ASTRA_SANDBOX_DAILY_MINS", default_value = "60,180,720")]
+    sandbox_daily_mins: String,
+    /// Sandbox minutes a day on the no-card trial; 0 leaves the trial out.
+    #[arg(long, env = "ASTRA_SANDBOX_TRIAL_DAILY_MINS", default_value_t = 30)]
+    sandbox_trial_daily_mins: u32,
     /// Comma-separated CORS origins.
     #[arg(long, env = "ASTRA_ALLOWED_ORIGINS")]
     allowed_origins: Option<String>,
@@ -260,6 +283,34 @@ async fn main() -> anyhow::Result<()> {
             },
             daily: cli.decisions_daily,
             ..DecideConfig::default()
+        },
+        sandbox: {
+            let defaults = SandboxConfig::default();
+            let job = cli.sandbox_job.filter(|j| !j.trim().is_empty());
+            if let Some(j) = job.as_deref().filter(|j| !sandbox::job_name_ok(j.trim())) {
+                anyhow::bail!(
+                    "ASTRA_SANDBOX_JOB must be projects/<project>/locations/<region>/jobs/<job>, not {j}"
+                );
+            }
+            SandboxConfig {
+                job,
+                relay_url: cli.sandbox_relay_url.filter(|u| !u.trim().is_empty()),
+                min_level: match cli.sandbox_min_level.trim() {
+                    "" | "sync" => astra_protocol::PlanLevel::Sync,
+                    "pro" => astra_protocol::PlanLevel::Pro,
+                    "max" => astra_protocol::PlanLevel::Max,
+                    other => anyhow::bail!("ASTRA_SANDBOX_MIN_LEVEL must be sync, pro or max, not {other}"),
+                },
+                idle_mins: cli.sandbox_idle_mins,
+                session_mins: cli.sandbox_session_mins,
+                daily_mins: sandbox::parse_daily_mins(&cli.sandbox_daily_mins).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "ASTRA_SANDBOX_DAILY_MINS must be three numbers that never go down, like 60,180,720"
+                    )
+                })?,
+                trial_daily_mins: cli.sandbox_trial_daily_mins,
+                ..defaults
+            }
         },
         allowed_origins: cli.allowed_origins.map(|s| {
             s.split(',')

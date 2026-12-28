@@ -11,6 +11,7 @@ import {
   type GitHost,
   type GithubHost,
   type GpuHost,
+  type IssuesHost,
   instrumentClient,
   type KernelHost,
   type LatexHost,
@@ -20,6 +21,7 @@ import {
   type Person,
   type PlanLevel,
   type RemoteAccessHost,
+  type Sandbox,
   type Session,
   type SshHost,
   type State,
@@ -56,6 +58,7 @@ import {
   writeStored,
 } from './preferences'
 import { GpuProviderContext } from './shared/gpu'
+import { SandboxProvider } from './shared/runsOn'
 import { SshProvider } from './shared/ssh'
 import type { SidebarLayout } from './sidebar'
 import type { ToolId, ToolSet } from './tools'
@@ -182,6 +185,8 @@ export interface HostCapabilities {
   ssh?: SshHost
   /** Cloud GPUs to rent and attach as runner nodes: Lambda and Glows.AI (desktop app). */
   gpu?: GpuHost
+  /** Issues from GitHub, Linear, Jira and Asana in Mission Control; their keys stay in the keychain (desktop app). */
+  issues?: IssuesHost
   /** The sync server this app is signed in to, for Settings (the hosted web app; the desktop app uses `account`). */
   syncServer?: string
   /** Where the web app that opens shared notes is (`https://app.example`); the sync server's address when unset. */
@@ -201,6 +206,8 @@ export interface HostCapabilities {
   billing?: HostBilling
   /** Astra credit, kept by the sync server. */
   credit?: HostCredit
+  /** The cloud sandbox (Astra Member): a runner node the sync server starts for you, to run missions off your computer. */
+  sandbox?: Sandbox
   /**
    * Remote access and monitoring (Astra Member): offer this computer's workspace to your phone, or open one of
    * your computers from a phone, through the sync server (the desktop and mobile apps).
@@ -603,9 +610,11 @@ export function AstraProvider({
             <UiContext.Provider value={ui}>
               <UpdatesProvider updates={host.updates} telemetry={telemetry}>
                 <CreditProvider credit={host.credit}>
-                  <SshProvider ssh={host.ssh}>
-                    <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
-                  </SshProvider>
+                  <SandboxProvider sandbox={host.sandbox}>
+                    <SshProvider ssh={host.ssh}>
+                      <GpuProviderContext gpu={host.gpu}>{children}</GpuProviderContext>
+                    </SshProvider>
+                  </SandboxProvider>
                 </CreditProvider>
               </UpdatesProvider>
             </UiContext.Provider>

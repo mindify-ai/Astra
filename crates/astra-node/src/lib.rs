@@ -81,6 +81,8 @@ pub struct NodeConfig {
     /// starts, so signing in or out needs no new node. `None`: `relay`, when set, is used; a node with
     /// neither does not run Astra Agent.
     pub llm_session: Option<RelaySession>,
+    /// A folder this node may clone repositories into (a cloud sandbox); see the runtime's `clone_root`.
+    pub clone_root: Option<PathBuf>,
 }
 
 impl NodeConfig {
@@ -101,6 +103,7 @@ impl NodeConfig {
             seed_if_empty: None,
             name: None,
             llm_session: None,
+            clone_root: None,
         }
     }
 }
@@ -407,6 +410,7 @@ impl Node {
             let token = relay.token.clone();
             Some(Arc::new(move || Some((base.clone(), token.clone()))) as RelaySession)
         });
+        runtime.clone_root = config.clone_root.clone();
         runtime.llm_gateway = session.map(|session| {
             Arc::new(astra_runtime::RelayGateway::new(session))
                 as Arc<dyn astra_runtime::LlmGateway>

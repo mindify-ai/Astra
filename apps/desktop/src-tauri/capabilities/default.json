@@ -29,6 +29,18 @@
           "url": "https://platform.glows.ai/profile"
         },
         {
+          "url": "https://linear.app/*"
+        },
+        {
+          "url": "https://*.atlassian.net/browse/*"
+        },
+        {
+          "url": "https://id.atlassian.com/manage-profile/security/api-tokens"
+        },
+        {
+          "url": "https://app.asana.com/*"
+        },
+        {
           "url": "https://cloud.google.com/sdk/docs/install"
         },
         {

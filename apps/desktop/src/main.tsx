@@ -19,10 +19,12 @@ import {
   tauriGit,
   tauriGithub,
   tauriGpu,
+  tauriIssues,
   tauriKernel,
   tauriLatex,
   tauriLoopback,
   tauriRemoteAccess,
+  tauriSandbox,
   tauriSsh,
   tauriTerminal,
   tauriUpdates,
@@ -173,6 +175,9 @@ function startNode() {
                 // The plans and the no-card trial, said on Welcome and the sign-in page (phones sign in too).
                 members: () => memberOfferOf(serverBaseUrl(account.server) ?? account.server),
               },
+              // The cloud sandbox (Astra Member): asked of the sync server through the shell, with this app's
+              // session. Not while this phone shows one of your computers' workspaces.
+              sandbox: signedIn && !client.info?.viewing ? tauriSandbox() : undefined,
               github,
               signOut: signedIn ? () => void TauriClient.signOut() : undefined,
               // Shared workspaces: invite teammates, join theirs, switch (signed in to a sync server).
@@ -189,6 +194,8 @@ function startNode() {
               ssh: desktop ? tauriSsh(!signedIn) : undefined,
               // Cloud GPUs to rent and attach over SSH; the provider keys stay in this machine's keychain.
               gpu: desktop ? tauriGpu : undefined,
+              // Issue trackers in Mission Control; their keys stay in this machine's keychain too.
+              issues: desktop ? tauriIssues : undefined,
               // Remote access (Astra Pro): a computer offers its workspace; a phone opens one of your computers.
               remoteAccess: tauriRemoteAccess(
                 client.info?.viewing
