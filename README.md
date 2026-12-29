@@ -187,10 +187,12 @@ pnpm --filter @astra/desktop android:init
 ```
 
 **Native apps (preview).** `apps/ios` (SwiftUI) and `apps/android` (Jetpack Compose) are fully native apps over the
-same Rust core. They are for working on your computer from your phone: sign in to the same account, and you see
-your missions live, read each thread, answer what the agents ask, read a result's changes, merge it, message the
-agents, and start a new mission on a computer that has an agent connected. The computer does the work, so Astra
-must be open and online there. They install beside the Tauri app, as `ai.mindify.astra.preview`.
+same Rust core. Sign in with the account you use on your computer. Mission Control opens with your latest
+Commander chat. Ask about progress or blockers, or open the sidebar and choose **Needs you** to review pending
+decisions. Open a mission to message its agents, approve requests, inspect changes or merge a result. Choose
+**New mission** to start work on a connected computer. Keep Astra open and online there for replies.
+Tools under **Open in browser** use the web app on your sync server and may require a separate sign-in.
+The native apps install beside the Tauri app as `ai.mindify.astra.preview`.
 
 ```bash
 apps/ios/build-core.sh && open apps/ios/Astra.xcodeproj    # Xcode 26 or later

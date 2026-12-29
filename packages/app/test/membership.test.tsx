@@ -208,7 +208,7 @@ describe('Astra Member on the phone', () => {
       },
     }
     render(<AstraApp client={client} platform="android" history={{ memory: '/' }} host={host} />)
-    await screen.findByText('Start a mission.')
+    await screen.findByLabelText('Question')
     expect(screen.queryByRole('link', { name: /free trial/ })).toBeNull()
   })
 })

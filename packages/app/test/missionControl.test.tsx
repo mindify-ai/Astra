@@ -175,6 +175,23 @@ describe('Mission Control', () => {
   })
 
   it.each(['ios', 'android'] as const)(
+    'opens in chat on %s and switches tools from the sidebar',
+    async (os) => {
+      const user = userEvent.setup()
+      mount(os, '/')
+      const question = await screen.findByLabelText('Question')
+      expect(screen.queryByRole('region', { name: 'Radar' })).toBeNull()
+      await user.type(question, 'What needs me?{Enter}')
+      expect(await screen.findByText('Commander')).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: 'Open sidebar' }))
+      const sidebar = screen.getByRole('dialog', { name: 'Astra sidebar' })
+      await user.click(within(sidebar).getByRole('link', { name: 'Missions' }))
+      expect(await screen.findByRole('link', { name: /Add rate limiting to the gateway/ })).toBeTruthy()
+      expect(screen.queryByRole('dialog', { name: 'Astra sidebar' })).toBeNull()
+    },
+  )
+
+  it.each(['ios', 'android'] as const)(
     'shows one view at a time on %s, and a mission in a sheet',
     async (os) => {
       const user = userEvent.setup()

@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun AstraApp(model: AstraModel, browse: (String) -> Boolean) = AstraTheme {
     val screen by model.screen.collectAsStateWithLifecycle()
-    val kept = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize().background(LocalColors.current.surface).safeDrawingPadding()) {
         when (val now = screen) {
             is Screen.Starting -> BrandBar()
@@ -47,12 +46,13 @@ fun AstraApp(model: AstraModel, browse: (String) -> Boolean) = AstraTheme {
             )
             is Screen.Code -> CodeScreen(now.signIn, browse, model::cancelSignIn)
             is Screen.Missions -> {
+                val kept = rememberSaveableStateHolder()
                 // The list keeps its tab while a mission is open over it.
                 val mission = now.mission
                 if (mission != null) {
                     MissionScreen(model, mission, now.unsaved)
                 } else {
-                    kept.SaveableStateProvider("missions") { MissionsScreen(now, model) }
+                    kept.SaveableStateProvider("missions") { MissionsScreen(now, model, browse) }
                 }
             }
         }
@@ -79,7 +79,7 @@ private val logo = PathParser()
     .toPath()
 
 @Composable
-private fun LogoMark() {
+fun LogoMark() {
     val ink = LocalColors.current.ink
     Canvas(Modifier.size(20.dp)) {
         // The mark's own view box: 88 by 92 from (4, 3).

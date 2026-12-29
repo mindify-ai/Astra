@@ -103,6 +103,7 @@ describe('where a mission runs', () => {
     }
     const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
     const { client, user } = mount(sandbox, { platform: 'ios' }, seed)
+    await user.click(await screen.findByRole('link', { name: 'New mission' }))
     const group = await picker()
     const start = screen.getByRole('button', { name: 'Start →' })
     expect((start as HTMLButtonElement).disabled).toBe(true)

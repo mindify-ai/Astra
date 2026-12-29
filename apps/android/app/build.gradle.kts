@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -7,7 +9,7 @@ val tokens = rootDir.resolve("../../packages/tokens")
 val core = layout.buildDirectory.dir("generated/astra-core").get().asFile
 
 // PostHog keys come from apps/android/.env (gitignored) or the build environment; see .env.example.
-val dotenv = java.util.Properties().apply {
+val dotenv = Properties().apply {
     rootDir.resolve(".env").takeIf { it.isFile }?.reader()?.use { load(it) }
 }
 fun postHogSetting(name: String): String? =

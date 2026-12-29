@@ -103,8 +103,8 @@ describe('getting started screens', () => {
     expect(screen.getByRole('link', { name: 'Review the request →' })).toBeTruthy()
   })
 
-  it('shows the phone Home card too', async () => {
-    mount('/', 'android')
+  it('shows the card on the phone mission composer', async () => {
+    mount('/?compose=1', 'android')
     expect(await screen.findByRole('region', { name: 'Getting started · 5 of 6' })).toBeTruthy()
   })
 })

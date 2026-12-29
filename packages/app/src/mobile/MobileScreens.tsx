@@ -93,7 +93,7 @@ const rowLink =
  * The phone's form of the account step: signed out of a sync server that has accounts, the Astra account comes
  * first, in one button, with the free trial where the server sells memberships.
  */
-function MobileMemberCard({ bare }: { bare?: boolean } = {}) {
+export function MobileMemberCard({ bare }: { bare?: boolean } = {}) {
   const { account } = useHost()
   const { astraAgent, members } = useCredit()
   const render = useLinkRenderer()

@@ -434,6 +434,7 @@ describe('getting to settings', () => {
   it('has a phone form: a tab that lists the sections, each on its own screen', async () => {
     mount('/', { signOut: vi.fn() }, 'ios')
     const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Open sidebar' }))
     await user.click(await screen.findByRole('link', { name: 'Settings' }))
     await user.click(await screen.findByRole('link', { name: /^Account/ }))
     expect(await screen.findByRole('region', { name: 'Account' })).toBeTruthy()

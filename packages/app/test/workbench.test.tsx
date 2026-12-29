@@ -341,7 +341,9 @@ describe('mini browser', () => {
   it('has no place on phones', async () => {
     const client = new MockClient({ seed: demoSeed, latency: 0 })
     render(<AstraApp client={client} platform="ios" history={{ memory: '/' }} />)
-    await screen.findByRole('navigation')
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open sidebar' }))
+    await screen.findByRole('navigation', { name: 'Workspace' })
+    expect(screen.queryByRole('link', { name: 'Mini browser' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Mini browser' })).toBeNull()
   })
 })
