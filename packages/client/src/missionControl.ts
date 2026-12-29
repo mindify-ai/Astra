@@ -7,6 +7,13 @@ import { DEFAULT_NODE } from './nodes'
 import type { AstraClient, CommandOutcome } from './store'
 import type { Id, Message, State } from './types'
 
+/**
+ * How long a question waits for its runner node to pick it up before it is considered not picked up. The node
+ * answers a command at once when it is running; this only bounds how long a client that never got an answer
+ * keeps waiting on one.
+ */
+export const COMMAND_ACK_MS = 20_000
+
 /** The `missionId` of the messages of Mission Control. It names no mission. */
 export const MISSION_CONTROL = 'mission-control'
 /** The author (`missionAgentId`) of the commander's answers. No mission agent has this id. */
@@ -103,7 +110,7 @@ export async function askCommander(
     },
   ])
   const command = ops.find((o) => o.body.type === 'command')
-  const outcome = command ? await client.commandResult(command.id) : null
+  const outcome = command ? await client.commandResult(command.id, COMMAND_ACK_MS) : null
   // A node from before Mission Control takes the reserved id for a mission it does not know.
   if (outcome?.error?.includes(`mission ${MISSION_CONTROL}`))
     return {

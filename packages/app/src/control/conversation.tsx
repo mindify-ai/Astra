@@ -4,6 +4,7 @@
 import {
   askCommander,
   commanderMessages,
+  commanderNode,
   type Id,
   latestCommanderThread,
   type Message,
@@ -12,7 +13,7 @@ import {
 } from '@astra/client'
 import { Avatar, buttonClass, cx, LogoMark, Markdown, Spec, Status } from '@astra/ui'
 import { useEffect, useState } from 'react'
-import { useAstraState, useClient } from '../context'
+import { useAstraState, useClient, useConnectivity } from '../context'
 import { hhmm, missionNo, personName } from '../select'
 import type { ViewProps } from './views'
 
@@ -44,6 +45,16 @@ export function useCommander(): Commander {
   const last = messages[messages.length - 1]
   const open = last?.author.type === 'person' ? last : null
   const problem = open && sent && sent.thread === thread ? sent : null
+  // Where the question goes, and whether it can go anywhere right now.
+  const node = commanderNode(s, client.nodeId)
+  const { online, relay } = useConnectivity()
+  const here = !!client.nodeId && !!s.nodes[client.nodeId]
+  const unreachable =
+    !node ||
+    // The node this app runs on is the one that should answer; when it is not in the workspace (a web or phone
+    // client), the commander's node must have announced itself, and the relay this client syncs through must be
+    // up for the question to reach it.
+    (!here && (relay !== 'connected' || !online))
 
   // Look again when the time for an answer has passed.
   const [, tick] = useState(0)
@@ -64,13 +75,15 @@ export function useCommander(): Commander {
     setSent(null)
     void askCommander(client, question, { thread: to, about }).then(
       ({ outcome }) => {
-        if (!outcome)
-          setSent({
-            thread: to,
-            ok: true,
-            text: 'Your computer has not picked this up yet. It answers when it is online.',
-          })
-        else if (!outcome.ok)
+        if (!outcome) {
+          // The node did not pick the command up within COMMAND_ACK_MS: it is offline or the relay is down.
+          // The question is in the log already, so this conversation keeps it and the answer shows when the
+          // node answers; meanwhile say so at once instead of waiting minutes.
+          const text = unreachable
+            ? 'The commander is on your computer, which is not connected right now. It answers when it is back.'
+            : 'Your computer has not picked this up yet. It answers when it is online.'
+          setSent({ thread: to, ok: true, text })
+        } else if (!outcome.ok)
           setSent({ thread: to, ok: false, text: outcome.error ?? 'The question was not delivered.' })
       },
       (e: unknown) =>
@@ -87,14 +100,17 @@ export function useCommander(): Commander {
   const failed = problem && !problem.ok ? problem : unsent
   return {
     messages,
-    answering: open !== null && !late && !failed && !problem,
+    // Waiting only while the question can still be picked up; once it cannot, the notice says so instead.
+    answering: open !== null && !late && !failed && !problem && !unreachable,
     notice: failed
       ? { tone: 'danger', text: failed.text }
-      : late
-        ? { tone: 'danger', text: 'No answer arrived.' }
-        : problem
-          ? { tone: 'needsYou', text: problem.text }
-          : null,
+      : unreachable && open
+        ? { tone: 'needsYou', text: 'The commander is not connected right now.' }
+        : late
+          ? { tone: 'danger', text: 'No answer arrived.' }
+          : problem
+            ? { tone: 'needsYou', text: problem.text }
+            : null,
     ask,
     again: () => (open ? ask(open.body, open.to) : undefined),
     startOver: () => {
