@@ -343,3 +343,44 @@ async fn says_what_went_wrong() {
     // The type is part of the bindings.
     let _ = CodeProgress::Waiting;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn commander_thread_syncs_between_two_devices_without_creating_a_mission() {
+    let relay = relay().await;
+    let phone_dir = tempfile::tempdir().unwrap();
+    let tablet_dir = tempfile::tempdir().unwrap();
+    let phone = Astra::new(phone_dir.path().to_string_lossy().into_owned()).unwrap();
+    let tablet = Astra::new(tablet_dir.path().to_string_lossy().into_owned()).unwrap();
+    let session = phone
+        .developer_sign_in(relay.url.clone(), "Lin".into())
+        .await
+        .unwrap();
+    let (listener, phone_updates) = changes();
+    let a = phone.open(session.clone(), listener).await.unwrap();
+    let (listener, tablet_updates) = changes();
+    let b = tablet.open(session, listener).await.unwrap();
+    until(&a, &phone_updates, "phone online", |v| {
+        v.connection == Connection::Online
+    });
+    until(&b, &tablet_updates, "tablet online", |v| {
+        v.connection == Connection::Online
+    });
+    a.ask_commander("What needs me?".into(), false).unwrap();
+    until(&b, &tablet_updates, "question", |v| {
+        v.conversation.len() == 1
+    });
+    b.ask_commander("And what is blocked?".into(), false)
+        .unwrap();
+    let view = until(&a, &phone_updates, "follow-up", |v| {
+        v.conversation.len() == 2
+    });
+    assert_eq!(view.conversation[0].body, "What needs me?");
+    assert_eq!(view.conversation[1].body, "And what is blocked?");
+    assert!(view.active.is_empty() && view.done.is_empty());
+    a.ask_commander("New topic".into(), true).unwrap();
+    until(&b, &tablet_updates, "new conversation", |v| {
+        v.conversation.len() == 1 && v.conversation[0].body == "New topic"
+    });
+    a.stop();
+    b.stop();
+}

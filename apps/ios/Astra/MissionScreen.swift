@@ -14,7 +14,7 @@ struct MissionScreen: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BackBar(back: "Missions", action: model.closeMission) { EmptyView() }
+            BackBar(back: "Back", action: model.closeMission) { EmptyView() }
             // A long thread opens at its end; a short one still starts at the top.
             GeometryReader { area in
                 ScrollViewReader { scroll in

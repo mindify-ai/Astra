@@ -148,6 +148,7 @@ describe('mentions in the mission prompt', () => {
 
   it('offers files on a phone too, where Enter is a new line', async () => {
     const { client, user } = mount('/', { platform: 'ios' })
+    await user.click(await screen.findByRole('link', { name: 'New mission' }))
     const goal = await goalBox()
     await user.type(goal, 'One{Enter}two @')
     const list = screen.getByRole('listbox', { name: 'Mentions' })

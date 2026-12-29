@@ -23,6 +23,10 @@ final class LiveMissionsTests: XCTestCase {
         fill("Sync server", with: relay)
         fill("Developer name", with: "Lin")
         app.buttons["Dev sign-in"].tap()
+        XCTAssert(app.staticTexts["Mission Control"].waitForExistence(timeout: 30))
+        XCTAssert(app.textFields["Ask Commander"].exists || app.textViews["Ask Commander"].exists)
+        shot("2-control")
+        showActive()
         let live = containing("Add rate limiting to the gateway, step")
         XCTAssert(live.waitForExistence(timeout: 30))
         shot("2-missions")
@@ -42,6 +46,7 @@ final class LiveMissionsTests: XCTestCase {
         // Ended and started again, the missions are there without signing in.
         app.terminate()
         app.launch()
+        showActive()
         XCTAssert(live.waitForExistence(timeout: 30), app.debugDescription)
 
         // One mission: what was said in it, and the question its tester asked. Answered here, decided there.
@@ -85,11 +90,20 @@ final class LiveMissionsTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssert(containing("Refresh the onboarding docs").waitForExistence(timeout: 10))
         XCTAssert(containing("Add a greeting file").exists)
+        app.buttons["Open sidebar"].tap()
         app.buttons["Account"].tap()
         XCTAssert(containing("Lin").waitForExistence(timeout: 10))
         shot("8-account")
         app.buttons["Sign out"].tap()
         XCTAssert(app.buttons["Continue with Astra"].waitForExistence(timeout: 10))
+    }
+
+    private func showActive() {
+        XCTAssert(app.buttons["Open sidebar"].waitForExistence(timeout: 30))
+        app.buttons["Open sidebar"].tap()
+        XCTAssert(app.buttons["Active"].waitForExistence(timeout: 5))
+        shot("2-sidebar")
+        app.buttons["Active"].tap()
     }
 
     /// Whatever says these words: a line of text, or a row that reads several as one.

@@ -152,6 +152,7 @@ describe('remote access on a phone', () => {
     const user = userEvent.setup()
     mount('/', { remoteAccess: ra }, 'ios')
     expect(await screen.findByText('ON MacBook Pro')).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: 'Open sidebar' }))
     await user.click(screen.getByRole('link', { name: /Settings/ }))
     await user.click(await screen.findByRole('link', { name: /Your computers/ }))
     const viewing = await screen.findByRole('region', { name: 'Your computers' })

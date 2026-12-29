@@ -211,14 +211,19 @@ impl Workspace {
 impl Workspace {
     /// The Missions screen as it is now. Reads every mission, so call it off the main thread.
     pub fn view(&self) -> WorkspaceView {
-        let (has_repository, lists) = self.node.with_state(|state| {
+        let (has_repository, lists, conversation, can_ask) = self.node.with_state(|state| {
             (
                 !state.repositories.is_empty(),
                 astra_client_core::mission_lists(state),
+                crate::control::messages(state),
+                crate::control::available(state),
             )
         });
         WorkspaceView {
             has_repository,
+            conversation,
+            can_ask,
+            control_notice: lock(&self.asked).notice(astra_protocol::MISSION_CONTROL),
             active: rows(lists.active),
             done: rows(lists.done),
             archived: rows(lists.archived),
@@ -264,6 +269,13 @@ impl Workspace {
         computer_id: String,
     ) -> Result<String> {
         self.act(|state| actions::start_mission(state, &goal, &repository_id, &computer_id))?
+            .ok_or(AstraError::CannotStart)
+    }
+
+    /// Ask about the workspace without steering a mission. Replies arrive via the workspace listener.
+    pub fn ask_commander(&self, question: String, new_chat: bool) -> Result<()> {
+        self.act(|state| crate::control::ask(state, &question, new_chat))?
+            .map(drop)
             .ok_or(AstraError::CannotStart)
     }
 

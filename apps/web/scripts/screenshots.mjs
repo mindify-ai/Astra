@@ -155,10 +155,16 @@ for (const platform of ['ios', 'android']) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: scale })
   for (const [name, path] of phone) {
     const [route, hash] = path.split('#')
-    await page.goto(`${base}${route}?platform=${platform}&instant${hash ? `#${hash}` : ''}`)
+    const query = route.includes('?') ? '&' : '?'
+    await page.goto(`${base}${route}${query}platform=${platform}&instant${hash ? `#${hash}` : ''}`)
     await page.waitForLoadState('networkidle')
     await settled(page, path)
     await page.screenshot({ path: `${out}/${platform}-${name}.png` })
+    if (name === 'home') {
+      await page.getByRole('button', { name: 'Open sidebar' }).click()
+      await page.getByRole('dialog', { name: 'Astra sidebar' }).waitFor()
+      await page.screenshot({ path: `${out}/${platform}-sidebar.png` })
+    }
   }
   // A first launch on the phone, signed out: the Astra account and its free trial come first, then the sign-in.
   await page.goto(`${base}/?firstrun&platform=${platform}&instant`)

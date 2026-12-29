@@ -228,6 +228,18 @@ class AstraModel(application: Application) {
         (_screen.value as? Screen.Missions)?.let { _screen.value = it.copy(mission = null, unsaved = false) }
     }
 
+    suspend fun askCommander(question: String, newChat: Boolean): Boolean {
+        val opened = open ?: return false
+        return withContext(Dispatchers.IO) {
+            try {
+                opened.workspace.askCommander(question, newChat)
+                true
+            } catch (_: AstraException) {
+                false
+            }
+        }
+    }
+
     fun send(words: String, mission: String) =
         act("mission_message_sent", mapOf("message_length" to words.length)) { it.sendMessage(mission, words) }
 

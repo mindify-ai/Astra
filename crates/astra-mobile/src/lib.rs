@@ -12,6 +12,7 @@
 
 mod actions;
 mod auth;
+mod control;
 mod views;
 mod workspace;
 
@@ -19,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use auth::{BrowserSignIn, CodeProgress, CodeSignIn, Session};
+pub use control::ControlMessage;
 pub use views::{
     AgentRow, AgentStatus, ApprovalRow, ApprovalState, Checks, ComputerChoice, Connection,
     DiffFile, DiffKind, DiffLine, MissionLine, MissionRow, MissionStatus, MissionView, Notice,
@@ -230,4 +232,37 @@ pub fn decode_session(text: String) -> Option<Session> {
     serde_json::from_str::<Session>(&text)
         .ok()
         .filter(|s| !s.expired())
+}
+
+/// Routes served by Astra Web, relative to the signed-in server. Never pass a native session to a browser.
+#[derive(uniffi::Record)]
+pub struct WebTool {
+    pub title: String,
+    pub path: String,
+}
+
+#[uniffi::export]
+pub fn web_tools() -> Vec<WebTool> {
+    [
+        ("Radar & activity", "/control"),
+        ("Board", "/board"),
+        ("Code", "/code"),
+        ("Git", "/git"),
+        ("Agents", "/agents"),
+        ("Skills & MCP", "/skills"),
+        ("Notes", "/notes"),
+        ("People", "/people"),
+        ("Remote hosts", "/remotes"),
+        ("Robotics", "/robotics"),
+        ("GPU compute", "/gpu"),
+        ("Thermal design", "/thermal"),
+        ("Settings", "/settings"),
+        ("Guide", "/guide"),
+    ]
+    .into_iter()
+    .map(|(title, path)| WebTool {
+        title: title.into(),
+        path: path.into(),
+    })
+    .collect()
 }

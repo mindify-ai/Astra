@@ -308,6 +308,7 @@ describe('every seat on Claude Code', () => {
 
   it('starts from the phone composer on Claude Code alone', async () => {
     const { client, user } = mount('/', { platform: 'ios' })
+    await user.click(await screen.findByRole('link', { name: 'New mission' }))
     await user.type(await screen.findByLabelText('Goal'), 'Compare two ways to cache prices')
     await user.type(screen.getByLabelText('Goal'), ' /race{Enter}')
     expect(screen.getByText(/seats? on Claude Code/)).toBeTruthy()
@@ -382,6 +383,7 @@ describe('every seat on Claude Code', () => {
 
   it('starts an Auto mission from the phone composer on Claude Code alone, decided by the rules', async () => {
     const { client, user } = mount('/', { platform: 'ios' })
+    await user.click(await screen.findByRole('link', { name: 'New mission' }))
     await user.type(await screen.findByLabelText('Goal'), 'Fix the typo in the README title')
     expect(screen.getByText(/seats? on Claude Code/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Start →' }))
@@ -397,6 +399,7 @@ describe('every seat on Claude Code', () => {
     it(`turned off, the home composer seats every connected agent (${platform})`, async () => {
       localStorage.setItem('astra.claudeCodeOnly', 'off')
       const { client, user } = mount('/', { platform })
+      if (platform === 'ios') await user.click(await screen.findByRole('link', { name: 'New mission' }))
       await user.type(await screen.findByLabelText('Goal'), 'Add a rate limiter')
       await user.type(screen.getByLabelText('Goal'), ' /swarm{Enter}')
       expect(screen.queryByText(/on Claude Code/)).toBeNull()

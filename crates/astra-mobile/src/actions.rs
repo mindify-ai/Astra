@@ -9,7 +9,7 @@ use astra_protocol::{
 };
 
 /// The node commands go to when a mission names none: the desktop app's own, in a workspace that never synced.
-const DEFAULT_NODE: &str = "n-local";
+pub(crate) const DEFAULT_NODE: &str = "n-local";
 
 /// What to write, and the mission it is about.
 pub(crate) struct Action {
@@ -26,7 +26,7 @@ fn command(state: &State, mission_id: &str, command: Command) -> OpBody {
     OpBody::Command { node, command }
 }
 
-fn id_tail() -> String {
+pub(crate) fn id_tail() -> String {
     ulid::Ulid::generate().to_string().to_lowercase()
 }
 

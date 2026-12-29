@@ -18,6 +18,7 @@ import { SyncPaused } from '../shell/SyncPaused'
 import { TrialReminder } from '../shell/TrialReminder'
 import { UpdateBanner } from '../shell/UpdateBanner'
 import { useArrivedForward, useBackRenderer, useLinkRenderer } from './links'
+import { MobileSidebar } from './MobileSidebar'
 
 export type MobileTab = 'home' | 'missions' | 'agents' | 'git' | 'settings'
 
@@ -106,10 +107,18 @@ export function MobileFrame({
 }
 
 /**
- * Brand bar for the tabs: the mark on the left; on the right where you are connected and, on iOS, a new mission
+ * Phone navigation, connection status and a shortcut for starting a mission
  * (`plain` leaves that out, before there is a project to start one in).
  */
-export function BrandBar({ plain = false }: { plain?: boolean } = {}) {
+export function BrandBar({
+  plain = false,
+  control = false,
+  trailing,
+}: {
+  plain?: boolean
+  control?: boolean
+  trailing?: ReactNode
+} = {}) {
   const ios = usePlatform().mobileVariant === 'ios'
   const { online: connected, relay } = useConnectivity()
   // Refused for the membership is not "offline": the strip under the bar says what it is.
@@ -119,10 +128,18 @@ export function BrandBar({ plain = false }: { plain?: boolean } = {}) {
   const viewing = useHost().remoteAccess?.viewing ?? null
   return (
     <div className={cx('flex shrink-0 items-center justify-between px-4', ios ? 'h-11' : 'h-16')}>
-      <span className="flex items-center gap-3">
-        <LogoMark />
-        <span className="text-label tracking-[0.22em]">ASTRA</span>
-      </span>
+      <div className="-ml-3 flex min-w-0 items-center gap-1">
+        {plain ? <LogoMark /> : <MobileSidebar />}
+        {control ? (
+          render({
+            to: '/control',
+            className: 'truncate text-heading text-ink no-underline',
+            children: 'Mission Control',
+          })
+        ) : (
+          <span className="text-label tracking-[0.22em]">ASTRA</span>
+        )}
+      </div>
       <span className="flex items-center gap-3">
         {viewing ? (
           <span className="max-w-[40vw] truncate font-mono text-spec uppercase text-ink-muted">
@@ -130,9 +147,10 @@ export function BrandBar({ plain = false }: { plain?: boolean } = {}) {
           </span>
         ) : null}
         {!online ? <Spec>OFFLINE</Spec> : null}
-        {ios && !plain
+        {trailing}
+        {(ios || control) && !plain
           ? render({
-              to: '/missions/new',
+              to: control ? '/?compose=1' : '/missions/new',
               ariaLabel: 'New mission',
               className: 'flex size-11 items-center justify-end text-ink no-underline',
               children: <PlusIcon size={22} />,

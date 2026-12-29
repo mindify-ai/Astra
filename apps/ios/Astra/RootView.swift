@@ -13,11 +13,7 @@ struct RootView: View {
             case .code(let signIn):
                 CodeScreen(model: model, signIn: signIn)
             case .missions(let session, let view):
-                if let mission = model.mission {
-                    MissionScreen(model: model, mission: mission)
-                } else {
-                    MissionsScreen(model: model, session: session, view: view)
-                }
+                MissionsScreen(model: model, session: session, view: view)
             }
         }
     }

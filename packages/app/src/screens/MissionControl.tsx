@@ -3,12 +3,14 @@
 
 import { type Id, missionIssue, type State } from '@astra/client'
 import {
+  ArrowRightIcon,
   ArrowUpIcon,
   Button,
   buttonClass,
   CloseIcon,
   cx,
   inlineLinkClass,
+  RadarIcon,
   Segmented,
   Spec,
   Status,
@@ -21,7 +23,8 @@ import { type Commander, Conversation, useCommander } from '../control/conversat
 import { Issues, type IssuesApi, MissionIssue, useIssues } from '../control/issues'
 import { radarOf } from '../control/model'
 import { Activity, type Pointed, Radar, Tickets, VIEWS, type ViewId, type ViewProps } from '../control/views'
-import { BackBar, MobileFrame } from '../mobile/MobileShell'
+import { MobileMemberCard } from '../mobile/MobileScreens'
+import { BackBar, BrandBar, MobileFrame } from '../mobile/MobileShell'
 import { MobileSheet } from '../mobile/Sheet'
 import { needsYouOf } from '../needsYou'
 import { agentStatus, missionAgentName, missionAgents, missionNo } from '../select'
@@ -60,7 +63,7 @@ function useFocus() {
 }
 
 /** Before the first question: how things stand, in one line, and what to do here. */
-function Opening({ mobile }: { mobile?: boolean }) {
+function Opening({ mobile, home }: { mobile?: boolean; home?: boolean }) {
   const s = useAstraState()
   // The radar's own counts, so the line and the picture always agree.
   const { rings } = radarOf(s)
@@ -78,7 +81,9 @@ function Opening({ mobile }: { mobile?: boolean }) {
     <div className={cx('flex flex-col gap-2', mobile ? 'py-4' : 'py-6')}>
       <h1 className="m-0 text-display-sm uppercase">{headline}</h1>
       <p className="m-0 text-ink-muted">
-        {any ? (
+        {home && any ? (
+          'Ask Commander about progress, blockers or next steps.'
+        ) : any ? (
           'Ask the commander how the work is going, or choose a mission in a view to ask about that one.'
         ) : (
           <>
@@ -386,8 +391,34 @@ export function MissionControl() {
   )
 }
 
+/** Put decisions within reach without making the person switch away from chat. */
+function RecentMissions({ onSelect }: Pick<ViewProps, 'onSelect'>) {
+  const { rings } = radarOf(useAstraState(), true)
+  const missions = [...rings.needsYou.blips, ...rings.working.blips].slice(0, 3)
+  return (
+    <section>
+      <Link to="/board" className="flex min-h-12 items-center justify-between text-ink no-underline">
+        <Spec>Missions</Spec> <ArrowRightIcon />
+      </Link>
+      {missions.map((m) => (
+        <button
+          key={m.missionId}
+          type="button"
+          onClick={() => onSelect(m.missionId)}
+          className="flex min-h-16 w-full flex-col items-start justify-center gap-1 border-0 border-t border-line bg-transparent px-0 text-left text-ink active:bg-surface-raised"
+        >
+          <span className="w-full truncate text-[16px]">{m.title}</span>
+          <Spec className={m.ring === 'needsYou' ? 'text-warning' : 'text-signal'}>
+            {m.no} · {m.words}
+          </Spec>
+        </button>
+      ))}
+    </section>
+  )
+}
+
 /** The phone shows one view at a time, and the chosen mission in a sheet. */
-export function MobileMissionControl() {
+export function MobileMissionControl({ home = false }: { home?: boolean } = {}) {
   const s = useAstraState()
   const { mobileVariant } = usePlatform()
   const commander = useCommander()
@@ -400,7 +431,7 @@ export function MobileMissionControl() {
   const count = commander.messages.length
   // Opening the screen starts at the views; only what arrives after that is scrolled to.
   const [opened] = useState(count)
-  useFollowEnd(count > opened ? end : nowhere, count)
+  useFollowEnd((home && count > 0) || count > opened ? end : nowhere, count)
 
   const views: ViewProps = {
     selected,
@@ -426,29 +457,49 @@ export function MobileMissionControl() {
   const m = selected ? s.missions[selected] : undefined
   return (
     <MobileFrame
-      pushed
+      pushed={!home}
       top={
-        <BackBar
-          title="Mission Control"
-          trailing={
-            count > 0 ? (
-              <button
-                type="button"
-                className="h-11 border-0 bg-transparent p-0 text-ink"
-                onClick={commander.startOver}
-              >
-                New
-              </button>
-            ) : undefined
-          }
-        />
+        home ? (
+          <BrandBar
+            control
+            trailing={
+              count > 0 ? (
+                <button
+                  type="button"
+                  aria-label="New chat"
+                  className="h-11 border-0 bg-transparent text-ink"
+                  onClick={commander.startOver}
+                >
+                  New chat
+                </button>
+              ) : null
+            }
+          />
+        ) : (
+          <BackBar
+            title="Mission Control"
+            trailing={
+              count > 0 ? (
+                <button
+                  type="button"
+                  className="h-11 border-0 bg-transparent p-0 text-ink"
+                  onClick={commander.startOver}
+                >
+                  New
+                </button>
+              ) : undefined
+            }
+          />
+        )
       }
       bottom={
         <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
-          <Suggestions about={selected} commander={commander} touch />
-          <div className="flex min-h-6 items-center px-4">
-            <About missionId={selected} onClear={() => select(null)} touch />
-          </div>
+          {!home && <Suggestions about={selected} commander={commander} touch />}
+          {(!home || selected) && (
+            <div className="flex min-h-6 items-center px-4">
+              <About missionId={selected} onClear={() => select(null)} touch />
+            </div>
+          )}
           <form
             className="flex gap-2 px-4"
             onSubmit={(e) => {
@@ -463,13 +514,13 @@ export function MobileMissionControl() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={placeholder}
-              className="box-border h-12 min-w-0 grow rounded-sm border border-line-strong bg-surface-raised px-3 text-[16px] text-ink"
+              className="box-border h-12 min-w-0 grow rounded-[24px] border border-line-strong bg-surface-raised px-4 text-[16px] text-ink"
             />
             <button
               type="submit"
               aria-label="Ask"
               disabled={!draft.trim()}
-              className="flex size-12 shrink-0 items-center justify-center border-0 bg-invert text-on-invert disabled:opacity-50"
+              className="flex size-12 shrink-0 items-center justify-center rounded-full border-0 bg-invert text-on-invert disabled:opacity-50"
             >
               <ArrowUpIcon />
             </button>
@@ -478,16 +529,47 @@ export function MobileMissionControl() {
       }
       className="flex flex-col pb-4"
     >
-      <div className="px-4 pt-2">
-        {mobileVariant === 'ios' ? (
-          <Segmented options={options} value={view} onChange={setView} />
-        ) : (
-          <UnderlineTabs options={options} value={view} onChange={setView} />
-        )}
-      </div>
-      {picture[view]}
-      <div className="border-t border-line px-4">
-        {count === 0 ? <Opening mobile /> : null}
+      {home ? (
+        count === 0 && (
+          <div className="flex flex-col gap-4 px-5 pt-[8dvh]">
+            <MobileMemberCard />
+            <span className="flex items-center gap-2 text-signal">
+              <RadarIcon size={24} />
+              <Spec>Commander</Spec>
+            </span>
+            <Opening mobile home />
+            <div className="flex flex-col gap-2">
+              {suggestions(s, selected)
+                .slice(0, 3)
+                .map((question) => (
+                  <button
+                    key={question}
+                    type="button"
+                    onClick={() => commander.ask(question, selected)}
+                    className="flex min-h-12 items-center justify-between rounded-[12px] border-0 bg-surface-raised px-4 text-left text-[15px] text-ink active:bg-signal-soft"
+                  >
+                    {question}
+                    <ArrowUpIcon size={16} className="rotate-45 text-ink-muted" />
+                  </button>
+                ))}
+            </div>
+            <RecentMissions onSelect={views.onSelect} />
+          </div>
+        )
+      ) : (
+        <>
+          <div className="px-4 pt-2">
+            {mobileVariant === 'ios' ? (
+              <Segmented options={options} value={view} onChange={setView} />
+            ) : (
+              <UnderlineTabs options={options} value={view} onChange={setView} />
+            )}
+          </div>
+          {picture[view]}
+        </>
+      )}
+      <div className={cx('px-4', !home && 'border-t border-line')}>
+        {!home && count === 0 ? <Opening mobile /> : null}
         <Conversation commander={commander} {...views} />
         <div ref={end} />
       </div>

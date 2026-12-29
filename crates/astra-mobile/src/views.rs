@@ -70,6 +70,9 @@ pub struct WorkspaceView {
     pub done: Vec<MissionRow>,
     pub archived: Vec<MissionRow>,
     pub connection: Connection,
+    pub conversation: Vec<crate::ControlMessage>,
+    pub can_ask: bool,
+    pub control_notice: Option<Notice>,
 }
 
 impl From<core::Tone> for Tone {

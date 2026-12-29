@@ -195,6 +195,18 @@ final class AstraModel {
         unsaved = false
     }
 
+    func askCommander(_ question: String, newChat: Bool) async -> Bool {
+        guard let workspace = open?.workspace else { return false }
+        return await Task.detached {
+            do {
+                try workspace.askCommander(question: question, newChat: newChat)
+                return true
+            } catch {
+                return false
+            }
+        }.value
+    }
+
     func send(_ words: String, to mission: String) {
         act { try $0.sendMessage(missionId: mission, body: words) }
     }

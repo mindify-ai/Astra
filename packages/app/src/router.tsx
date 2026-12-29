@@ -12,7 +12,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect } from 'react'
-import { useAstraState, useClient, usePlatform } from './context'
+import { useAstraState, useClient, usePlatform, useUi } from './context'
 import { MobileGpu, MobileRobotics } from './mobile/MobileRobotics'
 import {
   MobileAgents,
@@ -118,11 +118,21 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   // A goal to start the phone's composer with (the Robotics screen's missions link here).
-  validateSearch: (search: Record<string, unknown>): { goal?: string } =>
-    typeof search.goal === 'string' && search.goal ? { goal: search.goal } : {},
+  validateSearch: (search: Record<string, unknown>): { goal?: string; compose?: number } => ({
+    goal: typeof search.goal === 'string' && search.goal ? search.goal : undefined,
+    compose: search.compose === 1 ? 1 : undefined,
+  }),
   component: function HomeRoute() {
-    const { goal } = homeRoute.useSearch()
-    return <Adaptive desktop={<DesktopHome />} mobile={<MobileHome key={goal} initialGoal={goal} />} />
+    const { goal, compose } = homeRoute.useSearch()
+    const { tools } = useUi()
+    const s = useAstraState()
+    const chat = tools.missionControl && !goal && !compose && Object.keys(s.repositories).length > 0
+    return (
+      <Adaptive
+        desktop={<DesktopHome />}
+        mobile={chat ? <MobileMissionControl home /> : <MobileHome key={goal} initialGoal={goal} />}
+      />
+    )
   },
 })
 const welcomeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/welcome', component: Welcome })
