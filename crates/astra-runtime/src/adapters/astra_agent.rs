@@ -24,6 +24,7 @@
 //! vendor only, with redirects off, and are never logged.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use astra_llm::{
     AnthropicConfig, AnthropicProvider, ContextPolicy, ContextState, OPENAI_BASE_URL,
@@ -505,8 +506,12 @@ impl Backend {
 }
 
 /// The relay's decision model's model for a step, or `None` (not offered here, or no answer): the default then.
+/// Jev must not stall a step: if it takes too long, use the default model instead.
 async fn route(gateway: &dyn LlmGateway, task: &str) -> Option<RoutedModel> {
-    gateway.route_model(task).await.ok()
+    tokio::time::timeout(Duration::from_secs(5), gateway.route_model(task))
+        .await
+        .ok()
+        .and_then(Result::ok)
 }
 
 /// `using Astra credit · claude-haiku-5-5 · Jev 88%`: what pays, which model, and who chose it.
@@ -576,15 +581,20 @@ impl ContextPolicy for JevContext {
             }
             *last = Some(percent);
         }
-        self.gateway
-            .route_compact(&CompactAsk {
+        // Jev must not stall a step: if it takes too long, wait for the hard limit instead.
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            self.gateway.route_compact(&CompactAsk {
                 task: state.task.clone(),
                 context_percent: percent,
                 last_step: state.last_step.clone(),
                 steps: u32::try_from(state.steps).unwrap_or(u32::MAX),
-            })
-            .await
-            .unwrap_or(false)
+            }),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(false)
     }
 }
 
