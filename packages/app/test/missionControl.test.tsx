@@ -161,6 +161,22 @@ describe('Mission Control', () => {
     expect(await screen.findByText('Commander')).toBeTruthy()
   })
 
+  it('says at once when the commander is not connected, instead of waiting', async () => {
+    const user = userEvent.setup()
+    const client = mount()
+    // This app runs nowhere itself (a web client: n-browser is not a runner node here), and the relay is down,
+    // so no runner node can be reached and no answer is ever picked up.
+    client.setOnline(false)
+    const submit = client.submit.bind(client)
+    client.submit = (bodies) => submit(bodies.filter((b) => b.type !== 'command'))
+    await user.type(await screen.findByLabelText('Question'), 'What needs me?{Enter}')
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('The commander is not connected right now.'),
+    )
+    // The waiting status is gone at once instead of spinning for minutes.
+    expect(screen.queryByText('Reading your missions')).toBeNull()
+  })
+
   it('joins a sidebar someone arranged before it existed, after Home', () => {
     const { order, folded } = parseSidebar({ order: ['git', 'home', 'board'], folded: ['board'] })
     expect(order.indexOf('control')).toBe(order.indexOf('home') + 1)
