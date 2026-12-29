@@ -4784,7 +4784,8 @@ async fn a_cloud_sandbox_starts_syncs_and_stops() {
         json!({
             "enabled": true, "allowed": true, "minLevel": "sync", "state": "off",
             "nodeId": "n-sandbox-p-dev-mark", "workspaceId": null, "startedAt": null,
-            "idleMinutes": 15, "dailyMinutes": 720, "usedMinutes": 0, "error": null,
+            "endsAt": null, "remainingMinutes": null,
+            "idleMinutes": 15, "sessionMinutes": 240, "dailyMinutes": 720, "usedMinutes": 0, "error": null,
         })
     );
 
@@ -4821,6 +4822,9 @@ async fn a_cloud_sandbox_starts_syncs_and_stops() {
     assert_eq!(code, 200, "{starting}");
     assert_eq!(starting["state"], "starting");
     assert_eq!(starting["workspaceId"], "ws-dev");
+    assert!(starting["endsAt"].as_str().is_some());
+    assert_eq!(starting["remainingMinutes"], 240);
+    assert_eq!(starting["sessionMinutes"], 240);
 
     // What Cloud Run was asked: one task, a timeout, and astrad's settings; the session is the person's own,
     // good for this workspace and no longer than the run.
@@ -4852,6 +4856,7 @@ async fn a_cloud_sandbox_starts_syncs_and_stops() {
     assert_eq!(env["ASTRA_NODE_ID"], "n-sandbox-p-dev-mark");
     assert_eq!(env["ASTRA_ME"], "p-dev-mark");
     assert_eq!(env["ASTRA_EXIT_WHEN_IDLE_MINS"], "15");
+    assert_eq!(env["ASTRA_SANDBOX_MAX_SECS"], "14340");
     assert_eq!(env["ASTRA_CLONE_ROOT"], "/workspace");
     let claims = s.state.jwt.verify(&env["ASTRA_TOKEN"]).expect("a session");
     assert_eq!(

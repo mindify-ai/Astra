@@ -74,6 +74,7 @@ import {
   PromptSummary,
   useMissionDraft,
 } from '../shared/missionPrompt'
+import { CloudSandboxBanner, ContinueInCloudButton } from '../shared/runsOn'
 import { sendFromComposer } from '../shared/sideChat'
 import { SimulationPanel } from '../shared/simulation'
 import { ApprovalActions, ApprovalDock, latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
@@ -438,6 +439,7 @@ function MobileMissionDetails({ missionId }: { missionId: string }) {
   return (
     <>
       <DecisionBanner missionId={missionId} mobile flush />
+      <ContinueInCloudButton missionId={missionId} touch />
       {open ? (
         <section className="flex flex-col gap-2">
           <Eyebrow as="h2">Agents may</Eyebrow>
@@ -566,6 +568,7 @@ export function MobileThread({ missionId }: { missionId: string }) {
       }
     >
       <MobileMissionHead missionId={missionId} view="thread" />
+      <CloudSandboxBanner missionId={missionId} mobile />
       {deciding ? <DecisionBanner missionId={missionId} mobile /> : null}
       <ol aria-label="Thread" className="m-0 list-none px-4 py-0">
         {messages.map((m, i) => (

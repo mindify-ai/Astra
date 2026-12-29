@@ -128,3 +128,60 @@ describe('where a mission runs', () => {
     expect((await sandbox.status()).state).toBe('off')
   })
 })
+
+describe('continuing a running mission in the cloud', () => {
+  const activeMissionId = () =>
+    Object.values(new MockClient({ seed: demoSeed, latency: 0 }).getState().missions).find(
+      (m) => m.archivedAt === null && m.status !== 'merged' && m.status !== 'done',
+    )!.id
+
+  it('hides the button when the sync server offers no cloud sandbox', async () => {
+    const missionId = activeMissionId()
+    mount(undefined, {}, demoSeed, `/missions/${missionId}`)
+    await screen.findByRole('list', { name: 'Thread' })
+    expect(screen.queryByRole('button', { name: 'Continue in cloud' })).toBeNull()
+  })
+
+  it('shows the member message instead of moving when the plan has no sandbox', async () => {
+    const missionId = activeMissionId()
+    const sandbox = new MockSandbox({ allowed: false, minLevel: 'pro', nodeId: 'n-sandbox-p-mark' })
+    const { client, user } = mount(sandbox, {}, demoSeed, `/missions/${missionId}`)
+    const btn = await screen.findByRole('button', { name: 'Continue in cloud' })
+    await user.click(btn)
+    expect(await screen.findByText(/Comes with Astra Member Pro and up/)).toBeTruthy()
+    expect(client.getState().missions[missionId]?.nodeId).not.toBe('n-sandbox-p-mark')
+  })
+
+  it('hands the mission to the sandbox, shows the safe-to-close banner, and stops cleanly', async () => {
+    const missionId = activeMissionId()
+    const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark', usedMinutes: 30, dailyMinutes: 180 })
+    const { client, user } = mount(sandbox, {}, demoSeed, `/missions/${missionId}`)
+    const btn = await screen.findByRole('button', { name: 'Continue in cloud' })
+    await user.click(btn)
+
+    const banner = await screen.findByRole('status', {}, { timeout: 8000 })
+    expect(banner.textContent).toMatch(/Running in the cloud/)
+    expect(banner.textContent).toMatch(/Safe to close your laptop/)
+    expect(banner.textContent).toMatch(/2 h 30 min left/)
+    expect(client.getState().missions[missionId]?.nodeId).toBe('n-sandbox-p-mark')
+    expect(screen.queryByRole('button', { name: 'Continue in cloud' })).toBeNull()
+
+    await user.click(within(banner).getByRole('button', { name: 'Stop sandbox' }))
+    expect(await screen.findByText(/Cloud sandbox stopped/)).toBeTruthy()
+    expect((await sandbox.status()).state).toBe('off')
+  }, 15_000)
+
+  it('does not offer Continue in cloud for a merged or archived mission', async () => {
+    const mergedId = activeMissionId()
+    const seed: SeedFile = {
+      ...demoSeed,
+      entities: demoSeed.entities.map((e) =>
+        e.kind === 'mission' && e.id === mergedId ? { ...e, status: 'merged' as const } : e,
+      ),
+    }
+    const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
+    mount(sandbox, {}, seed, `/missions/${mergedId}`)
+    await screen.findByRole('list', { name: 'Thread' })
+    expect(screen.queryByRole('button', { name: 'Continue in cloud' })).toBeNull()
+  })
+})

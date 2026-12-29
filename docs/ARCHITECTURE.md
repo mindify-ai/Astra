@@ -54,11 +54,13 @@ on_ lists them (this machine first), and picking one attaches the agent there: i
 connects the agent with its own keys. A mission runs on the node of its first enabled agent. To add a server, run
 `astrad` there signed in to the workspace's relay (see the README).
 
-**Cloud sandbox.** The mission composer's _Runs on_ offers the person's own runner node or a cloud sandbox. The
-sandbox is an `astrad` the relay starts as one execution of a Cloud Run job (`crates/astra-server/src/sandbox.rs`,
-`crates/astrad/Dockerfile`): an ordinary runner node that signs in as that person, clones the repository, runs
-Astra Agent through the relay, and exits when it has had nothing to do for a while. The relay only starts and
-stops it; it still runs no agent. See "Cloud sandbox" in [PROTOCOL.md](PROTOCOL.md).
+**Cloud sandbox.** The mission composer's _Runs on_ offers the person's own runner node or a cloud sandbox, and
+active missions on a computer can move there with **Continue in cloud** (existing ops only). The sandbox is an
+`astrad` the relay starts as one execution of a Cloud Run job (`crates/astra-server/src/sandbox.rs`,
+`crates/astrad/Dockerfile`): an ordinary runner node that signs in as that person, clones the repository (and
+fetches the mission branch if pushed), runs Astra Agent through the relay, warns before caps hit, and exits when
+it has had nothing to do for a while. The relay only starts and stops it; it still runs no agent. See "Cloud
+sandbox" in [PROTOCOL.md](PROTOCOL.md).
 
 **SSH hosts.** The desktop app can also start a runner node on a machine you reach over SSH, the way an editor's
 remote-SSH extension does (`crates/astra-remote`, the _Remote hosts_ screen). Pick a `Host` from `~/.ssh/config`

@@ -4,16 +4,22 @@
 
 import {
   CLOUD_SANDBOX,
+  canHandoffMission,
   defaultRunner,
   explainSandboxError,
   formatMinutes,
+  type HandoffStep,
+  handoffMissionToSandbox,
+  type Id,
   memberLevel,
   NO_SANDBOX,
   type Sandbox,
+  SandboxError,
   type SandboxStatus,
   sandboxMinutesLeft,
+  sandboxRunMinutesLeft,
 } from '@astra/client'
-import { cx, Data, Spec, SpecStatus } from '@astra/ui'
+import { Button, cx, Data, Spec, SpecStatus } from '@astra/ui'
 import { Link } from '@tanstack/react-router'
 import {
   createContext,
@@ -315,5 +321,144 @@ export function RunsOnBar({
         </p>
       ) : null}
     </fieldset>
+  )
+}
+
+const HANDOFF_LABEL: Record<HandoffStep, string> = {
+  publishing: 'Checking branch…',
+  starting: 'Starting sandbox…',
+  moving: 'Moving mission…',
+}
+
+/**
+ * Moves an existing mission from this computer to the cloud sandbox. Shown only when the sync server offers
+ * the sandbox, and the mission is still active and not already in the sandbox.
+ */
+export function ContinueInCloudButton({ missionId, touch = false }: { missionId: Id; touch?: boolean }) {
+  const s = useAstraState()
+  const client = useClient()
+  const sandbox = useSandbox()
+  const [step, setStep] = useState<HandoffStep | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
+
+  if (!sandbox.status.enabled || !sandbox.host) return null
+  if (!canHandoffMission(s, missionId, sandbox.status.nodeId)) return null
+
+  const allowed = sandbox.status.allowed
+  const level = memberLevel(sandbox.status.minLevel)
+  const host = sandbox.host
+
+  const onClick = async () => {
+    if (!allowed) {
+      setLocked(true)
+      return
+    }
+    if (step) return
+    setError(null)
+    setStep('publishing')
+    try {
+      await handoffMissionToSandbox(client, host, missionId, {
+        onStatus: sandbox.seen,
+        onStep: setStep,
+      })
+      sandbox.refresh()
+    } catch (e) {
+      setError(
+        e instanceof SandboxError ? explainSandboxError(e) : e instanceof Error ? e.message : String(e),
+      )
+    } finally {
+      setStep(null)
+    }
+  }
+
+  return (
+    <span className={cx('flex flex-wrap items-center gap-2', touch && 'w-full')}>
+      <Button
+        variant="outline"
+        size={touch ? 'touch' : 'sm'}
+        className={touch ? 'w-full' : undefined}
+        disabled={step !== null}
+        onClick={() => void onClick()}
+      >
+        {step ? HANDOFF_LABEL[step] : 'Continue in cloud'}
+      </Button>
+      {locked && !allowed ? (
+        <span className="text-[13px] text-ink-muted">
+          Comes with Astra Member{level.level === 'sync' ? '' : ` ${level.name} and up`}.{' '}
+          <Link to="/settings" className="text-ink underline">
+            See plans
+          </Link>
+        </span>
+      ) : null}
+      {error ? (
+        <span role="alert" className="text-[13px] text-danger">
+          {error}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * Shown on a mission running in the cloud sandbox: tells the person when it is safe to close their laptop,
+ * how much time is left before a cap, and provides a Stop button.
+ */
+export function CloudSandboxBanner({ missionId, mobile = false }: { missionId: Id; mobile?: boolean }) {
+  const s = useAstraState()
+  const sandbox = useSandbox()
+  const mission = s.missions[missionId]
+  const { status } = sandbox
+
+  if (!status.enabled || !mission) return null
+  if (mission.nodeId !== status.nodeId) return null
+  if (mission.archivedAt !== null || mission.status === 'merged') return null
+
+  const left = sandboxRunMinutesLeft(status)
+  const nearCap =
+    status.state === 'running' && status.remainingMinutes !== null && status.remainingMinutes <= 10
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cx(
+        'flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface-alt py-3',
+        mobile ? 'px-4' : 'px-8',
+      )}
+    >
+      {status.state === 'running' ? (
+        <>
+          <SpecStatus tone="success">Running in the cloud</SpecStatus>
+          <span className="text-[13px] text-ink">Safe to close your laptop.</span>
+        </>
+      ) : status.state === 'starting' ? (
+        <>
+          <SpecStatus tone="working">Starting cloud sandbox</SpecStatus>
+          <span className="text-[13px] text-ink-muted">Keep this device open until it is running.</span>
+        </>
+      ) : (
+        <>
+          <SpecStatus tone="idle">Cloud sandbox stopped</SpecStatus>
+          <span className="text-[13px] text-ink-muted">Results and diffs remain in this thread.</span>
+        </>
+      )}
+      {status.state !== 'off' ? (
+        <Data className={nearCap ? 'text-danger' : 'text-ink-muted'}>
+          {left > 0 ? `${formatMinutes(left)} left${nearCap ? ' · ending soon' : ''}` : 'No time left today'}
+        </Data>
+      ) : null}
+      <span className="grow" />
+      {status.state !== 'off' ? (
+        <Button variant="outline" size="sm" onClick={sandbox.stop} disabled={sandbox.stopping}>
+          {sandbox.stopping ? 'Stopping…' : 'Stop sandbox'}
+        </Button>
+      ) : null}
+      {sandbox.error ? (
+        <p role="alert" className="m-0 basis-full text-[13px] text-danger">
+          {sandbox.error}
+        </p>
+      ) : null}
+    </div>
   )
 }

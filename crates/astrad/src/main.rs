@@ -88,6 +88,10 @@ struct RunArgs {
     /// which costs money while it runs). Unset: run until stopped.
     #[arg(long, env = "ASTRA_EXIT_WHEN_IDLE_MINS", value_name = "MINUTES")]
     exit_when_idle_mins: Option<u64>,
+    /// Stop gracefully after this many seconds (a cloud sandbox sets this slightly below Cloud Run's hard
+    /// timeout so results and a stop notice are flushed first).
+    #[arg(long, env = "ASTRA_SANDBOX_MAX_SECS", value_name = "SECONDS")]
+    max_runtime_secs: Option<u64>,
     /// A folder this node may clone repositories into (a cloud sandbox, which starts with an empty disk): a
     /// mission on a repository whose path is a folder directly inside it clones the repository's https
     /// address there first. Unset: a repository must already be on this machine.
@@ -294,19 +298,45 @@ async fn run(args: RunArgs) -> anyhow::Result<()> {
         _ => None,
     };
 
-    match args.exit_when_idle_mins.filter(|m| *m > 0) {
-        Some(mins) => {
-            let idle = std::time::Duration::from_secs(mins * 60);
-            tokio::select! {
-                () = shutdown_signal() => {}
-                () = astrad::idle::wait_until_idle(&node, idle, astrad::idle::POLL) => {
-                    tracing::info!(minutes = mins, "idle: nothing is working, stopping");
-                }
+    let idle = args
+        .exit_when_idle_mins
+        .filter(|m| *m > 0)
+        .map(|m| std::time::Duration::from_secs(m * 60));
+    let max_runtime = args
+        .max_runtime_secs
+        .filter(|s| *s > 0)
+        .map(std::time::Duration::from_secs);
+    let stop_reason = if idle.is_some() || max_runtime.is_some() {
+        let cfg = astrad::idle::StopConfig {
+            idle,
+            max_runtime,
+            cap_warn_before: astrad::idle::CAP_WARN_BEFORE,
+            wait_warn_after: astrad::idle::WAIT_WARN_AFTER,
+            poll: astrad::idle::POLL,
+        };
+        tokio::select! {
+            () = shutdown_signal() => Some("stopped by signal".to_string()),
+            reason = astrad::idle::wait_until_stop(&node, cfg, |msg| {
+                tracing::info!(notice = %msg, "sandbox notice");
+                node.announce_on_active_missions(msg);
+            }) => {
+                tracing::info!(reason = reason.as_text(), "stopping sandbox");
+                Some(reason.as_text().to_string())
             }
         }
-        None => shutdown_signal().await,
-    }
+    } else {
+        shutdown_signal().await;
+        None
+    };
     tracing::info!("shutting down");
+    if let Some(reason) = stop_reason {
+        node.flush_all();
+        node.announce_on_active_missions(&format!(
+            "Cloud sandbox stopped: {reason}. Unpushed disk changes are discarded; results and diffs remain in this thread."
+        ));
+        // Give the sync loop a brief moment to push the stop message before exiting.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
     node.shutdown();
     if let Some(d) = _mdns {
         let _ = d.shutdown();

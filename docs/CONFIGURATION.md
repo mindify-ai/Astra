@@ -157,10 +157,11 @@ this.
 | `ASTRA_SANDBOX_IDLE_MINS`        | The sandbox exits after this long with nothing to do. Default 15. Terraform: `sandbox_idle_mins`.                                                              |
 | `ASTRA_SANDBOX_SESSION_MINS`     | The longest one sandbox may run. Default 240. Terraform: `sandbox_session_mins`.                                                                               |
 
-| Setting (`astrad`)                                    | Effect                                                                                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `--exit-when-idle-mins` (`ASTRA_EXIT_WHEN_IDLE_MINS`) | Exit after this many minutes with no mission working, queued or waiting on someone. Unset: run on. |
-| `--clone-root` (`ASTRA_CLONE_ROOT`)                   | Clone a repository whose path is under this folder from its `remoteUrl` when it is not there yet.  |
+| Setting (`astrad`)                                    | Effect                                                                                                                                    |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--exit-when-idle-mins` (`ASTRA_EXIT_WHEN_IDLE_MINS`) | Exit after this many minutes with no mission working, queued or waiting on someone. Posts a reminder while waiting. Unset: run on.        |
+| `--max-runtime-secs` (`ASTRA_SANDBOX_MAX_SECS`)       | Stop gracefully after this many seconds (set by the relay 60 s below Cloud Run's timeout), flushing streams and posting a stop notice.    |
+| `--clone-root` (`ASTRA_CLONE_ROOT`)                   | Clone a repository whose path is under this folder from its `remoteUrl` when it is not there yet, and fetch the mission branch if pushed. |
 
 ## Computer use
 

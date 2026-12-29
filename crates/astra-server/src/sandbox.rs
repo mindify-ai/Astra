@@ -43,6 +43,12 @@ pub const STARTS_PER_MIN: u32 = 6;
 const TOKEN_SLACK_SECS: i64 = 5 * 60;
 /// The shortest run worth starting.
 const MIN_RUN_SECS: u64 = 5 * 60;
+/// Seconds before Cloud Run's hard kill that `astrad` stops itself to flush results and post a stop notice.
+const GRACE_SECS: u64 = 60;
+/// Remaining time at which the relay posts a warning message to active sandbox missions.
+const WARN_BEFORE_CAP: Duration = Duration::from_secs(10 * 60);
+/// Op-log page size when finding active sandbox missions to warn.
+const LOG_PAGE: usize = 500;
 /// Where the sandbox clones repositories (`astrad --clone-root`); `sandboxRepository` in `@astra/client`
 /// puts a repository's path directly inside it.
 pub const CLONE_ROOT: &str = "/workspace";
@@ -176,8 +182,21 @@ struct Instance {
     workspace: String,
     started: Instant,
     started_at: String,
+    /// When this run's cap expires (UTC RFC 3339).
+    ends_at: String,
+    /// Seconds allowed for this run (min of session cap and remaining daily allowance).
+    timeout_secs: u64,
     /// It has connected at least once.
     seen: bool,
+    /// The near-cap warning has already been emitted to active missions.
+    warned: bool,
+}
+
+/// Active sandbox that crossed the near-cap warning threshold.
+struct WarnTarget {
+    workspace: String,
+    node_id: String,
+    remaining_mins: u64,
 }
 
 #[derive(Default)]
@@ -359,19 +378,42 @@ impl Sandboxes {
     }
 
     /// Where `person`'s sandbox stands, settling one that has gone away. `online` says whether a node is
-    /// connected to a workspace now.
-    fn settle(&self, person: &str, online: impl Fn(&str, &str) -> bool) -> (&'static str, Value) {
+    /// connected to a workspace now. Returns a `WarnTarget` once when a running sandbox enters the warning window.
+    fn settle(
+        &self,
+        person: &str,
+        online: impl Fn(&str, &str) -> bool,
+    ) -> (&'static str, Value, Option<WarnTarget>) {
         let mut reg = self.lock();
         let Some(inst) = reg.running.get_mut(person) else {
-            return ("off", Value::Null);
+            return ("off", Value::Null, None);
         };
-        let detail = json!({"workspaceId": inst.workspace, "startedAt": inst.started_at});
+        let left_secs = inst
+            .timeout_secs
+            .saturating_sub(inst.started.elapsed().as_secs());
+        let remaining_mins = left_secs.div_ceil(60);
+        let detail = json!({
+            "workspaceId": inst.workspace,
+            "startedAt": inst.started_at,
+            "endsAt": inst.ends_at,
+            "remainingMinutes": remaining_mins,
+        });
         if online(&inst.workspace, &inst.node_id) {
             inst.seen = true;
-            return ("running", detail);
+            let warn = if !inst.warned && left_secs <= WARN_BEFORE_CAP.as_secs() {
+                inst.warned = true;
+                Some(WarnTarget {
+                    workspace: inst.workspace.clone(),
+                    node_id: inst.node_id.clone(),
+                    remaining_mins: remaining_mins.max(1),
+                })
+            } else {
+                None
+            };
+            return ("running", detail, warn);
         }
         if !inst.seen && inst.started.elapsed() < START_TIMEOUT {
-            return ("starting", detail);
+            return ("starting", detail, None);
         }
         // It stopped by itself (idle, or its time was up), or it never came up.
         let seen = inst.seen;
@@ -379,7 +421,7 @@ impl Sandboxes {
         if !seen {
             reg.failed.insert(person.to_string(), "startFailed");
         }
-        ("off", Value::Null)
+        ("off", Value::Null, None)
     }
 }
 
@@ -438,11 +480,100 @@ fn status_json(
         "nodeId": node_id(person),
         "workspaceId": detail["workspaceId"],
         "startedAt": detail["startedAt"],
+        "endsAt": detail["endsAt"],
+        "remainingMinutes": detail["remainingMinutes"],
         "idleMinutes": cfg.idle_mins,
+        "sessionMinutes": cfg.session_mins,
         "dailyMinutes": allowed.unwrap_or(0),
         "usedMinutes": used.div_ceil(60),
         "error": if name == "off" { failed } else { None },
     })
+}
+
+/// Posts a near-cap warning message to every active mission owned by `target.node_id` so it shows up on
+/// phone and web clients even if the sandbox process is busy or unresponsive.
+async fn warn_near_cap(state: AppState, target: WarnTarget) {
+    let mut cursor = 0u64;
+    let mut reducer = astra_protocol::Reducer::default();
+    loop {
+        let page = match state
+            .hub
+            .log()
+            .since(&target.workspace, cursor, LOG_PAGE)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read log for sandbox cap warning");
+                return;
+            }
+        };
+        let n = page.len();
+        for (seq, op) in page {
+            cursor = seq;
+            reducer.apply(&op);
+        }
+        if n < LOG_PAGE {
+            break;
+        }
+    }
+    let body = format!(
+        "Cloud sandbox stops in about {} min (time limit). Finish up or stop it to save minutes.",
+        target.remaining_mins
+    );
+    let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let ops: Vec<astra_protocol::Op> = {
+        let mut clock = state.clock.lock().unwrap_or_else(|e| e.into_inner());
+        reducer
+            .state
+            .missions
+            .values()
+            .filter(|m| {
+                m.archived_at.is_none()
+                    && m.node_id.as_deref() == Some(target.node_id.as_str())
+                    && !matches!(
+                        m.status,
+                        astra_protocol::MissionStatus::Merged | astra_protocol::MissionStatus::Done
+                    )
+            })
+            .map(|m| {
+                let author = reducer
+                    .state
+                    .mission_agents
+                    .values()
+                    .find(|ma| ma.mission_id == m.id && ma.enabled)
+                    .map(|ma| astra_protocol::Author::Agent {
+                        mission_agent_id: ma.id.clone(),
+                    })
+                    .unwrap_or_else(|| astra_protocol::Author::Person {
+                        person_id: target.node_id.clone(),
+                    });
+                astra_protocol::Op::new(
+                    clock.tick(),
+                    &target.node_id,
+                    astra_protocol::OpBody::put(astra_protocol::Message {
+                        id: format!("msg-{}", astra_protocol::new_op_id().to_lowercase()),
+                        mission_id: m.id.clone(),
+                        author,
+                        steering: None,
+                        to: None,
+                        body: body.clone(),
+                        plan: vec![],
+                        log: vec![],
+                        approval_id: None,
+                        at: now.clone(),
+                        side: None,
+                    }),
+                )
+            })
+            .collect()
+    };
+    if ops.is_empty() {
+        return;
+    }
+    if let Err(e) = state.hub.append_server_ops(&target.workspace, &ops).await {
+        tracing::warn!(error = %e, "could not append sandbox cap warning");
+    }
 }
 
 fn online(state: &AppState) -> impl Fn(&str, &str) -> bool + '_ {
@@ -464,8 +595,12 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Respon
             return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
         }
     };
-    let sandbox = state.sandboxes.settle(&claims.sub, online(&state));
-    Json(status_json(&state, &claims.sub, allowed, sandbox)).into_response()
+    let (name, detail, warn) = state.sandboxes.settle(&claims.sub, online(&state));
+    if let Some(target) = warn {
+        let s = state.clone();
+        tokio::spawn(async move { warn_near_cap(s, target).await });
+    }
+    Json(status_json(&state, &claims.sub, allowed, (name, detail))).into_response()
 }
 
 #[derive(Debug, Deserialize)]
@@ -514,16 +649,23 @@ pub async fn start(
         }
     }
     // The one already going answers, when it is in this workspace; one elsewhere must be stopped first.
-    let current = state.sandboxes.settle(&person, online(&state));
-    if current.0 != "off" {
-        if current.1["workspaceId"] != json!(req.workspace_id) {
+    let (name, detail, _) = state.sandboxes.settle(&person, online(&state));
+    if name != "off" {
+        if detail["workspaceId"] != json!(req.workspace_id) {
             return error(StatusCode::CONFLICT, "elsewhere");
         }
-        return Json(status_json(&state, &person, Some(allowed), current)).into_response();
+        return Json(status_json(&state, &person, Some(allowed), (name, detail))).into_response();
     }
     // A relay that restarted has forgotten a sandbox that is still up: take it back instead of starting another.
     let node = node_id(&person);
+    let now = Utc::now();
+    let started_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     if online(&state)(&req.workspace_id, &node) {
+        let used = Sandboxes::used_secs(&state.sandboxes.lock(), &person);
+        let left = (u64::from(allowed) * 60).saturating_sub(used);
+        let timeout_secs = left.min(u64::from(cfg.session_mins.max(5)) * 60);
+        let ends_at = (now + chrono::Duration::seconds(i64::try_from(timeout_secs).unwrap_or(0)))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         state.sandboxes.lock().running.insert(
             person.clone(),
             Instance {
@@ -531,12 +673,15 @@ pub async fn start(
                 node_id: node,
                 workspace: req.workspace_id.clone(),
                 started: Instant::now(),
-                started_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                started_at,
+                ends_at,
+                timeout_secs,
                 seen: true,
+                warned: false,
             },
         );
-        let current = state.sandboxes.settle(&person, online(&state));
-        return Json(status_json(&state, &person, Some(allowed), current)).into_response();
+        let (name, detail, _) = state.sandboxes.settle(&person, online(&state));
+        return Json(status_json(&state, &person, Some(allowed), (name, detail))).into_response();
     }
     if !state.sandboxes.limiter.check(&person) {
         return error(StatusCode::TOO_MANY_REQUESTS, "rateLimited");
@@ -547,6 +692,8 @@ pub async fn start(
         return error(StatusCode::TOO_MANY_REQUESTS, "dailyLimit");
     }
     let timeout = left.min(u64::from(cfg.session_mins.max(5)) * 60);
+    let ends_at = (now + chrono::Duration::seconds(i64::try_from(timeout).unwrap_or(0)))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let token = match state.jwt.issue_for(
         &person,
         &req.workspace_id,
@@ -563,8 +710,9 @@ pub async fn start(
         let mut reg = state.sandboxes.lock();
         if reg.running.contains_key(&person) {
             drop(reg);
-            let current = state.sandboxes.settle(&person, online(&state));
-            return Json(status_json(&state, &person, Some(allowed), current)).into_response();
+            let (name, detail, _) = state.sandboxes.settle(&person, online(&state));
+            return Json(status_json(&state, &person, Some(allowed), (name, detail)))
+                .into_response();
         }
         reg.failed.remove(&person);
         reg.running.insert(
@@ -574,8 +722,11 @@ pub async fn start(
                 node_id: node.clone(),
                 workspace: req.workspace_id.clone(),
                 started: Instant::now(),
-                started_at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                started_at,
+                ends_at,
+                timeout_secs: timeout,
                 seen: false,
+                warned: false,
             },
         );
     }
@@ -589,6 +740,10 @@ pub async fn start(
         (
             "ASTRA_EXIT_WHEN_IDLE_MINS",
             cfg.idle_mins.max(1).to_string(),
+        ),
+        (
+            "ASTRA_SANDBOX_MAX_SECS",
+            timeout.saturating_sub(GRACE_SECS).max(60).to_string(),
         ),
         ("ASTRA_CLONE_ROOT", CLONE_ROOT.to_string()),
     ];
@@ -607,8 +762,8 @@ pub async fn start(
             return error(StatusCode::BAD_GATEWAY, "unavailable");
         }
     }
-    let current = state.sandboxes.settle(&person, online(&state));
-    Json(status_json(&state, &person, Some(allowed), current)).into_response()
+    let (name, detail, _) = state.sandboxes.settle(&person, online(&state));
+    Json(status_json(&state, &person, Some(allowed), (name, detail))).into_response()
 }
 
 /// `POST /v1/sandbox/stop`: stops the person's sandbox. Its disk goes with it.
@@ -735,27 +890,39 @@ mod tests {
     #[test]
     fn a_sandbox_that_never_connects_is_starting_then_failed() {
         let s = Sandboxes::new().expect("sandboxes");
-        let inst = |started: Instant| Instance {
+        let inst = |started: Instant, timeout_secs: u64| Instance {
             execution: "e".into(),
             node_id: "n-sandbox-p".into(),
             workspace: "ws".into(),
             started,
             started_at: "2026-01-01T00:00:00Z".into(),
+            ends_at: "2026-01-01T04:00:00Z".into(),
+            timeout_secs,
             seen: false,
+            warned: false,
         };
         assert_eq!(s.settle("p", |_, _| false).0, "off");
-        s.lock().running.insert("p".into(), inst(Instant::now()));
+        s.lock()
+            .running
+            .insert("p".into(), inst(Instant::now(), 600));
         assert_eq!(s.settle("p", |_, _| false).0, "starting");
-        assert_eq!(
-            s.settle("p", |w, n| w == "ws" && n == "n-sandbox-p").0,
-            "running"
+        let (st, detail, warn) = s.settle("p", |w, n| w == "ws" && n == "n-sandbox-p");
+        assert_eq!(st, "running");
+        assert_eq!(detail["endsAt"], "2026-01-01T04:00:00Z");
+        assert!(detail["remainingMinutes"].as_u64().is_some_and(|m| m <= 10));
+        // Warning fires once inside the warning window.
+        assert!(warn.is_some());
+        assert!(
+            s.settle("p", |w, n| w == "ws" && n == "n-sandbox-p")
+                .2
+                .is_none()
         );
         // Once it has been seen, going offline means it stopped: its time is counted.
         assert_eq!(s.settle("p", |_, _| false).0, "off");
         assert!(!s.lock().failed.contains_key("p"));
         assert!(s.lock().used.contains_key("p"));
         if let Some(long_ago) = Instant::now().checked_sub(START_TIMEOUT + Duration::from_secs(1)) {
-            s.lock().running.insert("q".into(), inst(long_ago));
+            s.lock().running.insert("q".into(), inst(long_ago, 3600));
             assert_eq!(s.settle("q", |_, _| false).0, "off");
             assert_eq!(s.lock().failed.get("q").copied(), Some("startFailed"));
             assert!(Sandboxes::used_secs(&s.lock(), "q") >= START_TIMEOUT.as_secs());

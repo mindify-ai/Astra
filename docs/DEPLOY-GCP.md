@@ -224,7 +224,9 @@ at Cloud Run's list prices when this was written; check the current ones for you
 or `max`) says which plans get it; the default is every paid level.
 
 A first version: the sandbox clones public `https://` repositories only, its disk goes when it stops, and usage
-counters start again when the relay restarts.
+counters start again when the relay restarts. The relay sets `ASTRA_SANDBOX_MAX_SECS` 60 seconds below the job
+execution's timeout so `astrad` warns active missions, flushes streams and posts a stop notice before Cloud Run
+ends the execution.
 
 ## Optional: topology decisions (the decision model)
 

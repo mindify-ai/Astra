@@ -603,6 +603,24 @@ impl Node {
         vec![]
     }
 
+    /// Flush active agent streams to the op log (used before a sandbox stops).
+    pub fn flush_all(&self) {
+        #[cfg(feature = "runtime")]
+        if let Some(o) = lock(&self.inner.orchestrator).as_ref() {
+            o.flush_all();
+        }
+    }
+
+    /// Post a notice on every active mission owned by this node (for example, a sandbox warning or stop reason).
+    pub fn announce_on_active_missions(&self, body: &str) {
+        #[cfg(feature = "runtime")]
+        if let Some(o) = lock(&self.inner.orchestrator).as_ref() {
+            o.announce_on_active_missions(body);
+        }
+        #[cfg(not(feature = "runtime"))]
+        let _ = body;
+    }
+
     /// Stop syncing and cancel running agents.
     pub fn shutdown(&self) {
         self.inner.sync_gen.fetch_add(1, Ordering::SeqCst);

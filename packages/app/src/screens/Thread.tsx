@@ -23,6 +23,7 @@ import { DecisionBanner, decidedBy, SpecList } from '../shared/decision'
 import { useFollowEnd } from '../shared/followEnd'
 import { agentMentions, commandsFor, missionHarnesses } from '../shared/harness'
 import { ArchivedBanner } from '../shared/missionActions'
+import { CloudSandboxBanner, ContinueInCloudButton } from '../shared/runsOn'
 import { SideChat, sendFromComposer } from '../shared/sideChat'
 import { ApprovalDock, latestPerAgent, MessageItem, messagesOf } from '../shared/thread'
 import { TopologyGlyph } from '../shared/topology'
@@ -121,6 +122,7 @@ export function Thread({ missionId }: { missionId: string }) {
           view="thread"
           tools={
             <div className="flex shrink-0 items-center gap-5">
+              <ContinueInCloudButton missionId={missionId} />
               <button
                 type="button"
                 aria-pressed={showOutput}
@@ -147,6 +149,7 @@ export function Thread({ missionId }: { missionId: string }) {
       <div className="flex min-h-0 grow">
         <main className="flex min-w-0 grow flex-col">
           <ArchivedBanner missionId={missionId} />
+          <CloudSandboxBanner missionId={missionId} />
           {deciding ? <DecisionBanner missionId={missionId} /> : null}
           <div className="min-h-0 grow overflow-y-auto px-8">
             <ol aria-label="Thread" className="mx-auto my-0 w-full max-w-[760px] list-none px-0 py-2">

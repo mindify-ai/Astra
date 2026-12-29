@@ -3,10 +3,10 @@
 // minutes; this only asks. The sandbox syncs like any runner node, so its missions, approvals and results are
 // ordinary ops.
 
-import { addRepository, connectAgent } from './actions'
+import { addRepository, agentCommand, connectAgent } from './actions'
 import { shortHash } from './ssh'
 import type { AstraClient } from './store'
-import type { AgentConnection, Id, PlanLevel, Repository } from './types'
+import type { AgentConnection, Id, OpBody, PlanLevel, Repository, State } from './types'
 
 /** The cloud sandbox, as shown in the apps. The sync server's settings decide the real minutes (`GET /v1/sandbox`). */
 export const CLOUD_SANDBOX = {
@@ -35,8 +35,14 @@ export interface SandboxStatus {
   /** The workspace it runs in; null while off. */
   workspaceId: Id | null
   startedAt: string | null
+  /** When the current run hits its cap (UTC ISO-8601); null while off. */
+  endsAt: string | null
+  /** Minutes left in the current run (session or daily cap, whichever is nearer); null while off. */
+  remainingMinutes: number | null
   /** It stops itself after this long with nothing working. */
   idleMinutes: number
+  /** Longest single sandbox run allowed by the relay. */
+  sessionMinutes: number
   /** Minutes a day (UTC) the plan gives, and how many are used. */
   dailyMinutes: number
   usedMinutes: number
@@ -52,7 +58,10 @@ export const NO_SANDBOX: SandboxStatus = {
   nodeId: '',
   workspaceId: null,
   startedAt: null,
+  endsAt: null,
+  remainingMinutes: null,
   idleMinutes: 0,
+  sessionMinutes: 0,
   dailyMinutes: 0,
   usedMinutes: 0,
   error: null,
@@ -73,7 +82,13 @@ export function parseSandboxStatus(json: unknown): SandboxStatus {
     nodeId: o.nodeId,
     workspaceId: typeof o.workspaceId === 'string' ? o.workspaceId : null,
     startedAt: typeof o.startedAt === 'string' ? o.startedAt : null,
+    endsAt: typeof o.endsAt === 'string' ? o.endsAt : null,
+    remainingMinutes:
+      typeof o.remainingMinutes === 'number' && Number.isFinite(o.remainingMinutes)
+        ? Math.max(0, Math.trunc(o.remainingMinutes))
+        : null,
     idleMinutes: whole(o.idleMinutes),
+    sessionMinutes: whole(o.sessionMinutes),
     dailyMinutes: whole(o.dailyMinutes),
     usedMinutes: whole(o.usedMinutes),
     error: o.error === 'startFailed' ? 'startFailed' : null,
@@ -83,6 +98,11 @@ export function parseSandboxStatus(json: unknown): SandboxStatus {
 /** Minutes left today; never below zero. */
 export const sandboxMinutesLeft = (s: Pick<SandboxStatus, 'dailyMinutes' | 'usedMinutes'>): number =>
   Math.max(0, s.dailyMinutes - s.usedMinutes)
+
+/** Minutes left in the current run when running, else minutes left today. */
+export const sandboxRunMinutesLeft = (
+  s: Pick<SandboxStatus, 'remainingMinutes' | 'dailyMinutes' | 'usedMinutes'>,
+): number => (s.remainingMinutes !== null ? s.remainingMinutes : sandboxMinutesLeft(s))
 
 /** "45 min", "1 h", "2 h 30 min". */
 export function formatMinutes(minutes: number): string {
@@ -237,6 +257,7 @@ export interface MockSandboxOptions {
   /** The plan includes it (default true). */
   allowed?: boolean
   minLevel?: PlanLevel
+  sessionMinutes?: number
   dailyMinutes?: number
   usedMinutes?: number
   /** Status reads it stays `starting` for before it is `running` (default 1). */
@@ -251,6 +272,7 @@ export class MockSandbox implements Sandbox {
   private state: SandboxState = 'off'
   private workspaceId: Id | null = null
   private startedAt: string | null = null
+  private endsAt: string | null = null
   private reads = 0
   /** Set to make the next start fail with this code. */
   failNext: SandboxErrorCode | null = null
@@ -258,6 +280,11 @@ export class MockSandbox implements Sandbox {
   constructor(private readonly options: MockSandboxOptions = {}) {}
 
   private now(): SandboxStatus {
+    const dailyMinutes = this.options.dailyMinutes ?? 180
+    const usedMinutes = this.options.usedMinutes ?? 0
+    const sessionMinutes = this.options.sessionMinutes ?? 240
+    const remainingMinutes =
+      this.state === 'off' ? null : Math.min(sessionMinutes, Math.max(0, dailyMinutes - usedMinutes))
     return {
       enabled: true,
       allowed: this.options.allowed ?? true,
@@ -266,9 +293,12 @@ export class MockSandbox implements Sandbox {
       nodeId: this.options.nodeId ?? 'n-sandbox-demo',
       workspaceId: this.workspaceId,
       startedAt: this.startedAt,
+      endsAt: this.endsAt,
+      remainingMinutes,
       idleMinutes: 15,
-      dailyMinutes: this.options.dailyMinutes ?? 180,
-      usedMinutes: this.options.usedMinutes ?? 0,
+      sessionMinutes,
+      dailyMinutes,
+      usedMinutes,
       error: null,
     }
   }
@@ -295,7 +325,10 @@ export class MockSandbox implements Sandbox {
       this.state = 'starting'
       this.reads = 0
       this.workspaceId = workspaceId
-      this.startedAt = new Date().toISOString()
+      const start = Date.now()
+      this.startedAt = new Date(start).toISOString()
+      const capMins = Math.min(s.sessionMinutes, sandboxMinutesLeft(s))
+      this.endsAt = new Date(start + capMins * 60_000).toISOString()
     }
     return this.now()
   }
@@ -304,6 +337,7 @@ export class MockSandbox implements Sandbox {
     this.state = 'off'
     this.workspaceId = null
     this.startedAt = null
+    this.endsAt = null
     return this.now()
   }
 }
@@ -422,4 +456,192 @@ export async function prepareSandboxMission(
     }
   }
   return { repoId: there.id, nodeId: status.nodeId, agentId: base.id }
+}
+
+/** Progress step during a handoff from a local computer to the cloud sandbox. */
+export type HandoffStep = 'publishing' | 'starting' | 'moving'
+
+export interface HandoffResult extends SandboxPlace {
+  /** True when the mission was already running on the sandbox node and nothing changed. */
+  alreadyInSandbox: boolean
+}
+
+export interface HandoffOptions {
+  timeoutMs?: number
+  pollMs?: number
+  onStatus?: (s: SandboxStatus) => void
+  onStep?: (step: HandoffStep) => void
+  /** Pushes the mission branch before starting the sandbox or moving the mission. */
+  publishBranch?: (repo: Repository, branch: string) => Promise<void>
+  /** Verifies that `branch` already exists on `remoteUrl` before moving the mission. */
+  remoteBranchExists?: (remoteUrl: string, branch: string) => Promise<boolean>
+  /** Skip the remote branch check when the caller has already verified it. */
+  branchPublished?: boolean
+}
+
+/** True when a mission is eligible to move to the cloud sandbox. */
+export function canHandoffMission(
+  state: Pick<State, 'missions'>,
+  missionId: Id,
+  sandboxNodeId: Id | null | undefined,
+): boolean {
+  const m = state.missions[missionId]
+  if (!m) return false
+  if (m.archivedAt !== null) return false
+  if (m.status === 'merged' || m.status === 'done') return false
+  if (sandboxNodeId && m.nodeId === sandboxNodeId) return false
+  return true
+}
+
+/**
+ * Hands an existing mission running on a computer over to the cloud sandbox using existing ops only:
+ * 1. Checks sandbox availability/membership (idempotent if the mission is already on the sandbox node).
+ * 2. Validates the repository has a cloneable `https://` remote URL.
+ * 3. Runs `publishBranch` / `remoteBranchExists` before touching the sandbox or mission.
+ * 4. Starts the sandbox, adds its repository clone, and connects its Astra Agent (`prepareSandboxMission`).
+ * 5. Pauses active local mission agents (best-effort), patches `mission.nodeId`, `mission.repoId`, and each
+ *    `missionAgent.agentId` to the sandbox agent, and sends `startMission` to the sandbox node.
+ * 6. Rolls back the mission and seat patches (and resumes paused local agents) if `startMission` fails.
+ */
+export async function handoffMissionToSandbox(
+  client: AstraClient,
+  sandbox: Sandbox,
+  missionId: Id,
+  options: HandoffOptions = {},
+): Promise<HandoffResult> {
+  const initialState = client.getState()
+  const mission = initialState.missions[missionId]
+  if (!mission) throw new Error('This mission could not be found.')
+  if (mission.archivedAt !== null) throw new Error('Unarchive this mission before continuing in the cloud.')
+  if (mission.status === 'merged' || mission.status === 'done') {
+    throw new Error('This mission is already finished and cannot move to the cloud.')
+  }
+
+  const current = await sandbox.status()
+  if (!current.enabled) throw new SandboxError('notConfigured')
+  if (!current.allowed) throw new SandboxError('proRequired')
+  options.onStatus?.(current)
+
+  // Idempotent: a mission already assigned to this sandbox node needs no changes.
+  if (mission.nodeId === current.nodeId) {
+    return {
+      repoId: mission.repoId,
+      nodeId: current.nodeId,
+      agentId: sandboxAgent(current.nodeId).id,
+      alreadyInSandbox: true,
+    }
+  }
+
+  const repo = initialState.repositories[mission.repoId]
+  if (!repo) throw new Error('This mission’s repository could not be found.')
+  if (!sandboxCloneable(repo.remoteUrl)) {
+    throw new Error(
+      `The cloud sandbox clones public repositories from an https:// address, and ${repo.name} has none. Push this repository to a public https:// remote first, or keep running on your computer.`,
+    )
+  }
+
+  // Only step that needs the laptop online: publish or verify the mission branch before moving.
+  options.onStep?.('publishing')
+  if (options.publishBranch) {
+    await options.publishBranch(repo, mission.branch)
+  } else if (!options.branchPublished && options.remoteBranchExists) {
+    const exists = await options.remoteBranchExists(repo.remoteUrl, mission.branch)
+    if (!exists) {
+      throw new Error(
+        `Branch "${mission.branch}" is not on ${repo.remoteUrl}. Push the branch first, then continue in the cloud.`,
+      )
+    }
+  }
+
+  // Start the sandbox and prepare its clone & agent before mutating the mission.
+  options.onStep?.('starting')
+  const place = await prepareSandboxMission(client, sandbox, repo, {
+    timeoutMs: options.timeoutMs,
+    pollMs: options.pollMs,
+    onStatus: options.onStatus,
+  })
+
+  options.onStep?.('moving')
+  const stateBeforeMove = client.getState()
+  const seats = Object.values(stateBeforeMove.missionAgents).filter((ma) => ma.missionId === missionId)
+  const previousNodeId = stateBeforeMove.missions[missionId]?.nodeId ?? mission.nodeId
+  const previousRepoId = stateBeforeMove.missions[missionId]?.repoId ?? mission.repoId
+  const previousSeats = seats.map((ma) => ({ id: ma.id, agentId: ma.agentId, status: ma.status }))
+
+  // Pause active seats on the old node so there are never two running owners (best-effort in case
+  // the laptop is already asleep).
+  const pausedIds: Id[] = []
+  for (const seat of previousSeats) {
+    if (seat.status === 'working' || seat.status === 'queued') {
+      try {
+        await agentCommand(client, seat.id, 'pause')
+        pausedIds.push(seat.id)
+      } catch {
+        // The old node may already be unreachable; proceed with the handoff.
+      }
+    }
+  }
+
+  const moveOps: OpBody[] = [
+    {
+      type: 'patch',
+      entityKind: 'mission',
+      id: missionId,
+      fields: { nodeId: place.nodeId, repoId: place.repoId },
+    },
+    ...previousSeats.map(
+      (seat): OpBody => ({
+        type: 'patch',
+        entityKind: 'missionAgent',
+        id: seat.id,
+        fields: { agentId: place.agentId },
+      }),
+    ),
+    {
+      type: 'command',
+      node: place.nodeId,
+      command: { type: 'startMission', missionId },
+    },
+  ]
+
+  const rollback = async () => {
+    const revertOps: OpBody[] = [
+      {
+        type: 'patch',
+        entityKind: 'mission',
+        id: missionId,
+        fields: { nodeId: previousNodeId ?? null, repoId: previousRepoId },
+      },
+      ...previousSeats.map(
+        (seat): OpBody => ({
+          type: 'patch',
+          entityKind: 'missionAgent',
+          id: seat.id,
+          fields: { agentId: seat.agentId },
+        }),
+      ),
+    ]
+    await client.submit(revertOps).catch(() => {})
+    for (const id of pausedIds) {
+      await agentCommand(client, id, 'resume').catch(() => {})
+    }
+  }
+
+  let submitted: Awaited<ReturnType<AstraClient['submit']>>
+  try {
+    submitted = await client.submit(moveOps)
+  } catch (err) {
+    await rollback()
+    throw err
+  }
+  const cmdOp = submitted.find((op) => op.body.type === 'command')
+  const outcome = cmdOp ? await client.commandResult(cmdOp.id, options.timeoutMs) : null
+  if (!outcome?.ok) {
+    await rollback()
+    throw new Error(
+      outcome?.error ?? 'The cloud sandbox did not start the mission in time. It stayed on your computer.',
+    )
+  }
+
+  return { ...place, alreadyInSandbox: false }
 }

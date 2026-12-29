@@ -27,6 +27,7 @@ import { needsYouOf } from '../needsYou'
 import { agentStatus, missionAgentName, missionAgents, missionNo } from '../select'
 import { Composer } from '../shared/composer'
 import { useFollowEnd } from '../shared/followEnd'
+import { CloudSandboxBanner, ContinueInCloudButton } from '../shared/runsOn'
 import { ApprovalDock } from '../shared/thread'
 import { AppHeader, Page } from '../shell/AppHeader'
 import { missionLine } from '../shell/Sidebar'
@@ -129,6 +130,7 @@ function MissionFocus({
   ))
   const ways = (
     <>
+      <ContinueInCloudButton missionId={missionId} touch={mobile} />
       {pick ? (
         <Link to="/missions/$missionId/review" params={{ missionId }} className={link}>
           Compare results
@@ -143,6 +145,7 @@ function MissionFocus({
     return (
       <>
         {status}
+        <CloudSandboxBanner missionId={missionId} mobile />
         {agents.length > 0 ? <div className="flex flex-col gap-2">{agents}</div> : null}
         <ApprovalDock missionId={missionId} variant={mobileVariant} />
         {issue}
@@ -174,6 +177,7 @@ function MissionFocus({
           <CloseIcon size={14} />
         </button>
       </div>
+      <CloudSandboxBanner missionId={missionId} />
       {issue}
       <ApprovalDock missionId={missionId} className="border-x-0 border-b-0 px-6 py-3" />
     </section>

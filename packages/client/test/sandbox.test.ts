@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  canHandoffMission,
   demoSeed,
   explainSandboxError,
   formatMinutes,
+  handoffMissionToSandbox,
   MockClient,
   MockSandbox,
   NO_SANDBOX,
@@ -15,6 +17,7 @@ import {
   sandboxCloneable,
   sandboxMinutesLeft,
   sandboxRepository,
+  sandboxRunMinutesLeft,
   startSandbox,
   tauriSandbox,
 } from '../src'
@@ -33,7 +36,10 @@ const running = {
   nodeId: 'n-sandbox-p-mark',
   workspaceId: 'ws-1',
   startedAt: '2026-12-26T10:00:00Z',
+  endsAt: '2026-12-26T14:00:00Z',
+  remainingMinutes: 138,
   idleMinutes: 15,
+  sessionMinutes: 240,
   dailyMinutes: 180,
   usedMinutes: 42,
   error: null,
@@ -62,11 +68,33 @@ describe('the sandbox status', () => {
   it('counts the minutes left and says them plainly', () => {
     expect(sandboxMinutesLeft(parseSandboxStatus(running))).toBe(138)
     expect(sandboxMinutesLeft({ dailyMinutes: 10, usedMinutes: 30 })).toBe(0)
+    expect(sandboxRunMinutesLeft({ remainingMinutes: 9, dailyMinutes: 180, usedMinutes: 10 })).toBe(9)
+    expect(sandboxRunMinutesLeft({ remainingMinutes: null, dailyMinutes: 180, usedMinutes: 10 })).toBe(170)
     expect([formatMinutes(45), formatMinutes(60), formatMinutes(150)]).toEqual([
       '45 min',
       '1 h',
       '2 h 30 min',
     ])
+  })
+
+  it('defaults new fields safely when talking to an older relay', () => {
+    const legacy = {
+      enabled: true,
+      allowed: true,
+      minLevel: 'sync',
+      state: 'running',
+      nodeId: 'n-sandbox-p-mark',
+      workspaceId: 'ws-1',
+      startedAt: '2026-12-26T10:00:00Z',
+      idleMinutes: 15,
+      dailyMinutes: 180,
+      usedMinutes: 42,
+      error: null,
+    }
+    const parsed = parseSandboxStatus(legacy)
+    expect(parsed.endsAt).toBeNull()
+    expect(parsed.remainingMinutes).toBeNull()
+    expect(parsed.sessionMinutes).toBe(0)
   })
 })
 
@@ -180,5 +208,117 @@ describe('getting the sandbox ready for a mission', () => {
       /has none/,
     )
     expect((await sandbox.status()).state).toBe('off')
+  })
+})
+
+describe('handing off a mission to the cloud sandbox', () => {
+  const activeMissionId = () =>
+    Object.values(new MockClient({ seed: demoSeed, latency: 0 }).getState().missions).find(
+      (m) => m.archivedAt === null && m.status !== 'merged' && m.status !== 'done',
+    )!.id
+
+  it('moves the mission, seats, and repo to the sandbox and is idempotent', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const missionId = activeMissionId()
+    const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
+    const steps: string[] = []
+
+    const first = await handoffMissionToSandbox(client, sandbox, missionId, {
+      pollMs: 1,
+      onStep: (step) => steps.push(step),
+      remoteBranchExists: async () => true,
+    })
+    expect(first.alreadyInSandbox).toBe(false)
+    expect(first.nodeId).toBe('n-sandbox-p-mark')
+    expect(steps).toEqual(['publishing', 'starting', 'moving'])
+    const after = client.getState()
+    expect(after.missions[missionId]?.nodeId).toBe('n-sandbox-p-mark')
+    expect(after.repositories[after.missions[missionId]!.repoId]?.path?.startsWith('/workspace/')).toBe(true)
+    const seats = Object.values(after.missionAgents).filter((ma) => ma.missionId === missionId)
+    expect(seats.length).toBeGreaterThan(0)
+    expect(new Set(seats.map((ma) => ma.agentId))).toEqual(new Set([sandboxAgent('n-sandbox-p-mark').id]))
+    expect(canHandoffMission(after, missionId, 'n-sandbox-p-mark')).toBe(false)
+
+    // Second call changes nothing and reports alreadyInSandbox.
+    const second = await handoffMissionToSandbox(client, sandbox, missionId, { pollMs: 1 })
+    expect(second.alreadyInSandbox).toBe(true)
+    expect(second.nodeId).toBe('n-sandbox-p-mark')
+  })
+
+  it('refuses a repo with no cloneable remote or a branch not pushed', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const missionId = activeMissionId()
+    const mission = client.getState().missions[missionId]!
+    const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
+
+    // Branch not pushed yet -> stops before starting sandbox.
+    await expect(
+      handoffMissionToSandbox(client, sandbox, missionId, {
+        pollMs: 1,
+        remoteBranchExists: async () => false,
+      }),
+    ).rejects.toThrow(/Push the branch first/)
+    expect((await sandbox.status()).state).toBe('off')
+
+    // Repo with no remote URL -> stops before starting sandbox.
+    await client.submit([
+      { type: 'patch', entityKind: 'repository', id: mission.repoId, fields: { remoteUrl: null } },
+    ])
+    await expect(handoffMissionToSandbox(client, sandbox, missionId, { pollMs: 1 })).rejects.toThrow(
+      /has none/,
+    )
+    expect((await sandbox.status()).state).toBe('off')
+  })
+
+  it('refuses non-members and rolls back if startMission fails', async () => {
+    const client = new MockClient({ seed: demoSeed, latency: 0 })
+    const missionId = activeMissionId()
+    const before = client.getState()
+    const prevNodeId = before.missions[missionId]!.nodeId
+    const prevRepoId = before.missions[missionId]!.repoId
+    const prevAgents = Object.fromEntries(
+      Object.values(before.missionAgents)
+        .filter((ma) => ma.missionId === missionId)
+        .map((ma) => [ma.id, ma.agentId]),
+    )
+
+    // Non-member cannot hand off.
+    const denied = new MockSandbox({ allowed: false, nodeId: 'n-sandbox-p-mark' })
+    await expect(handoffMissionToSandbox(client, denied, missionId, { pollMs: 1 })).rejects.toMatchObject({
+      code: 'proRequired',
+    })
+    expect(client.getState().missions[missionId]?.nodeId).toBe(prevNodeId)
+
+    // Sandbox fails to start -> mission is untouched.
+    const broken = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
+    broken.failNext = 'unavailable'
+    await expect(handoffMissionToSandbox(client, broken, missionId, { pollMs: 1 })).rejects.toMatchObject({
+      code: 'unavailable',
+    })
+    expect(client.getState().missions[missionId]?.nodeId).toBe(prevNodeId)
+
+    // Command fails after moving -> rolls back mission and seats to original values.
+    const sandbox = new MockSandbox({ nodeId: 'n-sandbox-p-mark' })
+    const origCommandResult = client.commandResult.bind(client)
+    const spy = vi.spyOn(client, 'commandResult').mockImplementation(async (opId, timeoutMs) => {
+      const res = await origCommandResult(opId, timeoutMs)
+      // Fail startMission (after connectAgent succeeds) to exercise the move rollback path.
+      return client.getState().missions[missionId]?.nodeId === 'n-sandbox-p-mark'
+        ? { ok: false, error: 'sandbox refused' }
+        : res
+    })
+    try {
+      await expect(handoffMissionToSandbox(client, sandbox, missionId, { pollMs: 1 })).rejects.toThrow(
+        /sandbox refused/,
+      )
+    } finally {
+      spy.mockRestore()
+    }
+    const after = client.getState()
+    expect(after.missions[missionId]?.nodeId).toBe(prevNodeId)
+    expect(after.missions[missionId]?.repoId).toBe(prevRepoId)
+    for (const [id, agentId] of Object.entries(prevAgents)) {
+      expect(after.missionAgents[id]?.agentId).toBe(agentId)
+    }
   })
 })

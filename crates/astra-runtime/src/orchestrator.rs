@@ -323,6 +323,67 @@ impl Orchestrator {
         }
     }
 
+    /// Flush every in-progress agent message stream to the op log (used before a sandbox stops).
+    pub fn flush_all(&self) {
+        let ids: Vec<String> = self
+            .inner
+            .streams
+            .lock()
+            .map(|s| s.keys().cloned().collect())
+            .unwrap_or_default();
+        for id in ids {
+            self.flush(&id, true);
+        }
+    }
+
+    /// Post a plain notice to every active mission owned by this node (for example, a sandbox cap warning
+    /// or stop reason). Uses existing `Message` ops so older apps and nodes keep decoding everything.
+    pub fn announce_on_active_missions(&self, body: &str) {
+        let node = self.host().node_id();
+        let targets: Vec<(String, Author)> = read(self.host(), |s| {
+            s.missions
+                .values()
+                .filter(|m| {
+                    m.archived_at.is_none()
+                        && m.node_id.as_deref() == Some(node.as_str())
+                        && !matches!(m.status, MissionStatus::Merged | MissionStatus::Done)
+                })
+                .map(|m| {
+                    let author = s
+                        .mission_agents
+                        .values()
+                        .find(|ma| ma.mission_id == m.id && ma.enabled)
+                        .map(|ma| Author::Agent {
+                            mission_agent_id: ma.id.clone(),
+                        })
+                        .unwrap_or_else(|| Author::Person {
+                            person_id: node.clone(),
+                        });
+                    (m.id.clone(), author)
+                })
+                .collect()
+        });
+        let ops: Vec<OpBody> = targets
+            .into_iter()
+            .map(|(mission_id, author)| {
+                OpBody::put(Message {
+                    id: format!("msg-{}", ulid_suffix()),
+                    mission_id,
+                    author,
+                    steering: None,
+                    to: None,
+                    body: body.to_string(),
+                    plan: vec![],
+                    log: vec![],
+                    approval_id: None,
+                    at: now_rfc3339(),
+                    side: None,
+                })
+            })
+            .collect();
+        self.emit(ops);
+    }
+
     fn host(&self) -> &dyn NodeHost {
         self.inner.host.as_ref()
     }
@@ -2803,7 +2864,8 @@ impl Orchestrator {
     }
 
     /// On a node with a clone root (a cloud sandbox): clones the mission's repository when its folder under
-    /// that root is not there yet. Everywhere else, and for a repository that is already there, nothing.
+    /// that root is not there yet, and fetches the mission's published branch (and base branch) so a
+    /// handed-off mission resumes from its pushed commits instead of starting over from the default branch.
     async fn fetch_repository(&self, mission: &Mission) -> CmdResult {
         let Some(root) = self.inner.config.clone_root.clone() else {
             return Ok(());
@@ -2816,15 +2878,39 @@ impl Orchestrator {
         let Some(path) = repo.path.as_deref().map(git::expand_home) else {
             return Ok(());
         };
-        if path.exists() {
-            return Ok(());
-        }
         let dest = git::clone_destination(&root, &path)?;
         let url = repo
             .remote_url
             .as_deref()
             .ok_or_else(|| format!("repository {} has no address to clone it from", repo.name))?;
-        git::clone_remote(url, &dest, &repo.default_branch).await
+        if !path.exists() {
+            git::clone_remote(url, &dest, &repo.default_branch).await?;
+        }
+        // Keep the mission's base branch available locally for diffs and merges.
+        if !mission.base_branch.is_empty()
+            && mission.base_branch != repo.default_branch
+            && !git::branch_exists(&dest, &mission.base_branch)
+        {
+            let _ = git::fetch_branch(&dest, url, &mission.base_branch).await;
+        }
+        // If this mission's branch was published to the remote (handoff from a laptop), fetch it into
+        // refs/heads/<branch> so create_worktree reuses it. A brand-new mission's branch won't exist on
+        // origin yet, which is fine.
+        if !mission.branch.is_empty()
+            && mission.branch != repo.default_branch
+            && !git::branch_exists(&dest, &mission.branch)
+        {
+            match git::fetch_branch(&dest, url, &mission.branch).await {
+                Ok(true) => {
+                    tracing::info!(mission = %mission.id, branch = %mission.branch, "fetched mission branch");
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(mission = %mission.id, branch = %mission.branch, error = %e, "could not fetch mission branch");
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Runs a mission whose team is in place, in the engine of its shape.

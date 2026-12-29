@@ -91,6 +91,184 @@ pub fn clone_url_ok(url: &str) -> bool {
         })
 }
 
+/// True for a branch name safe to pass to git as a ref name.
+pub fn branch_name_ok(branch: &str) -> bool {
+    !branch.is_empty()
+        && !branch.starts_with('-')
+        && !branch.starts_with("refs/")
+        && !branch.contains("..")
+        && git2::Reference::is_valid_name(&format!("refs/heads/{branch}"))
+}
+
+/// Checks whether `refs/heads/<branch>` exists on `url` (credential-free `https://` only).
+pub async fn remote_branch_exists(url: &str, branch: &str) -> std::result::Result<bool, String> {
+    if !clone_url_ok(url) {
+        return Err(format!(
+            "{url} is not an address this machine checks: it must be https://, with no sign-in in it"
+        ));
+    }
+    if !branch_name_ok(branch) {
+        return Err(format!("invalid branch name: {branch}"));
+    }
+    let refname = format!("refs/heads/{branch}");
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.arg("ls-remote")
+        .arg("--heads")
+        .arg("--")
+        .arg(url)
+        .arg(&refname)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = match tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => return Err(format!("could not run git to check {url}: {e}")),
+        Err(_) => return Err(format!("checking {url} took too long")),
+    };
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr);
+        let last = detail.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(format!(
+            "could not check branch {branch} on {url}: {}",
+            last.unwrap_or("git failed").trim().trim_end_matches('.')
+        ));
+    }
+    Ok(!String::from_utf8_lossy(&out.stdout).trim().is_empty())
+}
+
+/// Fetches `branch` from `url` into the local branch `refs/heads/<branch>` (never force-updates and never
+/// touches a checked-out branch). Returns `Ok(true)` when the branch is present afterwards, or `Ok(false)`
+/// when the remote does not have it.
+pub async fn fetch_branch(
+    repo_path: &Path,
+    url: &str,
+    branch: &str,
+) -> std::result::Result<bool, String> {
+    if !clone_url_ok(url) {
+        return Err(format!(
+            "{url} is not an address this machine fetches from: it must be https://, with no sign-in in it"
+        ));
+    }
+    fetch_branch_from(repo_path, url, branch).await
+}
+
+async fn fetch_branch_from(
+    repo_path: &Path,
+    url: &str,
+    branch: &str,
+) -> std::result::Result<bool, String> {
+    if !branch_name_ok(branch) {
+        return Err(format!("invalid branch name: {branch}"));
+    }
+    if let Ok(repo) = Repository::open(repo_path)
+        && checked_out_at(&repo, branch).is_some()
+    {
+        return Ok(true);
+    }
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.arg("-C")
+        .arg(repo_path)
+        .arg("fetch")
+        .arg("--no-tags")
+        .arg("--")
+        .arg(url)
+        .arg(&refspec)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = match tokio::time::timeout(CLONE_TIMEOUT, cmd.output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => return Err(format!("could not run git to fetch {branch}: {e}")),
+        Err(_) => return Err(format!("fetching {branch} took too long")),
+    };
+    if out.status.success() {
+        return Ok(true);
+    }
+    let detail = String::from_utf8_lossy(&out.stderr);
+    if detail.contains("couldn't find remote ref") {
+        return Ok(false);
+    }
+    let last = detail.lines().rev().find(|l| !l.trim().is_empty());
+    Err(format!(
+        "could not fetch branch {branch} from {url}: {}",
+        last.unwrap_or("git failed").trim().trim_end_matches('.')
+    ))
+}
+
+/// Pushes a local branch to `remote` without force, failing clearly when there is no remote, no network,
+/// or no push rights. Uses `GIT_TERMINAL_PROMPT=0` so it never hangs waiting for input.
+pub async fn push_branch(
+    repo_path: &Path,
+    remote: &str,
+    branch: &str,
+) -> std::result::Result<(), String> {
+    if !branch_name_ok(branch) {
+        return Err(format!("invalid branch name: {branch}"));
+    }
+    if remote.is_empty() || remote.starts_with('-') {
+        return Err(format!("invalid remote name: {remote}"));
+    }
+    let has_remote = Repository::open(repo_path)
+        .map_err(|e| format!("could not open repository {}: {e}", repo_path.display()))?
+        .find_remote(remote)
+        .is_ok();
+    if !has_remote {
+        return Err(format!(
+            "repository has no remote named '{remote}'. Add an https:// remote before continuing in the cloud."
+        ));
+    }
+    if !branch_exists(repo_path, branch) {
+        return Err(format!("branch '{branch}' does not exist locally"));
+    }
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.arg("-C")
+        .arg(repo_path)
+        .arg("push")
+        .arg("--")
+        .arg(remote)
+        .arg(&refspec)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = match tokio::time::timeout(std::time::Duration::from_secs(60), cmd.output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => return Err(format!("could not run git to push {branch}: {e}")),
+        Err(_) => return Err(format!("pushing branch '{branch}' to '{remote}' timed out")),
+    };
+    if out.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&out.stderr);
+    let lower = detail.to_lowercase();
+    if lower.contains("could not read username")
+        || lower.contains("authentication failed")
+        || lower.contains("permission denied")
+        || lower.contains("403")
+        || lower.contains("401")
+    {
+        return Err(format!(
+            "no push permission for '{remote}'. Sign in or check your git credentials, then try again."
+        ));
+    }
+    if lower.contains("could not resolve host")
+        || lower.contains("failed to connect")
+        || lower.contains("network is unreachable")
+    {
+        return Err(format!(
+            "cannot reach '{remote}'. Check your network connection, then try again."
+        ));
+    }
+    let last = detail.lines().rev().find(|l| !l.trim().is_empty());
+    Err(format!(
+        "could not push branch '{branch}' to '{remote}': {}",
+        last.unwrap_or("git push failed").trim().trim_end_matches('.')
+    ))
+}
+
 /// Clones `url` into `dest` with the system `git`, on `branch`. Git never asks for a name or password: a
 /// repository that needs one fails with a sentence that says so.
 pub async fn clone_remote(url: &str, dest: &Path, branch: &str) -> std::result::Result<(), String> {
@@ -696,6 +874,92 @@ mod tests {
         assert_eq!(
             checked_out_at(&main, "main").map(|p| resolved(&p)),
             Some(resolved(&repo))
+        );
+    }
+
+    #[test]
+    fn branch_names_are_checked_before_passing_to_git() {
+        assert!(branch_name_ok("main"));
+        assert!(branch_name_ok("astra/fix-cache-123"));
+        for bad in ["", "-main", "a..b", "a b", "refs/heads/main", "a\nb"] {
+            assert!(!branch_name_ok(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn push_and_fetch_branch_against_bare_remote() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let bare = tmp.path().join("origin.git");
+        Repository::init_bare(&bare).expect("bare");
+        let work = tmp.path().join("work");
+        init_repo(&work, "main", &[("README.md", "hi\n")]).expect("init");
+        {
+            let repo = Repository::open(&work).expect("open");
+            repo.remote("origin", bare.to_str().expect("path"))
+                .expect("remote");
+        }
+        // Missing remote fails clearly.
+        assert!(
+            push_branch(&work, "missing", "main")
+                .await
+                .unwrap_err()
+                .contains("no remote named 'missing'")
+        );
+        // Push main and a mission branch to the bare remote.
+        push_branch(&work, "origin", "main").await.expect("push main");
+        let wt_dir = tmp.path().join("wt");
+        let wt = create_worktree(&work, "main", "astra/cloud-1", &wt_dir).expect("wt");
+        std::fs::write(wt.join("note.txt"), "from laptop\n").expect("write");
+        commit_all(&wt, "laptop progress").expect("commit");
+        push_branch(&work, "origin", "astra/cloud-1")
+            .await
+            .expect("push branch");
+
+        // Fresh clone of main fetches the published mission branch cleanly (keeping local main intact).
+        let clone_dir = tmp.path().join("clone");
+        let bare_url = format!("file://{}", bare.display());
+        let out = tokio::process::Command::new("git")
+            .arg("clone")
+            .arg("--no-tags")
+            .arg("--branch")
+            .arg("main")
+            .arg("--")
+            .arg(&bare_url)
+            .arg(&clone_dir)
+            .output()
+            .await
+            .expect("clone");
+        assert!(out.status.success(), "clone failed");
+        assert!(!branch_exists(&clone_dir, "astra/cloud-1"));
+        assert!(
+            fetch_branch_from(&clone_dir, &bare_url, "astra/cloud-1")
+                .await
+                .expect("fetch existing")
+        );
+        assert!(branch_exists(&clone_dir, "main"));
+        assert!(branch_exists(&clone_dir, "astra/cloud-1"));
+        assert_eq!(
+            read_file_at(&clone_dir, "astra/cloud-1", "note.txt")
+                .expect("read")
+                .as_deref(),
+            Some("from laptop\n")
+        );
+        // Fetching a branch the remote does not have returns Ok(false).
+        assert!(
+            !fetch_branch_from(&clone_dir, &bare_url, "astra/not-pushed")
+                .await
+                .expect("fetch missing")
+        );
+        // Public helper enforces https:// with no credentials.
+        assert!(
+            fetch_branch(&clone_dir, &bare_url, "astra/cloud-1")
+                .await
+                .is_err()
+        );
+        assert!(
+            remote_branch_exists(&bare_url, "astra/cloud-1")
+                .await
+                .is_err()
         );
     }
 }

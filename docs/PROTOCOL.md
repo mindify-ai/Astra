@@ -891,28 +891,42 @@ off and clients do not show the choice.
 
 | Request                                                    | Response                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/sandbox` (bearer session)                         | `200 {enabled: false}` where the feature is off, else `200 {enabled: true, allowed, minLevel, state: "off" \| "starting" \| "running", nodeId, workspaceId, startedAt, idleMinutes, dailyMinutes, usedMinutes, error}`. `allowed: false` means the person's plan is below `minLevel`. `error` is why the last start failed, once. Starts nothing. `401 {error: "unauthorized"}`    |
-| `POST /v1/sandbox/start` (bearer session, `{workspaceId}`) | The same status, `starting` or `running`. Starting one that is already there for this workspace changes nothing. `403 {error: "proRequired" \| "notAMember"}`; `409 {error: "elsewhere"}` (this person's sandbox is running for another workspace); `429 {error: "rateLimited" \| "dailyLimit"}`; `502 {error: "unavailable"}` (Cloud Run refused); `503 {error: "notConfigured"}` |
-| `POST /v1/sandbox/stop` (bearer session)                   | `200` with the status, `off`. Cancels the execution. Stopping nothing is not an error.                                                                                                                                                                                                                                                                                             |
+| `GET /v1/sandbox` (bearer session)                         | `200 {enabled: false}` where the feature is off, else `200 {enabled: true, allowed, minLevel, state: "off" \| "starting" \| "running", nodeId, workspaceId, startedAt, endsAt, remainingMinutes, idleMinutes, sessionMinutes, dailyMinutes, usedMinutes, error}`. `allowed: false` means the person's plan is below `minLevel`. `endsAt` and `remainingMinutes` are set while `starting` or `running` (`null` while `off`). `error` is why the last start failed, once. Starts nothing. `401 {error: "unauthorized"}` |
+| `POST /v1/sandbox/start` (bearer session, `{workspaceId}`) | The same status, `starting` or `running`. Starting one that is already there for this workspace changes nothing. `403 {error: "proRequired" \| "notAMember"}`; `409 {error: "elsewhere"}` (this person's sandbox is running for another workspace); `429 {error: "rateLimited" \| "dailyLimit"}`; `502 {error: "unavailable"}` (Cloud Run refused); `503 {error: "notConfigured"}`                                                                                                                                      |
+| `POST /v1/sandbox/stop` (bearer session)                   | `200` with the status, `off`. Cancels the execution. Stopping nothing is not an error.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 - **State.** `starting` from the start call until the sandbox's node connects to the relay, then `running` until
   it disconnects. A sandbox that has not connected after 4 minutes is cancelled and reported in `error`.
 - **What the client writes** (`prepareSandboxMission` in `packages/client/src/sandbox.ts`), before the mission:
-  a `repository` whose `nodeId` is the sandbox, whose `path` is under `/workspace` and whose `remoteUrl` is the
-  one to clone (id `r-sandbox-<hash>`), and an Astra Agent `agent` attached to the sandbox node
-  (`a-sandbox-<hash>`, `provider: auto`). The mission then names that repository, that node and that agent.
+  a `repository` whose `path` is under `/workspace` and whose `remoteUrl` is the one to clone (id
+  `r-sandbox-<hash>`), and an Astra Agent `agent` attached to the sandbox node (`a-sandbox-<hash>`,
+  `provider: auto`). The mission then names that repository, that node and that agent.
+- **Handoff from a computer (`Continue in cloud`).** Uses existing ops only (no new entity kind or command, so
+  older apps and nodes still sync). `handoffMissionToSandbox` checks that the mission is active and not already
+  on the sandbox node, checks that the repository has a credential-free `https://` `remoteUrl`, runs the optional
+  branch publish/verify step before moving anything, calls `prepareSandboxMission`, pauses active local mission
+  agents best-effort so two nodes never run the mission at once, patches `mission.nodeId` and `mission.repoId`
+  plus each `missionAgent.agentId` to the sandbox agent, and sends `startMission` to the sandbox node. If
+  `startMission` fails or times out, it patches the mission and seats back to their previous values and resumes
+  any paused local agents. Repeating a handoff for a mission already on the sandbox node is a no-op.
 - **What the sandbox does.** A node started with a clone root (`astrad --clone-root`, `ASTRA_CLONE_ROOT`) clones
-  a repository whose path is under that root and is not there yet, before the mission's first worktree. Only
-  `https://` URLs without credentials are cloned, with no prompt, so v1 reaches public repositories only. The
-  disk goes with the sandbox: work comes back as the mission's results and diffs, not as a push.
+  a repository whose path is under that root and is not there yet, before the mission's first worktree, and
+  fetches the mission's base and mission branch into local `refs/heads/*` when present on the remote so a
+  handed-off mission resumes from its pushed commits. Only `https://` URLs without credentials are cloned or
+  fetched, with no prompt, so v1 reaches public repositories only. The disk goes with the sandbox: work comes
+  back as the mission's results and diffs, not as a push.
 - **Keys.** The sandbox holds no provider key of anyone's. Its Astra Agent runs on Astra Cloud or on the person's
   Astra credit through the relay, with the sandbox's session, like any node without a key.
-- **Limits.** One sandbox per person. It exits after `ASTRA_SANDBOX_IDLE_MINS` (default 15) with no mission
-  working, queued or waiting on someone (`astrad --exit-when-idle-mins`), and the job's timeout ends it after
-  `ASTRA_SANDBOX_SESSION_MINS` (default 240). `ASTRA_SANDBOX_DAILY_MINS` (`sync,pro,max`, default `60,180,720`)
-  and `ASTRA_SANDBOX_TRIAL_DAILY_MINS` (default 30; 0 keeps the trial out) cap a person's minutes in a UTC day; a
-  running sandbox is cancelled when they run out. Counters live in the relay process and start again with it,
-  one more reason it runs as one instance.
+- **Limits and notices.** One sandbox per person. It exits after `ASTRA_SANDBOX_IDLE_MINS` (default 15) with no
+  mission working, queued or waiting on someone (`astrad --exit-when-idle-mins`). While a mission is only waiting
+  on a person (`needsYou`), it stays up so the worktree survives and posts a reminder message after 30 minutes.
+  The job's timeout ends it after `ASTRA_SANDBOX_SESSION_MINS` (default 240) or when the daily allowance runs
+  out, whichever is nearer. The relay passes `ASTRA_SANDBOX_MAX_SECS` (60 seconds below that hard timeout) so
+  `astrad` can flush active streams and post a `"Cloud sandbox stopped: <reason>"` message before exit. Both the
+  sandbox and the relay warn active missions once when 10 minutes remain. `ASTRA_SANDBOX_DAILY_MINS`
+  (`sync,pro,max`, default `60,180,720`) and `ASTRA_SANDBOX_TRIAL_DAILY_MINS` (default 30; 0 keeps the trial out)
+  cap a person's minutes in a UTC day. Counters live in the relay process and start again with it, one more
+  reason it runs as one instance.
 
 ## Remote access and monitoring (Astra Member, relay)
 
