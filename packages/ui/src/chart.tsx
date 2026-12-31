@@ -94,6 +94,8 @@ export function SeriesChart({
   series,
   label,
   xName = 'Time',
+  formatX = formatAmount,
+  whole = false,
   height = 200,
   className,
 }: {
@@ -103,6 +105,10 @@ export function SeriesChart({
   label: string
   /** The x axis' name in the readout. */
   xName?: string
+  /** An x value in words, for ticks and the readout (a day for its index); an amount unless given. */
+  formatX?: (x: number, compact?: boolean) => string
+  /** The values and x are counts: no tick falls between two whole numbers. */
+  whole?: boolean
   height?: number
   className?: string
 }) {
@@ -127,7 +133,8 @@ export function SeriesChart({
       }
     }
     if (hi === lo) hi = lo + 1
-    const yTicks = niceTicks(lo, hi, 4, true)
+    const steps = (range: number, count: number) => (whole ? Math.max(1, Math.min(count, range)) : count)
+    const yTicks = niceTicks(lo, hi, steps(hi - lo, 4), true)
     const yMin = Math.min(lo, yTicks[0] ?? lo)
     const yMax = Math.max(hi, yTicks[yTicks.length - 1] ?? hi)
     const px = (v: number) => left + ((v - x0) / (x1 - x0 || 1)) * (width - left - right)
@@ -137,9 +144,9 @@ export function SeriesChart({
         .map((v, i) => `${i === 0 ? 'M' : 'L'}${px(x[i] ?? 0).toFixed(1)} ${py(v).toFixed(1)}`)
         .join(''),
     )
-    const xTicks = niceTicks(x0, x1, width < 420 ? 3 : 5)
+    const xTicks = niceTicks(x0, x1, steps(x1 - x0, width < 420 ? 3 : 5))
     return { drawn, left, right, top, bottom, px, py, paths, xTicks, yTicks }
-  }, [x, series, width, height])
+  }, [x, series, width, height, whole])
   const { drawn } = plot
 
   if (count < 2 || drawn.length === 0) return null
@@ -168,7 +175,7 @@ export function SeriesChart({
     <div ref={ref} className={cx('flex min-w-0 flex-col gap-3', className)}>
       <svg
         role="img"
-        aria-label={`${label}: ${drawn.map((s) => s.name).join(', ')} over ${xName.toLowerCase()} ${formatAmount(x[0] ?? 0)} to ${formatAmount(x[count - 1] ?? 0)}. Arrow keys move the readout.`}
+        aria-label={`${label}: ${drawn.map((s) => s.name).join(', ')} over ${xName.toLowerCase()} ${formatX(x[0] ?? 0)} to ${formatX(x[count - 1] ?? 0)}. Arrow keys move the readout.`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the plot is explored with the arrow keys
         tabIndex={0}
         width={width}
@@ -208,7 +215,7 @@ export function SeriesChart({
             textAnchor="middle"
             className="fill-ink-muted font-mono text-[11px]"
           >
-            {formatAmount(t, true)}
+            {formatX(t, true)}
           </text>
         ))}
         {picked === null ? null : (
@@ -249,7 +256,7 @@ export function SeriesChart({
       <dl className="m-0 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-data">
         <div className="flex items-baseline gap-2">
           <dt className="text-spec uppercase text-ink-muted">{xName}</dt>
-          <dd className="m-0 tabular-nums text-ink">{formatAmount(x[at] ?? 0)}</dd>
+          <dd className="m-0 tabular-nums text-ink">{formatX(x[at] ?? 0)}</dd>
         </div>
         {drawn.map((s, i) => (
           <div key={s.name} className="flex items-center gap-2">

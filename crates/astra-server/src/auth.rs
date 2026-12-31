@@ -665,7 +665,12 @@ pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
             name: claims.sub.clone(),
             initials: initials("", &claims.sub),
         });
-    Json(json!({"person": person_json(&person), "workspaceId": claims.ws})).into_response()
+    Json(json!({
+        "person": person_json(&person),
+        "workspaceId": claims.ws,
+        "admin": crate::usage::is_admin(&state, &claims.sub),
+    }))
+    .into_response()
 }
 
 // ------------------------------------------------------------------------------------------ device flow

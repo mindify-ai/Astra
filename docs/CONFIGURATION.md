@@ -103,7 +103,7 @@ Claude gateway".
 | `ASTRA_CREDIT_MAX_MONTHLY_USD`    | The same for Max members. Default `90`. Terraform: `credit_max_monthly_usd`.                                                                                                                                                                                          |
 | `ASTRA_CREDIT_DAILY_BUDGET_USD`   | The most all one-time grants together may spend in one UTC day. Past it, requests that would draw on a grant are refused until the next day; members' allowances are not capped by it. Unset: no cap. `0` stops grant spending. Terraform: `credit_daily_budget_usd`. |
 | `ASTRA_ANTHROPIC_API_BASE`        | Where the gateway sends requests. Default `https://api.anthropic.com`. For tests only.                                                                                                                                                                                |
-| `POSTHOG_PROJECT_TOKEN`           | PostHog's public project token. Set: each gateway request sends one `$ai_generation` event (model, token counts, latency, status; never the prompt or the reply) to PostHog AI Observability, tied to the person's id. Unset: nothing is sent.                         |
+| `POSTHOG_PROJECT_TOKEN`           | PostHog's public project token. Set: each gateway request sends one `$ai_generation` event (model, token counts, latency, status; never the prompt or the reply) to PostHog AI Observability, tied to the person's id. Unset: nothing is sent.                        |
 | `POSTHOG_HOST`                    | Where those events go. Default `https://us.i.posthog.com`.                                                                                                                                                                                                            |
 
 - An account's grant is set when its credit is first read. Changing `ASTRA_CREDIT_GRANT_USD` later changes what
@@ -188,6 +188,20 @@ to compact): `POST /v1/agent/model` and `POST /v1/agent/compact`, each counted a
 
 A device chooses who decides in the mission composer: **Jev on Astra Cloud** (the prompt is sent to the decision
 model) or **on this computer** (the rules; nothing leaves the machine). The choice is kept per device.
+
+## Usage of Astra
+
+The web app has a Usage screen (account menu → **Usage of Astra**, or `/usage`) for the people who run the sync
+server: how many people use Astra, how active they are, what they do and what credit they spend. Nobody can open it
+until they are named:
+
+| Variable (relay) | Effect                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `ASTRA_ADMINS`   | Comma-separated person ids who may read usage. Unset: nobody. Terraform: `admins`, a list. Needs `DATABASE_URL`. |
+
+A person id is `p-gh-<GitHub login, lowercase>` for an account with a verified GitHub login, else
+`p-ck-<Clerk user id>`. What is counted, and what is never read, is in [ANALYTICS.md](ANALYTICS.md#the-usage-screen)
+and [PROTOCOL.md](PROTOCOL.md#usage-relay-http-api).
 
 ## Workspace invites
 

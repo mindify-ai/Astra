@@ -848,6 +848,29 @@ from it; Astra Agent on Astra Cloud is not: it comes with the membership ("Astra
   Past it, a request that would draw on a grant gets `402` ("Astra's free credit is paused until tomorrow (UTC).
   …"), `paused` is true in `GET /v1/credit`, and a member's allowance still pays.
 
+## Usage (relay HTTP API)
+
+How Astra is used, for the people who run the relay. `ASTRA_ADMINS` names them by person id; unset, nobody may read
+it. `GET /v1/me` answers `admin: true` for them, which is how the web app knows to offer the screen.
+
+| Request                                      | Response                                                                                                                                                                                                                                     |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/usage?days=30` (bearer token) | `200` the report; `401 {error: "unauthorized"}`; `403 {error: "forbidden"}`: not an admin, or a session that did not come from signing in (a cloud sandbox's); `503 {error: "noDatabase"}`: the in-memory backend; `500 {error: "internal"}` |
+
+- **Range.** The last `days` UTC days, today included: 30 unless given, 1 to 90.
+- **Report.** `{generatedAt, days, people, activeDay, activeWeek, activeMonth, now, before, daily, funnel, cohorts,
+  plans, actions, topologies, models, list}`. `now` and `before` (the same number of days before the range) are
+  `{newPeople, activePeople, missions, merges, messages, creditMicros}`, and `daily` has the same per `day`. `funnel`
+  is `{joined, active, startedMission, merged}` of the people who joined in the range. `cohorts` are the last eight
+  weeks people joined in, `{week, people, active}`, `active[n]` being how many were active `n` weeks later. `plans`,
+  `actions` and `topologies` are `{name, count, people}`; an action is `<op type>:<command or entity kind>`. `models`
+  is the credit spent by model. `list` is `{id, name, joinedAt, plan, lastActive, activeDays, missions, merges,
+  messages, creditMicros}` for the 200 most recently active people.
+- **Active** is a day on which a person wrote an op (other than a `plan`, `person`, `membership`, `node` or `agent`),
+  had a mission or a merge, or spent credit. Ops are dated by when they reached the relay.
+- **Privacy.** Only kinds, ids, enums and dates are read out of an op, never the text in it, and the answer names
+  people by id and display name only. It is read in a read-only transaction, ten seconds a query at most.
+
 ## Astra Agent on Astra Cloud (relay HTTP API)
 
 Mindify AI hosts Astra Agent. The relay holds its address, fixed in `crates/astra-server/src/agent.rs`, and Astra's
@@ -889,11 +912,11 @@ It comes with Astra Member from `ASTRA_SANDBOX_MIN_LEVEL` up (default `sync`, th
 does not sell the membership (no Stripe) everyone signed in may use it. Without `ASTRA_SANDBOX_JOB` the feature is
 off and clients do not show the choice.
 
-| Request                                                    | Response                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Request                                                    | Response                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/sandbox` (bearer session)                         | `200 {enabled: false}` where the feature is off, else `200 {enabled: true, allowed, minLevel, state: "off" \| "starting" \| "running", nodeId, workspaceId, startedAt, endsAt, remainingMinutes, idleMinutes, sessionMinutes, dailyMinutes, usedMinutes, error}`. `allowed: false` means the person's plan is below `minLevel`. `endsAt` and `remainingMinutes` are set while `starting` or `running` (`null` while `off`). `error` is why the last start failed, once. Starts nothing. `401 {error: "unauthorized"}` |
-| `POST /v1/sandbox/start` (bearer session, `{workspaceId}`) | The same status, `starting` or `running`. Starting one that is already there for this workspace changes nothing. `403 {error: "proRequired" \| "notAMember"}`; `409 {error: "elsewhere"}` (this person's sandbox is running for another workspace); `429 {error: "rateLimited" \| "dailyLimit"}`; `502 {error: "unavailable"}` (Cloud Run refused); `503 {error: "notConfigured"}`                                                                                                                                      |
-| `POST /v1/sandbox/stop` (bearer session)                   | `200` with the status, `off`. Cancels the execution. Stopping nothing is not an error.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `POST /v1/sandbox/start` (bearer session, `{workspaceId}`) | The same status, `starting` or `running`. Starting one that is already there for this workspace changes nothing. `403 {error: "proRequired" \| "notAMember"}`; `409 {error: "elsewhere"}` (this person's sandbox is running for another workspace); `429 {error: "rateLimited" \| "dailyLimit"}`; `502 {error: "unavailable"}` (Cloud Run refused); `503 {error: "notConfigured"}`                                                                                                                                    |
+| `POST /v1/sandbox/stop` (bearer session)                   | `200` with the status, `off`. Cancels the execution. Stopping nothing is not an error.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 - **State.** `starting` from the start call until the sandbox's node connects to the relay, then `running` until
   it disconnects. A sandbox that has not connected after 4 minutes is cancelled and reported in `error`.

@@ -256,6 +256,11 @@ terraform apply
 The key goes to Secret Manager and only the relay reads it. A plan with `decisions_daily` or `decisions_model` but
 no key fails. To check, `curl -fsS https://<domain>/v1/credit/offer` answers with `"decisions":true`.
 
+## Optional: who may see usage
+
+Set `admins = ["p-gh-<your GitHub login>"]` in the environment's tfvars and apply: those people get **Usage of
+Astra** in the web app's account menu ([CONFIGURATION.md](CONFIGURATION.md#usage-of-astra)).
+
 ## Check it works
 
 ```bash

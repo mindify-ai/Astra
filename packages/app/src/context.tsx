@@ -28,6 +28,7 @@ import {
   type Telemetry,
   type TerminalHost,
   type UpdatesHost,
+  type Usage,
   type WorkspaceList,
 } from '@astra/client'
 import type { DesktopPlatform, MobilePlatform, WindowActions } from '@astra/ui'
@@ -215,6 +216,11 @@ export interface HostCapabilities {
   remoteAccess?: RemoteAccessHost
   /** Shared workspaces on the sync server: invite teammates, join theirs, switch (signed in to a sync server). */
   workspaces?: WorkspacesHost
+  /**
+   * How this sync server's people use Astra, for its admins only: null while it is not known whether this account is
+   * one, absent where it is not.
+   */
+  usage?: Usage | null
   /**
    * Updating this app from inside it: the desktop app installs a signed release and restarts, the web app reloads
    * onto a new deploy. Absent on phones, which update through their stores.

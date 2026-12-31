@@ -194,6 +194,11 @@ function AccountMenu({ rail, onCustomize }: { rail: boolean; onCustomize: () => 
           <Link role="menuitem" to="/guide" className={menuItemClass} onClick={close}>
             Getting started
           </Link>
+          {host.usage ? (
+            <Link role="menuitem" to="/usage" className={menuItemClass} onClick={close}>
+              Usage of Astra
+            </Link>
+          ) : null}
           {(host.account && !host.account.person) || host.signOut ? (
             <div className="my-2 border-t border-line" />
           ) : null}

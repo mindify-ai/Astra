@@ -410,6 +410,38 @@ run "decisions" {
   }
 }
 
+run "admins" {
+  command = plan
+
+  variables {
+    admins = ["p-gh-octocat", "p-ck-user_1"]
+  }
+
+  assert {
+    condition     = [for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e.value if e.name == "ASTRA_ADMINS"] == ["p-gh-octocat,p-ck-user_1"]
+    error_message = "The relay is told who may read usage."
+  }
+}
+
+run "no_admins_by_default" {
+  command = plan
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.relay.template[0].containers[0].env : e if e.name == "ASTRA_ADMINS"]) == 0
+    error_message = "Nobody may read usage unless named."
+  }
+}
+
+run "an_admin_is_a_person_id" {
+  command = plan
+
+  variables {
+    admins = ["octocat"]
+  }
+
+  expect_failures = [var.admins]
+}
+
 run "decision_cap_needs_the_key" {
   command = plan
 

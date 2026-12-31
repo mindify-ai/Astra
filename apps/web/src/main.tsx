@@ -60,6 +60,7 @@ import {
   RelayCredit,
   RelaySandbox,
   RelaySharedNotes,
+  RelayUsage,
   RelayWorkspaces,
   type RemoteAccessHost,
   RemoteClient,
@@ -220,6 +221,7 @@ function Workspace({
   credit,
   sandbox,
   workspaces,
+  usage,
   folders,
 }: {
   client: AstraClient
@@ -243,6 +245,8 @@ function Workspace({
   sandbox?: Sandbox
   /** Shared workspaces on the relay: invite links, joining, switching. */
   workspaces?: WorkspacesHost
+  /** How the relay's people use Astra, for its admins; null until the relay has said whether this is one. */
+  usage?: HostCapabilities['usage']
   /** Folders on this computer, for the code editor. */
   folders?: FoldersHost
 }) {
@@ -260,6 +264,7 @@ function Workspace({
       credit,
       sandbox,
       workspaces,
+      usage,
       folders,
       appVersion: __ASTRA_VERSION__,
       updates,
@@ -278,6 +283,7 @@ function Workspace({
       credit,
       sandbox,
       workspaces,
+      usage,
       folders,
     ],
   )
@@ -488,6 +494,17 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
     () => (session && !viewing ? workspacesHost(new RelayWorkspaces(relay, session.token), open) : undefined),
     [session, viewing, relay, open],
   )
+  const [usage, setUsage] = useState<HostCapabilities['usage']>(null)
+  useEffect(() => {
+    setUsage(null)
+    if (!session) return
+    let live = true
+    const relayUsage = new RelayUsage(relay, session.token)
+    void relayUsage.allowed().then((yes) => live && setUsage(yes ? relayUsage : undefined))
+    return () => {
+      live = false
+    }
+  }, [session, relay])
   // The code editor's folders, kept per person and workspace (repository ids are only unique within one).
   const folderScope = session
     ? `${session.person.id}/${viewing ? `${viewing.nodeId}/${viewing.workspaceId}` : session.workspaceId}`
@@ -560,6 +577,7 @@ function Hosted({ relay, membership }: { relay: string; membership?: Membership 
       credit={credit}
       sandbox={sandbox}
       workspaces={workspaces}
+      usage={usage}
       folders={folders}
       onSignOut={() => {
         client.close()

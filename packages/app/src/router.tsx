@@ -378,6 +378,17 @@ const remoteSignInRoute = createRoute({
   path: '/remote/signin',
   component: RemoteSignIn,
 })
+// Loaded on demand: only the sync server's admins open it.
+const Usage = lazy(() => import('./screens/Usage').then((m) => ({ default: m.Usage })))
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/usage',
+  component: () => (
+    <Suspense fallback={<div className="h-dvh bg-surface" />}>
+      <Usage />
+    </Suspense>
+  ),
+})
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -412,6 +423,7 @@ const routeTree = rootRoute.addChildren([
   thermalRoute,
   notesRoute,
   noteRoute,
+  usageRoute,
   settingsRoute,
   remoteSignInRoute,
 ])

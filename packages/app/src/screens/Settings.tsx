@@ -1429,6 +1429,7 @@ export function MobileSettings() {
               <>
                 {row('/people', 'People')}
                 {row('/guide', 'Getting started')}
+                {host.usage ? row('/usage', 'Usage of Astra') : null}
               </>
             ) : null}
           </div>

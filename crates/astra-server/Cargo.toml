@@ -27,7 +27,7 @@ tower-http = { workspace = true, features = ["fs", "compression-gzip", "compress
 sqlx.workspace = true
 jsonwebtoken.workspace = true
 reqwest = { workspace = true, features = ["form"] }
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 clap.workspace = true
 url.workspace = true
 ulid.workspace = true

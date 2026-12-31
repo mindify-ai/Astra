@@ -292,6 +292,17 @@ variable "decisions_model" {
   default     = null
 }
 
+variable "admins" {
+  description = "Person ids that may read how Astra is used (the web app's Usage screen): p-gh-<GitHub login, lowercase> for an account with a verified GitHub login, else p-ck-<Clerk user id>. Empty: nobody."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for a in var.admins : can(regex("^p-(gh|ck|gl)-[A-Za-z0-9_-]+$", a))])
+    error_message = "An admin is a person id, such as p-gh-octocat."
+  }
+}
+
 variable "credit_grant_usd" {
   description = "Astra credit each new account gets once, in US dollars. Unset: the relay's default (5). Needs anthropic_api_key."
   type        = number

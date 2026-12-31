@@ -199,6 +199,10 @@ struct Cli {
     /// Existing members keep syncing. Accepts `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`.
     #[arg(long, env = "ASTRA_DISABLE_INVITES", action = ArgAction::SetTrue, value_parser = clap::builder::BoolishValueParser::new())]
     disable_invites: bool,
+    /// Comma-separated person ids (`p-gh-<login>`, `p-ck-<id>`) who may read how Astra is used
+    /// (`/v1/admin/usage`, the web app's Usage screen). Unset: nobody.
+    #[arg(long, env = "ASTRA_ADMINS", value_delimiter = ',')]
+    admins: Vec<String>,
     /// `json` for JSON logs (Cloud Logging).
     #[arg(long, env = "ASTRA_LOG_FORMAT")]
     log_format: Option<String>,
@@ -324,6 +328,12 @@ async fn main() -> anyhow::Result<()> {
         web_url: cli.web_url.filter(|s| !s.is_empty()),
         web_dir: cli.web_dir.filter(|d| !d.as_os_str().is_empty()),
         disable_invites: cli.disable_invites,
+        admins: cli
+            .admins
+            .iter()
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty())
+            .collect(),
         ..ServerConfig::default()
     };
     let bind = config.bind;

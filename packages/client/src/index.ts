@@ -128,6 +128,7 @@ export {
 export type { TerminalHost, TerminalOpenOptions, TerminalSession } from './terminal'
 export * from './types'
 export * from './updates'
+export * from './usage'
 export {
   browserRemoteStorage,
   type KnownComputer,

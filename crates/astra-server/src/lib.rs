@@ -16,6 +16,7 @@
 //! `ASTRA_SANDBOX_JOB`, `ASTRA_SANDBOX_RELAY_URL`, `ASTRA_SANDBOX_MIN_LEVEL`, `ASTRA_SANDBOX_IDLE_MINS`,
 //! `ASTRA_SANDBOX_SESSION_MINS`, `ASTRA_SANDBOX_DAILY_MINS`, `ASTRA_SANDBOX_TRIAL_DAILY_MINS` (the cloud sandbox);
 //! `ASTRA_ALLOWED_ORIGINS` (the desktop app's origins are always allowed); `ASTRA_RATE_LIMIT_PER_MIN`; `ASTRA_PROXY_HOPS` (1); `RUST_LOG`; `ASTRA_LOG_FORMAT=json`;
+//! `ASTRA_ADMINS` (optional: person ids who may read [`usage`]);
 //! `ASTRA_WEB_DIR` (optional: serve the built web app at `/`, when one service is all of Astra; see [`web`]).
 
 pub mod agent;
@@ -30,6 +31,7 @@ pub mod pg;
 pub mod ratelimit;
 pub mod remote;
 pub mod sandbox;
+pub mod usage;
 pub mod web;
 pub mod workspaces;
 pub mod ws;
@@ -96,6 +98,8 @@ pub struct ServerConfig {
     pub web_dir: Option<PathBuf>,
     /// `ASTRA_DISABLE_INVITES`: refuse to create or accept workspace invites (existing members keep syncing).
     pub disable_invites: bool,
+    /// `ASTRA_ADMINS`: the person ids who may read how Astra is used (`/v1/admin/usage`). Empty: nobody.
+    pub admins: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -121,6 +125,7 @@ impl Default for ServerConfig {
             ping_interval: Duration::from_secs(25),
             web_dir: None,
             disable_invites: false,
+            admins: Vec::new(),
         }
     }
 }
@@ -403,6 +408,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/clerk/handoff", post(clerk::handoff))
         .route("/v1/auth/clerk/begin", get(clerk::begin))
         .route("/v1/me", get(auth::me))
+        .route("/v1/admin/usage", get(usage::usage))
         .route("/v1/workspaces", get(workspaces::list))
         .route("/v1/workspaces/switch", post(workspaces::switch))
         .route("/v1/invites", post(workspaces::create))

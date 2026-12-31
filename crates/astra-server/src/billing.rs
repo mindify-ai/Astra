@@ -497,7 +497,7 @@ pub enum BillingStore {
     Postgres(sqlx::PgPool),
 }
 
-type Row = (
+pub(crate) type Row = (
     String,
     Option<String>,
     Option<String>,
@@ -509,7 +509,8 @@ type Row = (
     i64,
 );
 
-fn from_row(r: Row) -> Subscription {
+/// A subscription from the columns of its row, in the order the store selects them.
+pub(crate) fn subscription_from_row(r: Row) -> Subscription {
     Subscription {
         person_id: r.0,
         customer_id: r.1,
@@ -545,7 +546,7 @@ impl BillingStore {
                 .bind(person_id)
                 .fetch_optional(pool)
                 .await
-                .map(|r| r.map(from_row))
+                .map(|r| r.map(subscription_from_row))
                 .map_err(|e| e.to_string())
             }
         }

@@ -255,6 +255,8 @@ resource "google_cloud_run_v2_service" "relay" {
           ASTRA_AGENT_DAILY_RUNS          = var.agent_daily_runs == null ? "" : tostring(var.agent_daily_runs)
           ASTRA_DECISIONS_DAILY           = var.decisions_daily == null ? "" : tostring(var.decisions_daily)
           ASTRA_DECISIONS_MODEL           = var.decisions_model == null ? "" : var.decisions_model
+          # Who may open the Usage screen. Nobody unless named.
+          ASTRA_ADMINS = join(",", var.admins)
           # The cloud sandbox: which job to run, and how much of it each plan gets. Nothing without sandbox_enabled.
           ASTRA_SANDBOX_JOB              = var.sandbox_enabled ? "projects/${var.project_id}/locations/${var.region}/jobs/${local.sandbox_job}" : ""
           ASTRA_SANDBOX_MIN_LEVEL        = var.sandbox_enabled ? var.sandbox_min_level : ""

@@ -10,6 +10,24 @@ The rules every event follows: a name, plus enums, booleans and counts. Never co
 repository names, URLs, names, emails or keys. Each device can turn usage data off in Settings, and it is off by
 default where the browser sends Do Not Track or Global Privacy Control, so the numbers undercount.
 
+## The Usage screen
+
+Beside PostHog, the sync server counts usage from its own database for its admins (`ASTRA_ADMINS`,
+[CONFIGURATION.md](CONFIGURATION.md#usage-of-astra)): open **Usage of Astra** in the web app's account menu. The two
+answer different questions and will not agree:
+
+|               | Usage screen                                                       | PostHog                                                          |
+| ------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Source        | Accounts, plans, the op log and the credit ledger in Postgres      | Events the apps send                                             |
+| Covers        | Everyone signed in whose workspace syncs, or who spends credit     | Devices with usage data on, signed in or not                     |
+| Good for      | Real counts of people, missions, merges, credit; who they are      | Screens, onboarding before sign-in, where people stop in the app |
+| Does not know | Work while signed out or not syncing; which screens people look at | People who turned usage data off                                 |
+
+"Active" there means a person wrote something (a mission, a message, a note), sent a command or spent credit that
+day. Signing in is not activity, and neither is what a runner node or the relay writes. Days are UTC and are when the
+work reached the relay, so work done offline counts on the day it synced. It reads kinds, ids, dates and enums out of
+the op log, never goals, messages, notes or code; the code is `crates/astra-server/src/usage.rs`.
+
 ## Who an event belongs to
 
 - Signed out, an event belongs to the device (PostHog's anonymous id). No person profile is made.

@@ -324,6 +324,17 @@ export function CommandPalette() {
         keywords: 'tutorial onboarding help learn tour how steps',
         run: go('/guide'),
       },
+      ...(host.usage
+        ? [
+            {
+              id: 'usage',
+              group: 'Go to' as const,
+              label: 'Usage of Astra',
+              keywords: 'admin dashboard analytics people active retention missions metrics',
+              run: go('/usage'),
+            },
+          ]
+        : []),
       {
         id: 'code',
         group: 'Go to',

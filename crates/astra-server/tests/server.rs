@@ -420,7 +420,7 @@ async fn http_endpoints() {
         .expect("json");
     assert_eq!(
         me,
-        json!({"person": session["person"], "workspaceId": "ws-dev"})
+        json!({"person": session["person"], "workspaceId": "ws-dev", "admin": false})
     );
     let r = http
         .get(format!("{}/v1/me", s.http))
@@ -5063,5 +5063,203 @@ async fn a_cloud_sandbox_needs_the_job_and_cloud_run() {
         (after["state"].as_str(), after["error"].as_str()),
         (Some("off"), Some("startFailed"))
     );
+    let _ = s.shutdown.send(true);
+}
+
+// ------------------------------------------------------------------------------------------------ usage
+
+#[tokio::test]
+async fn usage_is_for_admins_only() {
+    let s = start(ServerConfig {
+        admins: vec!["p-dev-mark".into()],
+        ..dev_config()
+    })
+    .await;
+    let url = "/v1/admin/usage";
+    let mark = dev_session(&s, "Mark").await;
+    let lin = dev_session(&s, "Lin").await;
+    let token = |v: &Value| v["token"].as_str().expect("token").to_string();
+
+    assert_eq!(get_json(&s, url, None).await.0, 401);
+    let (status, body) = get_json(&s, url, Some(&token(&lin))).await;
+    assert_eq!((status, &body["error"]), (403, &json!("forbidden")));
+    // The in-memory backend keeps nothing to count.
+    let (status, body) = get_json(&s, url, Some(&token(&mark))).await;
+    assert_eq!((status, &body["error"]), (503, &json!("noDatabase")));
+    // What a cloud sandbox holds for the same person is not enough: agents run beside it.
+    let (sandbox, _) = s
+        .state
+        .jwt
+        .issue_for("p-dev-mark", "ws-dev", 4 * 3600)
+        .expect("jwt");
+    assert_eq!(get_json(&s, url, Some(&sandbox)).await.0, 403);
+
+    assert_eq!(
+        get_json(&s, "/v1/me", Some(&token(&mark))).await.1["admin"],
+        true
+    );
+    assert_eq!(
+        get_json(&s, "/v1/me", Some(&token(&lin))).await.1["admin"],
+        false
+    );
+    let _ = s.shutdown.send(true);
+
+    // Without the setting nobody is an admin.
+    let s = start(dev_config()).await;
+    let mark = dev_session(&s, "Mark").await;
+    assert_eq!(
+        get_json(&s, "/v1/admin/usage", Some(&token(&mark))).await.0,
+        403
+    );
+}
+
+#[tokio::test]
+async fn postgres_backend_usage_counts_what_people_did_and_none_of_its_text() {
+    let Ok(url) = std::env::var("ASTRA_TEST_DATABASE_URL") else {
+        eprintln!("ASTRA_TEST_DATABASE_URL not set; skipping Postgres test");
+        return;
+    };
+    let _db = POSTGRES.lock().await;
+    let pool = sqlx::PgPool::connect(&url).await.expect("connect");
+    astra_server::pg::migrate(&pool).await.expect("migrate");
+    sqlx::query(
+        "TRUNCATE credit_accounts, credit_usage, credit_days, subscriptions, ops, nodes, memberships, people,
+             workspaces CASCADE",
+    )
+    .execute(&pool)
+    .await
+    .expect("truncate");
+    let s = start(ServerConfig {
+        database_url: Some(url),
+        admins: vec!["p-dev-mark".into()],
+        ..dev_config()
+    })
+    .await;
+    let mark = dev_session(&s, "Mark").await;
+    dev_session(&s, "Lin").await;
+
+    // The demo workspace's own mission, message and merge, written the way clients and nodes write them.
+    let seed: Value =
+        serde_json::from_str(include_str!("../../../fixtures/seed.json")).expect("seed");
+    let entity = |kind: &str, with: &str, change: Value| -> Entity {
+        let mut e = seed["entities"]
+            .as_array()
+            .expect("entities")
+            .iter()
+            .find(|e| e["kind"] == kind && (with.is_empty() || e["author"]["type"] == with))
+            .unwrap_or_else(|| panic!("a {kind} in the seed"))
+            .clone();
+        for (k, v) in change.as_object().expect("object") {
+            e[k] = v.clone();
+        }
+        serde_json::from_value(e).expect("entity")
+    };
+    let mission = entity(
+        "mission",
+        "",
+        json!({"id": "m-1", "ownerId": "p-dev-mark", "goal": "SECRET GOAL", "topology": null}),
+    );
+    let says = |id: &str, author: Value| {
+        entity(
+            "message",
+            author["type"].as_str().expect("type"),
+            json!({"id": id, "author": author, "body": "SECRET MESSAGE"}),
+        )
+    };
+    let me = json!({"type": "person", "personId": "p-dev-mark"});
+    let agent = json!({"type": "agent", "missionAgentId": "ma-1"});
+    let merge = entity(
+        "merge",
+        "",
+        json!({"id": "mg-1", "missionId": "m-1", "approvedBy": "p-dev-mark"}),
+    );
+    let mut clock = HlcClock::new("n-mark");
+    let mut op = |actor: &str, body: OpBody| Op::new(clock.tick(), actor, body);
+    let ops = vec![
+        op("p-dev-mark", OpBody::put(mission.clone())),
+        // Written again by the runner node: still one mission.
+        op("n-mark", OpBody::put(mission)),
+        op(
+            "n-mark",
+            OpBody::patch(EntityKind::Mission, "m-1", [("topology", json!("swarm"))]),
+        ),
+        op("p-dev-mark", OpBody::put(says("msg-1", me.clone()))),
+        op("p-dev-mark", OpBody::put(says("msg-2", me))),
+        op("n-mark", OpBody::put(says("msg-3", agent))),
+        op(
+            "p-dev-mark",
+            OpBody::Command {
+                node: "n-mark".into(),
+                command: Command::Approve {
+                    approval_id: "ap-1".into(),
+                },
+            },
+        ),
+        op("n-mark", OpBody::put(merge)),
+        op(
+            "p-dev-lin",
+            OpBody::put(entity("person", "", json!({"id": "p-dev-lin"}))),
+        ),
+    ];
+    s.state
+        .hub
+        .append_server_ops("ws-dev", &ops)
+        .await
+        .expect("append");
+    sqlx::query(
+        "INSERT INTO credit_usage (id, person_id, model, input_tokens, output_tokens, cost_micros)
+         VALUES ('u-1', 'p-dev-mark', 'model-a', 100, 20, 700), ('u-2', 'p-dev-mark', 'model-a', 10, 5, 50)",
+    )
+    .execute(&pool)
+    .await
+    .expect("credit");
+    sqlx::query(
+        "INSERT INTO subscriptions (person_id, tier, level, trial_ends_at)
+         VALUES ('p-dev-mark', 'pro', 'pro', '2099-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("trial");
+
+    let (status, r) = get_json(&s, "/v1/admin/usage?days=7", mark["token"].as_str()).await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!((&r["people"], &r["days"]), (&json!(2), &json!(7)));
+    assert_eq!(
+        r["now"],
+        json!({"newPeople": 2, "activePeople": 1, "missions": 1, "merges": 1, "messages": 2, "creditMicros": 750})
+    );
+    // Lin only signed in, which puts them in the workspace: that is not activity.
+    assert_eq!(r["activeDay"], 1);
+    assert_eq!(
+        r["funnel"],
+        json!({"joined": 2, "active": 1, "startedMission": 1, "merged": 1})
+    );
+    assert_eq!(
+        r["topologies"],
+        json!([{"name": "swarm", "count": 1, "people": 1}])
+    );
+    let actions: Vec<(&str, i64)> = r["actions"]
+        .as_array()
+        .expect("actions")
+        .iter()
+        .map(|a| {
+            (
+                a["name"].as_str().expect("name"),
+                a["count"].as_i64().expect("count"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            ("put:message", 2),
+            ("command:approve", 1),
+            ("put:mission", 1)
+        ]
+    );
+    assert_eq!(r["models"][0]["tokens"], 135);
+    assert_eq!(r["list"][0]["id"], "p-dev-mark");
+    assert_eq!(r["list"][0]["plan"], "trial");
+    assert!(!r.to_string().contains("SECRET"), "{r}");
     let _ = s.shutdown.send(true);
 }
